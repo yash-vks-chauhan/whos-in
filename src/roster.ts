@@ -2,6 +2,7 @@ import type { Chat, Identity, Message } from './chat.js';
 import type { Proposal } from './interpret.js';
 
 type Status = 'confirmed' | 'cancelled' | 'tentative';
+type Update = Proposal['updates'][number];
 export type Decision = {
   participant: string;
   name: string;
@@ -16,22 +17,73 @@ export type Question = {
   question: string;
 };
 
+function normalized(text: string) {
+  return text.trim().toLowerCase().replace(/[.,!?]/g, '').replace(/\s+/g, ' ');
+}
+
 export function bareReply(text: string): boolean {
-  return /^(me( too)?|i[’']?m in|count me in|yes|yep|sure|no|maybe|haan( main)?|main( bhi)?|mein( bhi)?|\+1|👍)$/iu
-    .test(text.trim().toLowerCase().replace(/[.,!?]/g, '').replace(/\s+/g, ' '));
+  return /^(me( too)?|i[’']?m in|count me in|yes|yep|sure|no|maybe|haan( main)?|main( bhi)?|mein( bhi)?|\+1|👍)$/u
+    .test(normalized(text));
 }
 
-// A direct answer can be uncertain about attendance without being uncertain
-// about the activity. Do not count such a person as a confirmed attendee.
-function statusFor(m: Message, update: Proposal['updates'][number]) {
-  if (m.replyTo && m.replyTo === update.activityId &&
-      /^(maybe|possibly|shayad|not sure)\b/iu.test(m.text)) return 'tentative';
-  return update.status;
+// An uncertainty word can introduce a correction, or refer to something else.
+// Restrict the fallback to a current, standalone hedge. Preserve explicit corrections.
+function statusFor(m: Message, u: Update, direct: boolean) {
+  if (!direct || u.status === 'cancelled') return u.status;
+  const text = normalized(m.text);
+  if (/^(maybe|not sure( yet)?|possibly|shayad)( (will let you know|need to check|i[’']?ll confirm later|still checking))?$/u.test(text))
+    return 'tentative';
+  if (u.status === 'unclear' && /^(maybe|possibly|shayad|not sure)\b/iu.test(text)) return 'tentative';
+  return u.status;
 }
 
-/** Convert a model's proposals into a read-only roster. Identity and ordering
- * come from source messages, even if the model grouped responses by topic. */
+function groupUpdates(positions: Map<string, number>, invites: Set<string>, updates: Update[]) {
+  const groups = new Map<string, Update[]>();
+  for (const u of updates) {
+    const rows = groups.get(u.id) ?? [];
+    // "Cancel Friday and add Sunday" is two decisions with one source.
+    // Reject two incompatible instructions for the same (source, invitation).
+    if (!positions.has(u.id) || invites.has(u.id) || rows.some(row => row.activityId === u.activityId))
+      throw new Error('Duplicate or unknown evidence in model response.');
+    rows.push(u);
+    groups.set(u.id, rows);
+  }
+  return groups;
+}
+
+type Anchor = { id: string; status: Status };
+
+// Short replies need a verifiable thread. A logistics question or an ambiguous
+// change to two bookings does not pass an invitation on to the next "me too".
+function threadReply(m: Message, anchor: Anchor | undefined, poll: Message | undefined, u?: Update): Update | undefined {
+  const target = poll?.id ?? anchor?.id;
+  if (!target) return u;
+  const text = normalized(m.text);
+  const unsure: Update = { id: m.id, activityId: target, status: 'unclear', guests: 0 };
+  if (/[?？]/u.test(m.text)) return unsure;
+  // A vote can have a local meaning (e.g. “Who can't attend?” or “+1 means one
+  // seat”). Don't invert a grounded decision or invent a guest from the token.
+  if (poll && u?.activityId === target && u.status !== 'unclear') return u;
+  if (!poll && anchor?.status !== 'confirmed') return unsure;
+  if (poll && /\b(can[’']?t|cannot|not|unable|won[’']?t|out|skip|decline|absent|nahi|nahin)\b/iu.test(poll.text)) return unsure;
+  if (!/^(me( too)?|main( bhi)?|mein( bhi)?|count me in|i[’']?m in)$/u.test(text)) return unsure;
+  return { ...unsure, status: 'confirmed' };
+}
+
+// A second action outside a quoted poll needs support in the same message.
+// Look for a distinctive day, time or topic from the other invitation. When
+// the wording is too indirect, leave the old booking alone and ask for review.
+function mentionsOther(text: string, direct: Message, other: Message) {
+  const terms = (s: string) => s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  const shared = new Set(terms(direct.text));
+  const distinctive = terms(other.text).filter(t => !shared.has(t) && (/\d/u.test(t) || t.length > 3));
+  return /\b(both|either|neither)\b/iu.test(text) || terms(text).some(t => distinctive.includes(t));
+}
+
+/** Rebuild the roster in source order, never model output order. Only an
+ * accepted RSVP can act as an anchor for a later nested RSVP. */
 export function detectConflicts(chat: Chat, ids: Identity, proposal: Proposal) {
+  const byId = new Map(chat.messages.map(m => [m.id, m]));
   const positions = new Map(chat.messages.map((m, index) => [m.id, index]));
   const activities = new Map<string, { label: string; people: Map<string, Decision> }>();
   for (const { id, label } of proposal.activities) {
@@ -39,68 +91,84 @@ export function detectConflicts(chat: Chat, ids: Identity, proposal: Proposal) {
       throw new Error('Unverifiable activity in model response.');
     activities.set(id, { label: label.trim(), people: new Map() });
   }
-  const updates = new Map<string, Proposal['updates'][number]>();
-  for (const u of proposal.updates) {
-    if (!positions.has(u.id) || updates.has(u.id) || activities.has(u.id))
-      throw new Error('Duplicate or unknown evidence in model response.');
-    updates.set(u.id, u);
-  }
-
+  const updates = groupUpdates(positions, new Set(activities.keys()), proposal.updates);
+  const anchors = new Map<string, Anchor>();
   const questions: Question[] = [];
-  function clarify(m: Message, reason: string, question: string) {
-    questions.push({ messageId: m.id, participant: ids.speakers.get(m.id)!, reason, question });
-  }
-  // A model can omit one of the questions. An unlinked "Me" still isn't
-  // evidence for the one invitation that survived extraction.
   const possibleInvites = new Set<string>();
+  let hasInvitation = false;
   for (const m of chat.messages) {
     if (activities.has(m.id) || (!m.replyTo && /[?？]/u.test(m.text))) possibleInvites.add(m.id);
-    const u = updates.get(m.id);
+    if (activities.has(m.id)) { hasInvitation = true; continue; }
+    const rows = updates.get(m.id) ?? [];
+    const bare = bareReply(m.text);
+    const direct = m.replyTo && activities.has(m.replyTo) ? m.replyTo : undefined;
+    const anchor = m.replyTo ? anchors.get(m.replyTo) : undefined;
+    const missingParent = m.replyTo && !positions.has(m.replyTo);
     const participant = ids.speakers.get(m.id)!;
     const name = ids.names.get(participant)!;
-    if (ids.ambiguous.has(m.id)) {
-      clarify(m, 'identity', 'Which participant sent this message?');
-      continue;
-    }
-    if (activities.has(m.id)) continue;
-    if (!u && !bareReply(m.text) && !m.replyTo) continue;
-    const target = u?.activityId;
-    const activity = target && activities.get(target);
-    const status = u && statusFor(m, u);
-    const ask = (reason: string) => {
+    const clarify = (reason: string, question?: string) => {
       const choices = [...possibleInvites].map(id => activities.get(id)?.label);
       const hint = choices.length > 1 && choices.every(Boolean) ? ' (' + choices.join(' or ') + ')' : '';
-      clarify(m, reason, name + ', which activity did you mean' + hint + '?');
+      questions.push({ participant, messageId: m.id, reason,
+        question: question ?? name + ', which activity did you mean' + hint + '?' });
     };
-    if (m.replyTo && !positions.has(m.replyTo)) {
-      ask('missing_parent');
+
+    if (missingParent) {
+      clarify('missing_parent');
       continue;
     }
-    if (bareReply(m.text) && !m.replyTo && (possibleInvites.size !== 1 || !activities.size)) {
-      ask('missing_link');
+    // A reply link alone is not an RSVP. Skip chatter omitted by extraction
+    // and short acknowledgements in side threads (e.g. "Got the keys?" / "Yes").
+    if (!rows.length && !bare) continue;
+    if (bare && m.replyTo && !direct && !anchor) {
+      const prior = updates.get(m.replyTo);
+      if (rows.some(u => u.activityId && u.activityId !== m.replyTo && u.status !== 'unclear'))
+        clarify('conflicting_link');
+      else if (prior && (prior.length > 1 || /^(me too|main bhi|mein bhi)$/u.test(normalized(m.text))))
+        clarify('unclear');
       continue;
     }
-    if (!u || !target || !activity || !status || status === 'unclear') {
-      if (activity) clarify(m, 'unclear', name + ', are you joining ' + activity.label + '?');
-      else ask('unclear');
+    if (!hasInvitation && !rows.length) continue;
+    if (ids.ambiguous.has(m.id)) {
+      clarify('identity', 'Which participant sent this message?');
       continue;
     }
-    if (positions.get(target)! >= positions.get(m.id)!) {
-      ask('invalid_reference');
+    if (bare && !m.replyTo && (possibleInvites.size !== 1 || !activities.size)) {
+      clarify('missing_link');
       continue;
     }
-    if (m.replyTo && m.replyTo !== target && (possibleInvites.has(m.replyTo) || bareReply(m.text))) {
-      ask('conflicting_link');
+    const linked = direct ?? anchor?.id;
+    if (bare && (rows.length > 1 || (linked && rows[0]?.activityId && rows[0].activityId !== linked &&
+        rows[0].activityId !== m.replyTo))) {
+      clarify('conflicting_link');
       continue;
     }
-    const last = activity.people.get(participant);
-    const guests = status === 'confirmed' ? u.guests : 0;
-    activity.people.set(participant, {
-      participant, name, status, guests,
-      evidence: [...(last?.evidence ?? [target]), m.id],
-    });
+    const candidates = bare ? [threadReply(m, anchor, direct ? byId.get(direct) : undefined, rows[0])] : rows;
+    for (const u of candidates) {
+      const target = u?.activityId;
+      const activity = target && activities.get(target);
+      const status = u && statusFor(m, u, !!direct && target === direct);
+      if (!target || !activity || !status || status === 'unclear') {
+        clarify('unclear', activity ? name + ', are you joining ' + activity.label + '?' : undefined);
+        continue;
+      }
+      if (positions.get(target)! >= positions.get(m.id)!) {
+        clarify('invalid_reference');
+        continue;
+      }
+      if (direct && direct !== target && (!rows.some(row => row.activityId === direct && row.status !== 'unclear') ||
+          !mentionsOther(m.text, byId.get(direct)!, byId.get(target)!))) {
+        clarify('conflicting_link');
+        continue;
+      }
+      const last = activity.people.get(participant);
+      activity.people.set(participant, {
+        participant, name, status, guests: status === 'confirmed' ? u.guests : 0,
+        evidence: [...(last?.evidence ?? [target]), m.id],
+      });
+      if (rows.length <= 1) anchors.set(m.id, { id: target, status });
+    }
   }
-  // Ask only about guests who still appear on the final roster.
   for (const {label, people} of activities.values()) {
     for (const person of people.values()) {
       if (person.guests) questions.push({

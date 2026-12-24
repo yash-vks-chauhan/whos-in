@@ -1,0 +1,125 @@
+import { expect, test } from 'vitest';
+import { chatSchema, resolveIdentity, type Message } from '../src/chat.js';
+import type { Proposal } from '../src/interpret.js';
+import { detectConflicts } from '../src/roster.js';
+
+const invites = [
+  { id: 'a', author: 'Host', text: 'Who wants to join on Thursday?' },
+  { id: 'b', author: 'Host', text: 'Who wants to join on Friday?' },
+];
+const message = (id: string, author: string, text: string, replyTo?: string) =>
+  ({ id, author, text, replyTo });
+const row = (id: string, activityId: string | null, status: Proposal['updates'][number]['status'] = 'confirmed', guests = 0) =>
+  ({ id, activityId, status, guests });
+function resolve(messages: Message[], updates: Proposal['updates']) {
+  const chat = chatSchema.parse({ messages: [...invites, ...messages] });
+  return detectConflicts(chat, resolveIdentity(chat), {
+    activities: invites.map(m => ({ id: m.id, label: m.text })), updates,
+  });
+}
+
+test('a day change uses the same source for both actions, regardless of proposal order', () => {
+  const result = resolve([
+    message('1', 'Ori', 'I am joining Thursday with a friend', 'a'),
+    message('2', 'Ori', 'Drop Thursday for both of us. Book me alone for Friday.'),
+  ], [row('2','b'), row('2','a','cancelled'), row('1','a','confirmed',1)]);
+  expect(result.activities).toMatchObject([
+    {count:0,people:[{status:'cancelled', guests:0, evidence:['a','1','2']}]},
+    {count:1,people:[{status:'confirmed', evidence:['b','2']}]},
+  ]);
+  expect(result.questions).toEqual([]);
+});
+
+test('a conflicting duplicate for the same source and invitation stays invalid', () => {
+  expect(() => resolve([message('1','Tao','Joining Thursday')], [row('1','a'), row('1','a','cancelled')]))
+    .toThrow('Duplicate');
+});
+
+test('nested replies can anchor to an accepted RSVP without inheriting its party size', () => {
+  const r = resolve([
+    message('1','Jin','I will come with two friends','a'),
+    message('2','Inez','Me too','1'), message('3','Ben','Me too!','2'),
+    message('4','Maya','Me','b'),
+  ], [row('1','a','confirmed',2),row('2',null,'unclear'),row('3','2'), row('4',null,'unclear')]);
+  expect(r.activities.map(a=>a.count)).toEqual([5,1]);
+  expect(r.questions).toMatchObject([{reason:'guest_name',messageId:'1'}]);
+  expect(r.activities[0]?.people.map(p=>p.guests)).toEqual([2,0,0]);
+});
+
+test('a nested reply cannot jump to a different activity, even with a confident model', () => {
+  const r = resolve([message('1','Ron','Me','b'), message('2','Ben','Me too','1')],
+    [row('1','b'),row('2','a')]);
+  expect(r.activities.map(a=>a.count)).toEqual([0,1]);
+  expect(r.questions).toMatchObject([{messageId:'2',reason:'conflicting_link'}]);
+});
+
+test('a reply to a two-day switch needs clarification', () => {
+  const r = resolve([message('1','Raj','Drop Thursday, add Friday'), message('2','May','Me too','1')],
+    [row('1','a','cancelled'),row('1','b'),row('2',null,'unclear')]);
+  expect(r.activities.map(a=>a.count)).toEqual([0,1]);
+  expect(r.questions).toMatchObject([{messageId:'2',reason:'unclear'}]);
+});
+
+test('a nested me too cannot assume that a withdrawal means attendance', () => {
+  const r = resolve([message('1','Ron','I cannot join','b'), message('2','Ben','Me too','1')],
+    [row('1','b','cancelled'),row('2','b')]);
+  expect(r.activities.map(a=>a.count)).toEqual([0,0]);
+  expect(r.questions).toMatchObject([{messageId:'2',reason:'unclear'}]);
+});
+
+test('the context of a side conversation beats a short yes or thumbs-up', () => {
+  const r = resolve([
+    message('1','Francis','Can I park by the exit?','a'), message('2','Jay','Yes','1'),
+    message('3','Francis','👍','2'), message('4','Jay','Can I help arrange chairs?','b'),
+  ], [row('2',null,'unclear')]);
+  expect(r.activities.map(a=>a.count)).toEqual([0,0]);
+  expect(r.questions).toEqual([]);
+});
+
+test('an old hedge is not allowed to overwrite an explicit correction', () => {
+  const r=resolve([
+    message('1','Ola','Maybe was yesterday. I am definitely in.','a'),
+    message('2','Mo','Not sure how to say this but I have to cancel.','a'),
+  ],[row('1','a'),row('2','a','cancelled')]);
+  expect(r.activities[0]).toMatchObject({count:1,people:[{status:'confirmed'},{status:'cancelled'}]});
+});
+
+test.each([
+  ['Who cannot attend?', 'Me', 'cancelled', 0],
+  ['Use +1 for just yourself.', '+1', 'confirmed', 1],
+  ['Who cannot attend?', 'Me', 'unclear', 0],
+  ['Who can come?', 'Me?', 'unclear', 0],
+  ['Who can come?', 'Maybe one guest. I am coming for sure.', 'confirmed', 1],
+  ['Who can come?', 'Maybe later. Count me out.', 'cancelled', 0],
+] as const)('respects the meaning of the poll %s with answer %s (%s)', (text, answer, status, count) => {
+  const chat=chatSchema.parse({messages:[{id:'q',author:'Host',text},message('r','Kim',answer,'q')]});
+  const result=detectConflicts(chat,resolveIdentity(chat),{
+    activities:[{id:'q',label:'Rehearsal'}], updates:[row('r','q',status)],
+  });
+  expect(result.activities[0]?.count).toBe(count);
+  if (status === 'unclear') expect(result.questions).toHaveLength(1);
+  else expect(result.activities[0]?.people[0]?.status).toBe(status);
+});
+
+test('a change in one party size cannot cancel an unrelated booking', () => {
+  const result=resolve([
+    message('1','Tina','Me plus my sister','a'),message('2','Tina','I will come alone for Friday','b'),
+  ],[row('1','a','confirmed',1),row('2','a','cancelled'),row('2','b')]);
+  expect(result.activities.map(a=>a.count)).toEqual([2,1]);
+  expect(result.questions).toContainEqual(expect.objectContaining({reason:'conflicting_link'}));
+});
+
+test('a quoted two-day correction must explicitly identify the second day', () => {
+  const result=resolve([message('1','Elli','Cancel Thursday and put me on Friday instead','a')],
+    [row('1','a','cancelled'),row('1','b')]);
+  expect(result.activities.map(a=>a.count)).toEqual([0,1]);
+  expect(result.questions).toHaveLength(0);
+});
+
+test('a conversation with no current invitation needs no attendance follow-up', () => {
+  const chat=chatSchema.parse({messages:[message('x','Mo','Sound working?'),message('y','Vic','Yes'), ...invites]});
+  const result=detectConflicts(chat,resolveIdentity(chat),{
+    activities:invites.map(m=>({id:m.id,label:m.text})),updates:[],
+  });
+  expect(result.questions).toEqual([]);
+});

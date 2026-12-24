@@ -1,6 +1,6 @@
 import type { ModelReply, Provider } from './contracts.js';
 import { type Chat, resolveIdentity, retrieveEvidence } from './chat.js';
-import { modelRequest, proposalSchema } from './interpret.js';
+import { interpretation, modelRequest, proposalSchema } from './interpret.js';
 import { detectConflicts } from './roster.js';
 import { createTelemetry, type Telemetry } from './telemetry.js';
 
@@ -29,6 +29,7 @@ export async function runAgent(chat: Chat, model: Provider, trace: Telemetry) {
       return rows;
     });
     request.history.push({ reply: first, outputs: [JSON.stringify(evidence)] });
+    request.instructions = interpretation;
     const last = await ask();
     if (last.calls.length) throw new Error('Model exceeded the lookup limit.');
     const proposal = (() => {
