@@ -1,0 +1,475 @@
+import { isDeepStrictEqual } from 'node:util';
+import { z } from 'zod';
+import type { Store, SQL } from './db.js';
+import { Access, token, email, digits, type Delivery, type Sender } from './auth.js';
+import { goa, id, makePlan, Problem, requireThat, type Plan } from '../domain/plan.js';
+import { decide, invalidate, openProposal, simulate, simulation } from '../domain/proposals.js';
+import { ask, ledger, organizer, personal, reply } from './workspace.js';
+import { analyze, readCrop, type Vision } from './analysis.js';
+import type { Provider } from '../contracts.js';
+
+import type { OrganizerLogin } from './supabase.js';
+
+type Config = {
+  login?: OrganizerLogin;
+  secret: string;
+  now?: () => number;
+  sender?: Sender;
+  provider?: Provider;
+  vision?: Vision;
+  dsn?: string;
+};
+type Input = { method: string; path: string; bearer?: string; operation?: string; body?: unknown };
+type Result = { status: number; data: unknown };
+const version = z.int().positive();
+const verify = z
+  .strictObject({ proposal: id, version, amount: z.int().positive() })
+  .or(z.strictObject({ payment: id, amount: z.int().positive() }));
+const vote = z.strictObject({ version, amount: z.int().positive().optional(), accept: z.boolean() });
+const scopes = z.enum(['routine', 'finance', 'all']);
+const link = z.strictObject({
+  person: id,
+  scope: scopes.default('all'),
+  hours: z.int().min(1).max(168).default(24),
+});
+const revision = z.strictObject({ revision: version });
+const empty = z.strictObject({});
+const success = (data: unknown): Result => ({ status: 200, data });
+const receipt = (plan: Plan, key: string, person: string, amount: number) => {
+  const payment = plan.payments.find((p) => p.id === key);
+  requireThat(
+    payment?.status === 'reported' && payment.to === person && payment.amount === amount,
+    'receipt_unavailable',
+    409,
+  );
+  return payment;
+};
+async function save(sql: SQL, p: Plan, actor: string, verb: string) {
+  invalidate(p);
+  ledger(p);
+  const before = p.revision++;
+  await sql.rows('select whos.save_revision($1,$2,$3,$4,$5::jsonb)', [
+    p.id,
+    before,
+    actor,
+    verb,
+    JSON.stringify(p),
+  ]);
+}
+async function read(sql: SQL, plan: Plan, query: URLSearchParams) {
+  const target = query.get('revision');
+  if (target) {
+    const found = await sql.one<{ snapshot: Plan }>(
+      'select snapshot from whos.decisions where plan_id=$1 and revision=$2',
+      [plan.id, version.max(2147483647).parse(Number(target))],
+    );
+    requireThat(found, 'unknown_revision', 404);
+    plan = found.snapshot;
+  }
+  const rows = await sql.rows<{ ref: string; body: string }>(
+    'select ref,body from whos.excerpts where plan_id=$1 and saved_revision<=$2',
+    [plan.id, plan.revision],
+  );
+  const snippets = new Map(rows.map((r) => [r.ref, r.body]));
+  return {
+    plan,
+    readOnly: !!target,
+    balances: ledger(plan),
+    excerpts: Object.fromEntries(Object.keys(plan.evidence).map((k) => [k, snippets.get(k) ?? null])),
+  };
+}
+
+export function createApi(db: Store, config: Config) {
+  const auth = new Access(config.secret, config.now ?? Date.now, config.sender);
+  const run = async (req: Input): Promise<Result> => {
+    const [raw = '', args] = req.path.split('?'),
+      query = new URLSearchParams(args);
+    const parts = raw.split('/'),
+      [, prefix, area, key, verb, ref] = parts;
+    const get = req.method === 'GET',
+      post = req.method === 'POST',
+      del = req.method === 'DELETE';
+    requireThat(
+      prefix === 'api' &&
+        (get || post || del) &&
+        parts.length <= 6 &&
+        parts.slice(2).every((s) => id.safeParse(s).success),
+      'unknown_operation',
+      404,
+    );
+    const body = req.body ?? {},
+      bearer = req.bearer ?? '';
+    if (get && raw === '/api/health') return success({ ok: true });
+    if (config.login && post && (raw === '/api/auth/start' || raw === '/api/auth/confirm')) {
+      const v = z.strictObject({ email, code: digits.optional() }).parse(body);
+      if (key === 'start') {
+        await config.login.start(v.email);
+        return success({ mode: 'email', destination: v.email[0] + '***@' + v.email.split('@')[1] });
+      }
+      requireThat(v.code && (await config.login.confirm(v.email, v.code)), 'invalid_or_expired_code', 403);
+      const owner = auth.digest('account', v.email);
+      return success({ token: await db.transaction((sql) => auth.issue(sql, owner)) });
+    }
+    let delivery: Delivery | undefined;
+    let background: (() => Promise<unknown>) | undefined;
+    const result = await db.transaction(async (sql) => {
+      if (post && (raw === '/api/auth/start' || raw === '/api/auth/confirm')) {
+        const v = z.strictObject({ email, code: digits.optional() }).parse(body);
+        const owner = auth.digest('account', v.email),
+          binding = auth.digest('login', owner);
+        if (key === 'start') {
+          const mail = await auth.start(sql, binding, v.email, null, false);
+          delivery = mail.delivery;
+          return success(mail.result);
+        }
+        if (!v.code || !(await auth.confirm(sql, binding, v.code, true)))
+          return { status: 403, data: { error: 'invalid_or_expired_code' } };
+        return success({ token: await auth.issue(sql, owner) });
+      }
+      if (post && raw === '/api/demos') {
+        empty.parse(body);
+        const owner = token(),
+          plan = goa(token());
+        await insert(sql, owner, plan);
+        return success({ id: plan.id, token: await auth.issue(sql, owner), demo: true });
+      }
+      const session = await auth.identify(sql, bearer);
+      const { owner, person, scope, digest } = session;
+      const actor = person ?? 'organizer';
+      const operation = () => id.parse(req.operation);
+      const signature = () => auth.digest('request', req.method, req.path, body);
+      const replay = async (principal: string) => {
+        const old = await sql.one<{ signature: string; result: Record<string, unknown> }>(
+          'select signature,result from whos.requests where principal=$1 and operation=$2',
+          [principal, operation()],
+        );
+        if (!old) return;
+        requireThat(old.signature === signature(), 'operation_reused', 409);
+        return old.result;
+      };
+      const record = async (principal: string, planId: string, data: unknown) => {
+        await sql.rows(
+          'insert into whos.requests(principal,operation,signature,result,plan_id) values($1,$2,$3,$4::jsonb,$5)',
+          [principal, operation(), signature(), JSON.stringify(data), planId],
+        );
+      };
+      if (post && raw === '/api/logout') {
+        await sql.rows('delete from whos.sessions where digest=$1', [digest]);
+        return success({ closed: true });
+      }
+      if (raw === '/api/plans' && owner) {
+        if (get)
+          return success(
+            await sql.rows(
+              "select id,revision,demo,state->>'title' as title from whos.plans where owner_id=$1",
+              [owner],
+            ),
+          );
+        requireThat(post, 'unknown_operation', 404);
+        requireThat(
+          !(await sql.one('select id from whos.plans where owner_id=$1 and demo', [owner])),
+          'sign_in_required',
+          403,
+        );
+        await sql.rows('select pg_advisory_xact_lock(hashtext($1))', [owner]);
+        const old = await replay(owner);
+        if (old) return success(old);
+        const plan = makePlan(auth.digest('plan', owner, operation()), body);
+        await insert(sql, owner, plan);
+        const data = { id: plan.id, revision: 1 };
+        await record(owner, plan.id, data);
+        return success(data);
+      }
+      if (raw === '/api/vision' && post && owner) {
+        requireThat(
+          !(await sql.one('select id from whos.plans where owner_id=$1 and demo', [owner])),
+          'sign_in_required',
+          403,
+        );
+        background = () => readCrop(body, config.vision, config.dsn);
+        return success({});
+      }
+      const planId = owner ? (area === 'plans' ? key : query.get('plan')) : session.plan;
+      requireThat(planId, 'plan_unavailable', 404);
+      if (owner && post && verb === 'reset' && area === 'plans') {
+        const repeated = await replay(owner);
+        if (repeated) return success(repeated);
+      }
+      const row = await sql.one<{ state: Plan; owner_id: string }>(
+        'select state,owner_id from whos.plans where id=$1' + (get ? '' : ' for update'),
+        [planId],
+      );
+      requireThat(row && (!owner || row.owner_id === owner), 'plan_unavailable', 404);
+      const plan = row.state;
+      if (!get) await auth.identify(sql, bearer);
+      if (person) requireThat(plan.participants[person] && area !== 'plans', 'not_permitted', 403);
+      const admin = owner && area === 'plans';
+      if (get) {
+        if (person && raw === '/api/participant') return success(personal(plan, person, scope!));
+        requireThat(admin && !ref, 'not_permitted', 403);
+        if (!verb) return success(await read(sql, plan, query));
+        if (verb === 'history') {
+          return success(await history(sql, plan, query));
+        }
+        if (verb === 'runs')
+          return success(
+            await sql.rows(
+              'select id,revision,created,summary from whos.runs where plan_id=$1 order by created',
+              [plan.id],
+            ),
+          );
+        throw new Problem(404, 'unknown_operation');
+      }
+      if (post && admin && !ref) {
+        if (verb === 'ask')
+          return success(
+            ask(
+              plan,
+              z.strictObject({ question: z.string().trim().min(1).max(500) }).parse(body).question,
+              Object.fromEntries(
+                (
+                  await sql.rows<{ ref: string; body: string }>(
+                    'select ref,body from whos.excerpts where plan_id=$1',
+                    [plan.id],
+                  )
+                ).map((r) => [r.ref, r.body]),
+              ),
+            ),
+          );
+        if (verb === 'simulate') return success(simulate(plan, simulation.parse(body)));
+        if (verb === 'analyze') {
+          const provider = config.provider;
+          requireThat(provider && (!plan.demo || provider.name === 'ollama'), 'agent_unavailable', 503);
+          background = async () => {
+            const run = token(),
+              start = auth.now();
+            const persist = (summary: unknown) =>
+              db.transaction((s) =>
+                s.rows('insert into whos.runs(plan_id,id,revision,summary) values ($1,$2,$3,$4::jsonb)', [
+                  plan.id,
+                  run,
+                  plan.revision,
+                  JSON.stringify(summary),
+                ]),
+              );
+            try {
+              const out = await analyze(plan, body, provider, config.dsn);
+              await persist({
+                trace: out.trace.traceId,
+                usage: out.usage,
+                model: out.model,
+                elapsed: auth.now() - start,
+                status: 'review',
+                calls: out.trace.spans.filter((s) => s.op === 'gen_ai.chat').length,
+              });
+              return { run, ...out };
+            } catch (error) {
+              if (error instanceof Problem && error.status === 502)
+                await persist({ status: 'failed', elapsed: auth.now() - start });
+              throw error;
+            }
+          };
+          return success({});
+        }
+      }
+      const finance = person && scope !== 'routine';
+      const binding = (target: z.infer<typeof verify>) => auth.digest('verify', digest, plan.id, target);
+      if (post && area === 'verification' && finance && !verb && (key === 'start' || key === 'confirm')) {
+        const { code, ...target } = z.object({ code: digits.optional() }).passthrough().parse(body);
+        const v = verify.parse(target),
+          hash = binding(v);
+        if ('proposal' in v) {
+          const p = openProposal(plan, v.proposal, v.version, person, v.amount);
+          requireThat(p.item.kind === 'split', 'not_financial');
+        } else receipt(plan, v.payment, person, v.amount);
+        if (key === 'confirm') {
+          if (!code || !(await auth.confirm(sql, hash, code)))
+            return { status: 403, data: { error: 'invalid_or_expired_code' } };
+          return success({ verified: true, decided: false });
+        }
+        const contact = await sql.one<{ email: string }>(
+          'select email from whos.contacts where plan_id=$1 and person=$2',
+          [plan.id, person],
+        );
+        const sent = await auth.start(sql, hash, contact?.email, plan.id, plan.demo);
+        delivery = sent.delivery;
+        return success(sent.result);
+      }
+      const principal = owner ?? digest;
+      const old = await replay(principal);
+      const linkRaw = () => auth.digest('link', principal, operation(), plan.id);
+      const withLink = (r: Record<string, unknown>) => ({
+        ...r,
+        token: linkRaw(),
+        href: '/api/participant#' + linkRaw(),
+      });
+      if (old) return success(old.link ? withLink(old) : old);
+      let data: Record<string, unknown> = {},
+        action = verb ?? area!;
+      if (post && area === 'proposals' && verb === 'decisions' && !ref && key) {
+        const v = vote.parse(body),
+          p = openProposal(plan, key, v.version, actor, v.amount);
+        const money = p.item.kind === 'split';
+        requireThat(money ? finance : scope !== 'finance', 'not_permitted', 403);
+        const verified = money
+          ? await auth.consume(sql, binding({ proposal: key, version: v.version, amount: v.amount! }))
+          : undefined;
+        data = {
+          state: decide(
+            plan,
+            key,
+            v.version,
+            actor,
+            v.accept,
+            new Date(auth.now()).toISOString(),
+            v.amount,
+            verified,
+          ),
+        };
+        action = 'decision_' + p.item.kind;
+      } else if (post && area === 'payments' && verb === 'receipt' && !ref && key && finance) {
+        const { amount } = z.strictObject({ amount: z.int().positive() }).parse(body);
+        const p = receipt(plan, key, person, amount);
+        await auth.consume(sql, binding({ payment: key, amount }));
+        p.status = 'confirmed';
+        data = { status: p.status };
+      } else if (post && raw === '/api/participant/response' && person && scope !== 'finance') {
+        reply(plan, person, body);
+      } else {
+        requireThat(admin && verb, 'not_permitted', 403);
+        if (post && verb === 'links' && !ref) {
+          const v = link.parse(body);
+          requireThat(plan.participants[v.person], 'unknown_person');
+          await auth.issue(sql, null, plan.id, v.person, v.scope, v.hours * 3600000, linkRaw());
+          data = { link: true };
+        } else if (del && verb === 'links' && ref) {
+          await sql.rows('delete from whos.sessions where plan_id=$1 and person=$2', [plan.id, ref]);
+          action = 'revoke';
+        } else if (post && verb === 'contacts' && !ref) {
+          const v = z
+            .strictObject({ person: id, email, confirmed: z.literal(true), revision: version })
+            .parse(body);
+          requireThat(
+            !plan.demo && plan.participants[v.person] && v.revision === plan.revision,
+            'contact_unavailable',
+            409,
+          );
+          await sql.rows(
+            'insert into whos.contacts(plan_id,person,email) values($1,$2,$3) on conflict(plan_id,person) do update set email=excluded.email',
+            [plan.id, v.person, v.email],
+          );
+          await sql.rows('delete from whos.sessions where plan_id=$1 and person=$2', [plan.id, v.person]);
+        } else if (del && verb === 'excerpts' && ref) {
+          requireThat(revision.parse(body).revision === plan.revision, 'refresh_plan', 409);
+          await sql.rows('delete from whos.excerpts where plan_id=$1 and ref=$2', [plan.id, ref]);
+          action = 'remove_excerpt';
+        } else if (post && verb === 'reset' && plan.demo && !ref) {
+          requireThat(revision.parse(body).revision === plan.revision, 'refresh_plan', 409);
+          await sql.rows('delete from whos.plans where id=$1', [plan.id]);
+          const fresh = goa(token());
+          await insert(sql, owner, fresh);
+          const reset = { id: fresh.id, revision: 1 };
+          await record(owner, fresh.id, reset);
+          return success(reset);
+        } else {
+          requireThat(post && !ref, 'unknown_operation', 404);
+          data = await organizer(sql, plan, verb, body);
+        }
+      }
+      await save(sql, plan, actor, action);
+      if (owner) data.revision = plan.revision;
+      await record(principal, plan.id, data);
+      return success(data.link ? withLink(data) : data);
+    });
+    if (delivery) {
+      const d = delivery;
+      try {
+        await auth.sender!(d.to, d.code);
+      } catch {
+        await db.transaction((s) =>
+          s.rows('delete from whos.challenges where binding=$1 and verifier=$2', [d.binding, d.verifier]),
+        );
+        throw new Problem(503, 'delivery_unavailable');
+      }
+    }
+    if (background) return success(await background());
+    return result;
+  };
+  return async (req: Input): Promise<Result> => {
+    try {
+      return await run(req);
+    } catch (e) {
+      if (e instanceof Problem) return { status: e.status, data: { error: e.code } };
+      if (e instanceof z.ZodError)
+        return {
+          status: 400,
+          data: {
+            error: 'invalid_input',
+            field: e.issues[0]?.path.filter((k) => typeof k === 'string' && k.length < 24).slice(0, 1)[0],
+          },
+        };
+      return { status: 500, data: { error: 'operation_failed' } };
+    }
+  };
+}
+async function insert(sql: SQL, owner: string, plan: Plan) {
+  const state = JSON.stringify(plan);
+  await sql.rows('insert into whos.plans(id,owner_id,demo,revision,state) values ($1,$2,$3,1,$4::jsonb)', [
+    plan.id,
+    owner,
+    plan.demo,
+    state,
+  ]);
+  await sql.rows(
+    "insert into whos.decisions(plan_id,revision,actor,action,snapshot) values ($1,1,'organizer','create',$2::jsonb)",
+    [plan.id, state],
+  );
+}
+
+// Compare the activity's records, including votes which do not change its roster.
+function slice(plan: Plan, k: string) {
+  const expenses = Object.values(plan.expenses).filter((e) => e.activity === k);
+  return {
+    activity: plan.activities[k],
+    tasks: Object.values(plan.tasks).filter((t) => t.activity === k),
+    expenses,
+    proposals: plan.proposals.filter((p) => p.item.activity === k),
+    payments: plan.payments
+      .filter((p) => expenses.some((e) => e.id === p.expense))
+      .map((p) => [p, plan.paymentSources[p.id]]),
+  };
+}
+async function history(sql: SQL, plan: Plan, query: URLSearchParams) {
+  const { activity, from, to } = z
+    .strictObject({
+      activity: id.optional(),
+      from: z.iso.datetime({ offset: true }).optional(),
+      to: z.iso.datetime({ offset: true }).optional(),
+    })
+    .parse(Object.fromEntries(query));
+  if (activity) requireThat(plan.activities[activity], 'unknown_activity');
+  if (from && to) requireThat(Date.parse(from) <= Date.parse(to), 'invalid_range');
+  const rows = await sql.rows<{
+    revision: number;
+    actor: string;
+    action: string;
+    recorded: Date;
+    snapshot?: Plan;
+  }>(
+    'select revision,actor,action,recorded' +
+      (activity ? ',snapshot' : '') +
+      ' from whos.decisions where plan_id=$1 order by revision',
+    [plan.id],
+  );
+  let before: ReturnType<typeof slice> | undefined;
+  return rows.flatMap(({ snapshot, ...entry }) => {
+    const time = new Date(entry.recorded).valueOf();
+    if (activity && snapshot) {
+      const next = slice(snapshot, activity),
+        changed = !isDeepStrictEqual(next, before);
+      before = next;
+      if (!changed || !next.activity) return [];
+    }
+    return (from && time < Date.parse(from)) || (to && time > Date.parse(to)) ? [] : [entry];
+  });
+}

@@ -1,0 +1,11 @@
+.env
+.env.*
+.git/
+.runs/
+local/
+tests/
+docs/
+bench/
+examples/
+scenarios/
+scripts/

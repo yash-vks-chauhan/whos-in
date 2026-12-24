@@ -1,0 +1,40 @@
+# Who’s In? Backend release checks
+
+This is the local, headless build. The video uses captured results from fictional chats and an isolated HTTP demonstration. No private group content is needed to replay it.
+
+| Phase | Implemented and checked | Remaining external work |
+| --- | --- | --- |
+| 1. Traced planning agent | Confirmed two model calls, six tool executions and the root in Sentry for [the hotel example](../examples/hinglish.json). | Keep model coverage and cost claims scoped to the measured runs. |
+| 2. Long conversations | Offline replay of the saved proposals matched 36 main, six further and five long cases. The long suite contains 1,800 synthetic messages. | Validate a consented, anonymized export with independently labeled expected outcomes. |
+| 3. Imports | Local WhatsApp, Telegram, Meta JSON, pasted text, reviewed aliases, selections, duplicates and real macOS Vision OCR on a synthetic image. Cloud crop consent and metadata filtering exercised with a test provider. | Actual cloud vision was left off. Check more layouts and language combinations before relying on OCR. |
+| 4. Planning | Evidence-based RSVP suggestions, grounded answers, dates, availability, preferences, tasks and conflict review. | Wording coverage is bounded. Unresolved choices require a person. |
+| 5–6. Costs and previews | Integer shares, unequal allocation, receipts, adjustments, refunds, preview dependencies, selective requests and atomic increases. | The ledger records transfers. It does not move money. |
+| 7–8. Database and collaboration | Local PGlite persistence, separate organizer sessions, excerpt removal, historical reads, scoped links, passwordless codes, declined and revised splits. The independent PostgreSQL 17.12 run verified distinct backend sessions and one final split revision. | Actual email delivery and hosted deployment still need an approved test environment. |
+| 9. Interface | Deferred by request. No browser UI, mobile layout or accessibility work. | Device and browser tests follow interface implementation. |
+| 10. Submission materials | [Demo](evidence/whos-in.mp4), [English DEV draft](submission.md), four hosted screenshots and [benchmark evidence](benchmark.md). | Unpublished. Confirm permission and eligibility, upload media, replace relative links and review the draft before publication. |
+
+## Reproduce offline
+
+Run `npm ci` then `npm run check`. On a Mac with Swift, `npm run verify` includes actual Vision OCR. `npm run demo` starts an isolated server and checks the trip with a simulated inbox. To exercise a separate PostgreSQL server, place `initdb`, `pg_ctl` and `postgres` from a local PostgreSQL installation on PATH and run `npm run test:postgres` as an unprivileged user. It creates and removes a temporary database on a private Unix socket.
+
+For offline rechecking of [the short](benchmark.md) and [long](whatsapp.md) comparisons, restore the saved synthetic reports into the ignored `.runs/bench` directory as described in those notes. The normal tests and demo work without these reports.
+
+```sh
+npm run replay -- --all fixed
+npm run replay -- --unseen blind-fixed
+npm run replay -- --long wa-release
+```
+
+## One bounded live check
+
+The separate five-message smoke case used one Claude Haiku 5.5 run, two requests, 2,473 input and 580 output tokens. Its [captured CLI output](evidence/agent.txt) identifies the trace. The hosted timeline showed nine spans, 5.56 seconds and zero issues. The local Qwen 3.5 4B run passed the same assertions in 35.972 seconds with 950 input and 211 output tokens. These are individual observations. No accuracy or overall speed ranking follows from one example.
+
+Only the first model turn requests the evidence lookup. Deterministic code runs the supporting tools, validates the model’s proposals and calculates who must approve. The model cannot issue invitations or edit the ledger. A separate [HTTP run](evidence/goa.txt) checks two fresh approvals at INR 2,250 and a duplicate retry.
+
+## Build and publication boundaries
+
+The backend uses Node HTTP, a private PostgreSQL schema with JSONB state and versioned snapshots, server-issued one-time codes and an optional TLS SMTP sender. The optional Supabase sign-in adapter and Vercel entry point have offline contract tests only. No hosted project is connected. The Next.js interface is deferred. This is a tested local delivery path. Configure a dedicated hosted database and sender before any real pilot. See the [backend contract](backend.md).
+
+The 100-second silent video is a timed replay, including the original Sentry screenshots and actual captured CLI lines. To reproduce it on macOS with Swift and FFmpeg, run `swift scripts/record.swift` from the repository root and use the printed encoding command. No online inference is involved.
+
+Before submitting, check [the official challenge](https://dev.to/challenges/sentry-2026-12-02) and [contest rules](https://dev.to/page/sentry-2026-12-02-contest-rules), add uploaded media links to the DEV draft, retain the required tags and AI disclosure, and verify the public demo and article while signed out. Publishing and any remote release require the organizer’s approval.

@@ -15,16 +15,32 @@
     "check": "npm run typecheck && npm test",
     "bench": "tsx bench/run.ts",
     "compare": "tsx bench/compare.ts",
-    "replay": "tsx bench/replay.ts"
+    "replay": "tsx bench/replay.ts",
+    "import": "tsx src/client/imports/cli.ts",
+    "serve": "tsx src/server/start.ts",
+    "demo": "tsx scripts/demo.ts",
+    "verify": "RUN_VISION_TEST=1 npm run check",
+    "smoke": "tsx scripts/smoke.ts",
+    "participant": "tsx scripts/participant.ts",
+    "test:postgres": "sh scripts/postgres-test.sh"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.25.0",
+    "@electric-sql/pglite": "0.6.4",
     "@sentry/node": "11.29.0",
+    "@supabase/auth-js": "2.121.0",
+    "nodemailer": "11.1.0",
     "openai": "7.82.1",
+    "pg": "8.23.1",
+    "pngjs": "7.0.0",
     "zod": "4.6.7"
   },
   "devDependencies": {
     "@types/node": "22.20.8",
+    "@types/nodemailer": "8.0.2",
+    "@types/pg": "8.23.1",
+    "@types/pngjs": "6.0.5",
+    "prettier": "3.10.3",
     "tsx": "4.23.16",
     "typescript": "5.9.3",
     "vitest": "5.1.2"

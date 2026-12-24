@@ -5,7 +5,8 @@ import { extractLong, parseProposal, type Batch } from './long-chat.js';
 import { detectConflicts } from './roster.js';
 import { createTelemetry, type Telemetry } from './telemetry.js';
 
-export async function runAgent(chat: Chat, model: Provider, trace: Telemetry) {
+export async function runAgent(chat: Chat, model: Provider, trace: Telemetry,
+  review?: (roster: ReturnType<typeof detectConflicts>, trace: Telemetry) => void) {
   return trace.run(async () => {
     const request = modelRequest();
     const replies: Pick<ModelReply,'usage'|'model'>[] = [];
@@ -63,6 +64,7 @@ export async function runAgent(chat: Chat, model: Provider, trace: Telemetry) {
     });
     trace.annotate({ 'plan.outcome': roster.questions.length ? 'review' : 'resolved',
       'plan.questions': roster.questions.length, 'plan.activities': roster.activities.length });
+    review?.(roster, trace);
     const usage = {
       input: replies.reduce((n, r) => n + r.usage.input, 0),
       output: replies.reduce((n, r) => n + r.usage.output, 0),

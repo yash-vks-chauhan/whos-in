@@ -1,0 +1,15 @@
+Fictional Goa chat  /  claude-haiku-5-5  /  5 messages
+Aman    Friday nahi, Saturday hi aaunga
+invoke_agent whos-in                   5561 ms
+chat claude-haiku-5-5                  2213 ms   562 in  9 out
+execute_tool resolve_identity             0 ms
+execute_tool retrieve_evidence            0 ms
+chat claude-haiku-5-5                  3327 ms   1911 in  571 out
+execute_tool detect_conflicts             4 ms
+execute_tool simulate_change              0 ms
+execute_tool calculate_expenses           2 ms
+execute_tool request_approval             0 ms
+Tokens   2473 input   580 output
+Trace    sentry   b8f2259bab5348c19dd1f4f47da55d53   flushed true
+Verified   Cancel Friday only. Saturday stays confirmed.
+Preview    INR 2,000 each. Three approvals required. No writes.

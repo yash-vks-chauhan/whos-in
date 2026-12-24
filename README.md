@@ -2,7 +2,27 @@
 
 Who needs a cab and who’s coming to dinner? Neha and Aman each reply “Me”. Change only the reply links and the headcounts stay the same, but the **people switch places**. Remove the links and neither answer is enough to book a seat.
 
-Who’s In? is a command-line planning agent that reconstructs attendance from a selected conversation. It returns a **preview for human review** with source message IDs, changes of mind, unnamed guests and clarification questions. This first phase covers the agent and Sentry tracing. It has no frontend, messaging account access, persistent bookings or outbound messages.
+Who’s In? is a command-line planning agent that reconstructs attendance from a selected conversation. It returns a **preview for human review** with source message IDs, changes of mind, unnamed guests and clarification questions. The headless API saves decisions and approved excerpts, scopes participant replies and keeps a shared expense unchanged until everyone paying more approves. There is no frontend.
+
+## Start with the Goa trip
+
+Use Node.js 22.14+ and npm. These commands work without a cloud model, a mail sender or an external database.
+
+```sh
+npm ci
+npm run check
+npm run demo
+npm run serve
+```
+
+The demo starts a disposable PostgreSQL database and exercises the HTTP API. It checks a cancellation, an accepted task, a decline, fresh verification, concurrent final votes and an identical retry. The inbox is simulated and no messages are sent. The separate server listens on the loopback interface and keeps its own database across restarts.
+
+- [Watch the 100-second demo](docs/evidence/whos-in.mp4) or read the [unpublished DEV draft](docs/submission.md).
+- [Prepare and anonymize a chat locally](docs/imports.md) from WhatsApp, Telegram, Instagram, Messenger, pasted messages or a screenshot.
+- [Run the backend and inspect the HTTP contract](docs/backend.md). See [grounded answers](docs/planning.md) and [money rules](docs/money.md).
+- [Check the release evidence and outstanding external checks](docs/release.md).
+
+The fictional [five-message hotel chat](examples/hinglish.json) exercises all six tools when mapped to the Goa plan. With Ollama installed, use `npm run smoke -- --provider ollama --model qwen3.5:4b --local-trace`. This checks the proposed split without writing to the plan.
 
 ## What the traces caught
 
@@ -98,4 +118,4 @@ The root reports the outcome and counts of activities and questions. The SDK con
 
 ## Limits
 
-The agent can miss activities or misinterpret free text. A missing link can only be flagged when ambiguity is detectable. Guest counts depend on the model’s interpretation. The CLI checks the source order and references, then leaves decisions with the organizer. The synthetic cases measure specific regressions. Accuracy on real groups remains unknown. Direct messenger access, screenshot recognition, approvals and payments are outside this phase.
+The agent can miss activities or misinterpret free text. A missing link can only be flagged when ambiguity is detectable. Guest counts depend on the model’s interpretation. The CLI checks the source order and references, then leaves decisions with the organizer. The synthetic cases measure specific regressions. Accuracy on real groups remains unknown. Imports are user-selected files and excerpts. The ledger records payment reports and confirmed receipts. It never transfers money or contacts a messenger account.
