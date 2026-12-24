@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { chatSchema, resolveIdentity, type Chat } from '../src/chat.js';
 import type { Roster } from '../src/roster.js';
 import { expected as controls } from '../src/score.js';
+import { parseWhatsApp } from '../src/whatsapp.js';
 
 const schema = z.strictObject({
   name: z.string().regex(/^[a-z0-9-]+$/), focus: z.string().min(1),
@@ -44,7 +45,24 @@ export function validate(c: Scenario) {
   for (const q of c.expected.review) if (!pos.has(q.split(' ')[0]!)) throw Error(c.name + ' invalid review ' + q);
 }
 
-export function suite(unseen = false): Scenario[] {
+export function longSuite(): Scenario[] {
+  return ['wedding','apartments','relay','outing'].map(name=>{
+    const input = read('scenarios/long/' + name + '.json');
+    if (name === 'relay' || name === 'apartments') {
+      const exported = readFileSync(new URL('../scenarios/long/'+name+'.txt', import.meta.url),'utf8');
+      input.messages = parseWhatsApp(exported).messages;
+    }
+    const c: Scenario = {...schema.parse(input), group:'whatsapp',
+      split:name === 'outing' ? 'holdout' : 'development'};
+    if (c.name !== name || c.messages.length < 200) throw Error('Check long fixture ' + name);
+    validate(c);
+    return c;
+  });
+}
+
+export function suite(unseen = false, long = false): Scenario[] {
+  if (long && unseen) throw Error('Choose --long or --unseen');
+  if (long) return longSuite();
   if (unseen) {
     const blind = z.array(schema).length(6).parse(read('scenarios/unseen.json'))
       .map(c => ({...c, group:'unseen', split:'holdout' as const}));

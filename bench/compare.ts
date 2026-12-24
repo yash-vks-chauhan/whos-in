@@ -12,11 +12,11 @@ type Report = {
   observed:Scenario['expected']; score:ReturnType<typeof assess>;
   usage:{input:number;output:number;cached:number}; error?:string;
 };
-const {values,positionals}=parseArgs({allowPositionals:true,options:{json:{type:'boolean'},unseen:{type:'boolean'}}});
-const defaults=values.unseen ? ['blind-before','blind-fixed'] : ['before','fixed'];
+const {values,positionals}=parseArgs({allowPositionals:true,options:{json:{type:'boolean'},unseen:{type:'boolean'},long:{type:'boolean'}}});
+const defaults=values.long ? ['wa-lift','wa-fixed'] : values.unseen ? ['blind-before','blind-fixed'] : ['before','fixed'];
 const runs=positionals.length ? positionals : defaults;
 assert(runs.length >= 2 && runs.every(r=>/^[a-z][a-z0-9-]{0,31}$/.test(r)),'Supply at least two full run names');
-const cases=suite(values.unseen);
+const cases=suite(values.unseen,values.long);
 const ids=new Set<string>();
 const evaluators=new Set<string>();
 

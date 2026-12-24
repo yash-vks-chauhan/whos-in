@@ -5,7 +5,8 @@ async function main() {
   const config = options();
   if (config.help) {
     console.log([
-      'npm run plan -- [example|path.json] [--provider ollama|anthropic|openai] [--model ID]',
+      'npm run plan -- [example|path.json|chat.txt] [--provider ollama|anthropic|openai] [--model ID]',
+      'Use a chronological JSON excerpt or a WhatsApp text export without media.',
       'Examples: ' + examples.join(', ') + '. Default: original.',
       '--json          Output the final roster, usage and safe trace summary as JSON',
       '--local-trace   Use the Sentry SDK without sending spans to a server',

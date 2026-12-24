@@ -1,0 +1,47 @@
+{
+  "name": "apartments",
+  "focus": "A week in a residents’ WhatsApp group, with three overlapping invitation lists, old quoted examples and late withdrawals across noisy unrelated threads.",
+  "expected": {
+    "counts": {
+      "m021": 5,
+      "m040": 3,
+      "m068": 9
+    },
+    "people": [
+      "m021 m022 confirmed",
+      "m021 m083 confirmed",
+      "m021 m147 cancelled",
+      "m021 m157 confirmed",
+      "m021 m198 confirmed",
+      "m021 m242 cancelled",
+      "m021 m243 cancelled",
+      "m021 m267 confirmed",
+      "m021 m278 cancelled",
+      "m040 m042 confirmed",
+      "m040 m145 confirmed",
+      "m040 m146 confirmed",
+      "m040 m172 cancelled",
+      "m040 m211 tentative",
+      "m040 m212 cancelled",
+      "m040 m311 tentative",
+      "m040 m312 cancelled",
+      "m068 m076 confirmed",
+      "m068 m163 confirmed +1",
+      "m068 m164 confirmed",
+      "m068 m189 confirmed",
+      "m068 m190 tentative",
+      "m068 m253 cancelled",
+      "m068 m254 confirmed",
+      "m068 m255 cancelled",
+      "m068 m293 confirmed",
+      "m068 m294 confirmed +1"
+    ],
+    "review": [
+      "m123 missing_link",
+      "m124 missing_link",
+      "m163 guest_name",
+      "m215 missing_link",
+      "m294 guest_name"
+    ]
+  }
+}

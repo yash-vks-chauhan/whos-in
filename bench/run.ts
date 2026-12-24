@@ -73,10 +73,10 @@ async function measure(c: Scenario, stage: string, provider: Provider, dsn: stri
 
 async function main() {
   const { values: v } = parseArgs({ options: {
-    unseen: {type:'boolean'}, live: {type:'boolean'}, run:{type:'string'}, part:{type:'string',default:'1/1'},
+    long:{type:'boolean'}, unseen: {type:'boolean'}, live: {type:'boolean'}, run:{type:'string'}, part:{type:'string',default:'1/1'},
     only:{type:'string'}, split:{type:'string'},
   }});
-  const cases = suite(v.unseen);
+  const cases = suite(v.unseen, v.long);
   const [part,total] = v.part!.split('/').map(Number);
   if (!part || !total || !/^[1-4]\/[1-4]$/.test(v.part!) || part > total) throw Error('Use --part 1/2 or similar');
   const selected = cases.filter(c => (!v.only || v.only.split(',').includes(c.name)) &&

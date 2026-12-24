@@ -9,8 +9,11 @@ const message = z.strictObject({
   replyTo: id.optional(),
 });
 
+export const MAX_MESSAGES = 1000;
+export const MAX_TEXT = 80000;
+
 export const chatSchema = z.strictObject({
-  messages: z.array(message).min(1).max(80),
+  messages: z.array(message).min(1).max(MAX_MESSAGES),
 }).superRefine(({ messages }, ctx) => {
   const seen = new Set<string>();
   const all = new Set(messages.map(m => m.id));
@@ -21,7 +24,7 @@ export const chatSchema = z.strictObject({
       ctx.addIssue({ code: 'custom', path: ['messages', i, 'replyTo'], message: 'Expected earlier parent' });
     seen.add(m.id);
   }
-  if (messages.reduce((n, m) => n + m.text.length, 0) > 12000)
+  if (messages.reduce((n, m) => n + m.text.length, 0) > MAX_TEXT)
     ctx.addIssue({ code: 'custom', path: ['messages'], message: 'Select a shorter excerpt' });
 });
 export type Chat = z.infer<typeof chatSchema>;
