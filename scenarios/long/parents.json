@@ -1,0 +1,1907 @@
+{
+  "name": "parents",
+  "focus": "A week in the class parents group with two Saturday volunteer shifts and a family workshop on Sunday. Ordinary yes/no replies about homework, forms and transport are mixed with nested signups and two unassigned opt-ins.",
+  "messages": [
+    {
+      "id": "m001",
+      "author": "Asha",
+      "text": "Good morning 5B. Monday timetable change dekha?"
+    },
+    {
+      "id": "m002",
+      "author": "Rohit",
+      "text": "Oh god what now"
+    },
+    {
+      "id": "m003",
+      "author": "Asha",
+      "text": "Music before lunch. Send the thin song book"
+    },
+    {
+      "id": "m004",
+      "author": "Saira",
+      "text": "The yellow one?"
+    },
+    {
+      "id": "m005",
+      "author": "Asha",
+      "text": "yes"
+    },
+    {
+      "id": "m006",
+      "author": "Asha",
+      "text": "Yellow with the black spiral"
+    },
+    {
+      "id": "m007",
+      "author": "Vik",
+      "text": "Thanks, bag abhi tak khula hai"
+    },
+    {
+      "id": "m008",
+      "author": "Meena",
+      "text": "Pls post a pic if handy"
+    },
+    {
+      "id": "m009",
+      "author": "Zoya",
+      "text": "👍"
+    },
+    {
+      "id": "m010",
+      "author": "Zoya",
+      "text": "📷 Photo omitted"
+    },
+    {
+      "id": "m011",
+      "author": "Meena",
+      "text": "Ahh we covered ours with brown paper"
+    },
+    {
+      "id": "m012",
+      "author": "Kabir",
+      "text": "Same 😂"
+    },
+    {
+      "id": "m013",
+      "author": "Maya",
+      "text": "Is the van early today?"
+    },
+    {
+      "id": "m014",
+      "author": "Rohit",
+      "text": "no"
+    },
+    {
+      "id": "m015",
+      "author": "Rohit",
+      "text": "Stuck behind milk truck"
+    },
+    {
+      "id": "m016",
+      "author": "Asha",
+      "text": "We're at the second turn already"
+    },
+    {
+      "id": "m017",
+      "author": "Vik",
+      "text": "That's the senior one"
+    },
+    {
+      "id": "m018",
+      "author": "Asha",
+      "text": "Accha haan"
+    },
+    {
+      "id": "m019",
+      "author": "Nikhil",
+      "text": "Blue water bottle with rocket sticker came home with us Friday"
+    },
+    {
+      "id": "m020",
+      "author": "Tara",
+      "text": "Ours!! Was going to buy another"
+    },
+    {
+      "id": "m021",
+      "author": "Nikhil",
+      "text": "Send it back in the side pocket?"
+    },
+    {
+      "id": "m022",
+      "author": "Tara",
+      "text": "yeah"
+    },
+    {
+      "id": "m023",
+      "author": "Tara",
+      "text": "Thank you so much"
+    },
+    {
+      "id": "m024",
+      "author": "Lalita",
+      "text": "Common bottle colour problem. Tie a ribbon on the loop"
+    },
+    {
+      "id": "m025",
+      "author": "Maya",
+      "text": "Hahaha mine took the ribbon off"
+    },
+    {
+      "id": "m026",
+      "author": "Farah",
+      "text": "@Lalita would you mind reposting the circular for book weekend?"
+    },
+    {
+      "id": "m027",
+      "author": "Lalita",
+      "text": "sure"
+    },
+    {
+      "id": "m028",
+      "author": "Lalita",
+      "text": "📄 Book Bazaar revised.pdf"
+    },
+    {
+      "id": "m029",
+      "author": "Asha",
+      "text": "Old one said 2pm. Please go by this"
+    },
+    {
+      "id": "m030",
+      "author": "Lalita",
+      "text": "Putting up parent duty lists separately because timings overlap with the kids' games"
+    },
+    {
+      "id": "m031",
+      "author": "Lalita",
+      "text": "Saturday library book covering, 9 to 10 in the reading room. Which parents can help wrap books? Reply here for wrapping duty 📚"
+    },
+    {
+      "id": "m032",
+      "author": "Maya",
+      "text": "Yes I'll help wrap",
+      "replyTo": "m031"
+    },
+    {
+      "id": "m033",
+      "author": "Vik",
+      "text": "Me too",
+      "replyTo": "m032"
+    },
+    {
+      "id": "m034",
+      "author": "Saira",
+      "text": "Put my name on the wrapping list please",
+      "replyTo": "m031"
+    },
+    {
+      "id": "m035",
+      "author": "Rohit",
+      "text": "Can only do wrapping if my Saturday call gets moved. Maybe for now",
+      "replyTo": "m031"
+    },
+    {
+      "id": "m036",
+      "author": "Kabir",
+      "text": "I'll take a spot",
+      "replyTo": "m031"
+    },
+    {
+      "id": "m037",
+      "author": "Nikhil",
+      "text": "Brown covers khud laane hain?"
+    },
+    {
+      "id": "m038",
+      "author": "Lalita",
+      "text": "no"
+    },
+    {
+      "id": "m039",
+      "author": "Lalita",
+      "text": "School has ordered the rolls"
+    },
+    {
+      "id": "m040",
+      "author": "Asha",
+      "text": "Count me in",
+      "replyTo": "m031"
+    },
+    {
+      "id": "m041",
+      "author": "Meena",
+      "text": "I can't help with the covering this time, sorry",
+      "replyTo": "m031"
+    },
+    {
+      "id": "m042",
+      "author": "Tara",
+      "text": "The cutting board is still in the cupboard I think"
+    },
+    {
+      "id": "m043",
+      "author": "Asha",
+      "text": "White cupboard behind the atlas rack?"
+    },
+    {
+      "id": "m044",
+      "author": "Tara",
+      "text": "yep"
+    },
+    {
+      "id": "m045",
+      "author": "Tara",
+      "text": "Top shelf. Under the old chart paper"
+    },
+    {
+      "id": "m046",
+      "author": "Rohit",
+      "text": "Can someone send the maths homework photo in the evening? Notebook left at school"
+    },
+    {
+      "id": "m047",
+      "author": "Zoya",
+      "text": "sure"
+    },
+    {
+      "id": "m048",
+      "author": "Zoya",
+      "text": "Remind me after four"
+    },
+    {
+      "id": "m049",
+      "author": "Maya",
+      "text": "Remember the school app resets today"
+    },
+    {
+      "id": "m050",
+      "author": "Farah",
+      "text": "Ugh downloading again"
+    },
+    {
+      "id": "m051",
+      "author": "Vik",
+      "text": "Works without reinstall also"
+    },
+    {
+      "id": "m052",
+      "author": "Farah",
+      "text": "Sorry Maya clicked reply by mistake",
+      "replyTo": "m032"
+    },
+    {
+      "id": "m053",
+      "author": "Farah",
+      "text": "Is there an update button?"
+    },
+    {
+      "id": "m054",
+      "author": "Vik",
+      "text": "Android?"
+    },
+    {
+      "id": "m055",
+      "author": "Farah",
+      "text": "yes"
+    },
+    {
+      "id": "m056",
+      "author": "Vik",
+      "text": "Check the listing in the store"
+    },
+    {
+      "id": "m057",
+      "author": "Farah",
+      "text": "Sorted thank you"
+    },
+    {
+      "id": "m058",
+      "author": "Kabir",
+      "text": "Is Monday also library return day? Just found a dinosaur book behind the sofa"
+    },
+    {
+      "id": "m059",
+      "author": "Lalita",
+      "text": "Only for section A"
+    },
+    {
+      "id": "m060",
+      "author": "Asha",
+      "text": "Tuesday for us"
+    },
+    {
+      "id": "m061",
+      "author": "Zoya",
+      "text": "Sending homework as promised"
+    },
+    {
+      "id": "m062",
+      "author": "Zoya",
+      "text": "📷 Photo omitted"
+    },
+    {
+      "id": "m063",
+      "author": "Rohit",
+      "text": "Thanks! Last question cut gaya"
+    },
+    {
+      "id": "m064",
+      "author": "Zoya",
+      "text": "Oh hang on"
+    },
+    {
+      "id": "m065",
+      "author": "Zoya",
+      "text": "Divide by 12 and write remainder"
+    },
+    {
+      "id": "m066",
+      "author": "Rohit",
+      "text": "Got it 🙏"
+    },
+    {
+      "id": "m067",
+      "author": "Maya",
+      "text": "Hindi ka koi homework?"
+    },
+    {
+      "id": "m068",
+      "author": "Tara",
+      "text": "Read page 48 out loud"
+    },
+    {
+      "id": "m069",
+      "author": "Maya",
+      "text": "Bas?"
+    },
+    {
+      "id": "m070",
+      "author": "Tara",
+      "text": "yeah"
+    },
+    {
+      "id": "m071",
+      "author": "Tara",
+      "text": "Nothing to write"
+    },
+    {
+      "id": "m072",
+      "author": "Meena",
+      "text": "Our entire block now knows page 48 by heart"
+    },
+    {
+      "id": "m073",
+      "author": "Vik",
+      "text": "Window band karo 😂"
+    },
+    {
+      "id": "m074",
+      "author": "Nikhil",
+      "text": "Has anyone got the costume note for assembly"
+    },
+    {
+      "id": "m075",
+      "author": "Asha",
+      "text": "It's in diary under today's date"
+    },
+    {
+      "id": "m076",
+      "author": "Nikhil",
+      "text": "Just saw it. White shoes again"
+    },
+    {
+      "id": "m077",
+      "author": "Farah",
+      "text": "Polish day at our place then"
+    },
+    {
+      "id": "m078",
+      "author": "Meena",
+      "text": "Tuesday and we have our first missing shoe"
+    },
+    {
+      "id": "m079",
+      "author": "Kabir",
+      "text": "Left or right?"
+    },
+    {
+      "id": "m080",
+      "author": "Meena",
+      "text": "Right"
+    },
+    {
+      "id": "m081",
+      "author": "Kabir",
+      "text": "We have two right shoes 😅"
+    },
+    {
+      "id": "m082",
+      "author": "Maya",
+      "text": "This group needs a lost and found tab"
+    },
+    {
+      "id": "m083",
+      "author": "Lalita",
+      "text": "Left the red basket with the guard for exchanges"
+    },
+    {
+      "id": "m084",
+      "author": "Tara",
+      "text": "Is that also where the project files go?"
+    },
+    {
+      "id": "m085",
+      "author": "Lalita",
+      "text": "no"
+    },
+    {
+      "id": "m086",
+      "author": "Lalita",
+      "text": "Files have to go upstairs"
+    },
+    {
+      "id": "m087",
+      "author": "Tara",
+      "text": "ok"
+    },
+    {
+      "id": "m088",
+      "author": "Zoya",
+      "text": "I can wrap books Saturday morning too",
+      "replyTo": "m031"
+    },
+    {
+      "id": "m089",
+      "author": "Rohit",
+      "text": "Does the art sheet have to be A3 or A4"
+    },
+    {
+      "id": "m090",
+      "author": "Nikhil",
+      "text": "A3 I think"
+    },
+    {
+      "id": "m091",
+      "author": "Asha",
+      "text": "It's A4. Just checked"
+    },
+    {
+      "id": "m092",
+      "author": "Rohit",
+      "text": "Can you send screenshot?"
+    },
+    {
+      "id": "m093",
+      "author": "Asha",
+      "text": "👍"
+    },
+    {
+      "id": "m094",
+      "author": "Asha",
+      "text": "📷 Photo omitted"
+    },
+    {
+      "id": "m095",
+      "author": "Nikhil",
+      "text": "Oops wrong class. Sibling groups mein confuse ho gaya"
+    },
+    {
+      "id": "m096",
+      "author": "Saira",
+      "text": "It says recycled sheets, can we use old calendars?"
+    },
+    {
+      "id": "m097",
+      "author": "Asha",
+      "text": "yeah"
+    },
+    {
+      "id": "m098",
+      "author": "Asha",
+      "text": "Blank side up"
+    },
+    {
+      "id": "m099",
+      "author": "Farah",
+      "text": "Found last year's calendar and a bunch of old class messages while looking"
+    },
+    {
+      "id": "m100",
+      "author": "Farah",
+      "text": "Forwarded from LAST year: “Who can do gate duty at the annual day? Reply with your name before Tuesday please.”"
+    },
+    {
+      "id": "m101",
+      "author": "Saira",
+      "text": "I remember that gate. No shade at all"
+    },
+    {
+      "id": "m102",
+      "author": "Vik",
+      "text": "I burnt my neck"
+    },
+    {
+      "id": "m103",
+      "author": "Meena",
+      "text": "Was that the day the mic kept cutting out?"
+    },
+    {
+      "id": "m104",
+      "author": "Kabir",
+      "text": "yes"
+    },
+    {
+      "id": "m105",
+      "author": "Kabir",
+      "text": "Every third word 😂"
+    },
+    {
+      "id": "m106",
+      "author": "Lalita",
+      "text": "That gate duty is ancient history. Different arrangement this year"
+    },
+    {
+      "id": "m107",
+      "author": "Lalita",
+      "text": "Next list. Who can handle the book bazaar payment desk on Saturday from 11 to 1? Parents only. This is separate from wrapping"
+    },
+    {
+      "id": "m108",
+      "author": "Meena",
+      "text": "Yes I can manage the payment desk",
+      "replyTo": "m107"
+    },
+    {
+      "id": "m109",
+      "author": "Nikhil",
+      "text": "Me too",
+      "replyTo": "m108"
+    },
+    {
+      "id": "m110",
+      "author": "Rohit",
+      "text": "Put me on payment desk duty, that time is fine",
+      "replyTo": "m107"
+    },
+    {
+      "id": "m111",
+      "author": "Zoya",
+      "text": "Maybe for payments, got to check with my other half",
+      "replyTo": "m107"
+    },
+    {
+      "id": "m112",
+      "author": "Jai",
+      "text": "I'll take the payments slot",
+      "replyTo": "m107"
+    },
+    {
+      "id": "m113",
+      "author": "Saira",
+      "text": "Payment desk is a no for me. Have to leave by half ten",
+      "replyTo": "m107"
+    },
+    {
+      "id": "m114",
+      "author": "Tara",
+      "text": "I can do payments",
+      "replyTo": "m107"
+    },
+    {
+      "id": "m115",
+      "author": "Maya",
+      "text": "Is it cash only like before?"
+    },
+    {
+      "id": "m116",
+      "author": "Lalita",
+      "text": "no"
+    },
+    {
+      "id": "m117",
+      "author": "Lalita",
+      "text": "QR stand provided. Cash also accepted"
+    },
+    {
+      "id": "m118",
+      "author": "Vik",
+      "text": "Can the kids use coupons from sports day?"
+    },
+    {
+      "id": "m119",
+      "author": "Lalita",
+      "text": "Those were for snacks only"
+    },
+    {
+      "id": "m120",
+      "author": "Vik",
+      "text": "Thought so"
+    },
+    {
+      "id": "m121",
+      "author": "Maya",
+      "text": "Do the receipts have to be carbon copies?"
+    },
+    {
+      "id": "m122",
+      "author": "Asha",
+      "text": "There's a receipt printer at that desk right?",
+      "replyTo": "m107"
+    },
+    {
+      "id": "m123",
+      "author": "Lalita",
+      "text": "It stopped working last month"
+    },
+    {
+      "id": "m124",
+      "author": "Meena",
+      "text": "Can you check if the paper rolls got wet again"
+    },
+    {
+      "id": "m125",
+      "author": "Lalita",
+      "text": "sure"
+    },
+    {
+      "id": "m126",
+      "author": "Lalita",
+      "text": "I'll ask the lab assistant"
+    },
+    {
+      "id": "m127",
+      "author": "Tara",
+      "text": "Basket check, bottle returned safe and sound! Thanks Nikhil"
+    },
+    {
+      "id": "m128",
+      "author": "Nikhil",
+      "text": "Most welcome"
+    },
+    {
+      "id": "m129",
+      "author": "Farah",
+      "text": "I'm getting a blank page when I open the PDF"
+    },
+    {
+      "id": "m130",
+      "author": "Jai",
+      "text": "iPhone?"
+    },
+    {
+      "id": "m131",
+      "author": "Farah",
+      "text": "no"
+    },
+    {
+      "id": "m132",
+      "author": "Farah",
+      "text": "Samsung. Fixed the app but now PDF is gone"
+    },
+    {
+      "id": "m133",
+      "author": "Jai",
+      "text": "Wait I'll send the pages here"
+    },
+    {
+      "id": "m134",
+      "author": "Jai",
+      "text": "📷 First page omitted"
+    },
+    {
+      "id": "m135",
+      "author": "Jai",
+      "text": "📷 Second page omitted"
+    },
+    {
+      "id": "m136",
+      "author": "Farah",
+      "text": "This works"
+    },
+    {
+      "id": "m137",
+      "author": "Asha",
+      "text": "Lots of lists so please quote the message when signing up. We have both wrapping and payment desk open still"
+    },
+    {
+      "id": "m138",
+      "author": "Neel",
+      "text": "Me"
+    },
+    {
+      "id": "m139",
+      "author": "Lalita",
+      "text": "Neel, need the name of the duty when you get a minute"
+    },
+    {
+      "id": "m140",
+      "author": "Maya",
+      "text": "Evening traffic update. Big puddle near the service lane"
+    },
+    {
+      "id": "m141",
+      "author": "Saira",
+      "text": "How deep?"
+    },
+    {
+      "id": "m142",
+      "author": "Maya",
+      "text": "Enough to soak my sandals"
+    },
+    {
+      "id": "m143",
+      "author": "Meena",
+      "text": "The ducks are back then"
+    },
+    {
+      "id": "m144",
+      "author": "Tara",
+      "text": "Pics or it didn't happen"
+    },
+    {
+      "id": "m145",
+      "author": "Maya",
+      "text": "🦆🦆🦆"
+    },
+    {
+      "id": "m146",
+      "author": "Vik",
+      "text": "Does anyone know the title of the English poem?"
+    },
+    {
+      "id": "m147",
+      "author": "Zoya",
+      "text": "Rain on the Roof"
+    },
+    {
+      "id": "m148",
+      "author": "Vik",
+      "text": "Fitting"
+    },
+    {
+      "id": "m149",
+      "author": "Rohit",
+      "text": "For tomorrow do they need to learn all of it?"
+    },
+    {
+      "id": "m150",
+      "author": "Zoya",
+      "text": "Only first stanza"
+    },
+    {
+      "id": "m151",
+      "author": "Rohit",
+      "text": "ok"
+    },
+    {
+      "id": "m152",
+      "author": "Rohit",
+      "text": "Will stop after that. Thank u"
+    },
+    {
+      "id": "m153",
+      "author": "Saira",
+      "text": "Midweek check. Any word on white shoes?"
+    },
+    {
+      "id": "m154",
+      "author": "Meena",
+      "text": "Found ours in the swimming bag 😑"
+    },
+    {
+      "id": "m155",
+      "author": "Kabir",
+      "text": "No way"
+    },
+    {
+      "id": "m156",
+      "author": "Meena",
+      "text": "With a wet cap inside"
+    },
+    {
+      "id": "m157",
+      "author": "Asha",
+      "text": "Send a spare pair of socks if possible"
+    },
+    {
+      "id": "m158",
+      "author": "Maya",
+      "text": "Is the assembly outdoors?"
+    },
+    {
+      "id": "m159",
+      "author": "Asha",
+      "text": "yep"
+    },
+    {
+      "id": "m160",
+      "author": "Asha",
+      "text": "Unless it rains"
+    },
+    {
+      "id": "m161",
+      "author": "Vik",
+      "text": "It's already drizzling here"
+    },
+    {
+      "id": "m162",
+      "author": "Rohit",
+      "text": "Saturday call moved to Friday. Count me in for wrapping at 9",
+      "replyTo": "m035"
+    },
+    {
+      "id": "m163",
+      "author": "Saira",
+      "text": "I'm sorry I have to cancel my library wrapping shift now",
+      "replyTo": "m034"
+    },
+    {
+      "id": "m164",
+      "author": "Maya",
+      "text": "Is it because of the dance exam?"
+    },
+    {
+      "id": "m165",
+      "author": "Saira",
+      "text": "Yep same time, just got the mail",
+      "replyTo": "m163"
+    },
+    {
+      "id": "m166",
+      "author": "Nikhil",
+      "text": "Scratch my payment desk slot too. Out of town this Saturday",
+      "replyTo": "m109"
+    },
+    {
+      "id": "m167",
+      "author": "Zoya",
+      "text": "Got cover. I'll do the payments shift for sure",
+      "replyTo": "m111"
+    },
+    {
+      "id": "m168",
+      "author": "Tara",
+      "text": "Can someone please share the textbook page for science activity?"
+    },
+    {
+      "id": "m169",
+      "author": "Maya",
+      "text": "yes"
+    },
+    {
+      "id": "m170",
+      "author": "Maya",
+      "text": "Here you go"
+    },
+    {
+      "id": "m171",
+      "author": "Maya",
+      "text": "📷 Textbook image omitted"
+    },
+    {
+      "id": "m172",
+      "author": "Tara",
+      "text": "Thanks a lot! Is that mustard seed?"
+    },
+    {
+      "id": "m173",
+      "author": "Maya",
+      "text": "yeah"
+    },
+    {
+      "id": "m174",
+      "author": "Maya",
+      "text": "Rai from the kitchen"
+    },
+    {
+      "id": "m175",
+      "author": "Kabir",
+      "text": "Does the seed need to sprout by tomorrow 😳"
+    },
+    {
+      "id": "m176",
+      "author": "Meena",
+      "text": "Just set it up today. They observe it all week"
+    },
+    {
+      "id": "m177",
+      "author": "Jai",
+      "text": "Mine has eaten all the moong"
+    },
+    {
+      "id": "m178",
+      "author": "Nikhil",
+      "text": "Wrong experiment but excellent effort"
+    },
+    {
+      "id": "m179",
+      "author": "Lalita",
+      "text": "Update from art teacher. They've opened the Sunday session to families"
+    },
+    {
+      "id": "m180",
+      "author": "Lalita",
+      "text": "Sunday at 10, recycled paper workshop in the art room. Who wants to attend? Count yourself plus any guests who need a chair"
+    },
+    {
+      "id": "m181",
+      "author": "Tara",
+      "text": "Me plus my daughter please. Two chairs",
+      "replyTo": "m180"
+    },
+    {
+      "id": "m182",
+      "author": "Rohit",
+      "text": "I'll come alone to the paper workshop",
+      "replyTo": "m180"
+    },
+    {
+      "id": "m183",
+      "author": "Maya",
+      "text": "Me too",
+      "replyTo": "m182"
+    },
+    {
+      "id": "m184",
+      "author": "Farah",
+      "text": "Three including me for the workshop",
+      "replyTo": "m180"
+    },
+    {
+      "id": "m185",
+      "author": "Saira",
+      "text": "Maybe for Sunday, depending on how the exam goes",
+      "replyTo": "m180"
+    },
+    {
+      "id": "m186",
+      "author": "Jai",
+      "text": "Can't make Sunday workshop, sorry",
+      "replyTo": "m180"
+    },
+    {
+      "id": "m187",
+      "author": "Nikhil",
+      "text": "Is it wheelchair accessible"
+    },
+    {
+      "id": "m188",
+      "author": "Lalita",
+      "text": "yes"
+    },
+    {
+      "id": "m189",
+      "author": "Lalita",
+      "text": "Art room is downstairs by the nursery"
+    },
+    {
+      "id": "m190",
+      "author": "Asha",
+      "text": "Is there a dress code for adults?"
+    },
+    {
+      "id": "m191",
+      "author": "Lalita",
+      "text": "Anything you don't mind spilling water on"
+    },
+    {
+      "id": "m192",
+      "author": "Vik",
+      "text": "Paper pulp on white shirt. Been there"
+    },
+    {
+      "id": "m193",
+      "author": "Kabir",
+      "text": "I'm coming to the workshop with one guest",
+      "replyTo": "m180"
+    },
+    {
+      "id": "m194",
+      "author": "Asha",
+      "text": "Save me one chair",
+      "replyTo": "m180"
+    },
+    {
+      "id": "m195",
+      "author": "Zoya",
+      "text": "Can you put me as tentative for paper making please",
+      "replyTo": "m180"
+    },
+    {
+      "id": "m196",
+      "author": "Meena",
+      "text": "Last term we made bookmarks with those dried flowers"
+    },
+    {
+      "id": "m197",
+      "author": "Maya",
+      "text": "Have you still got the instructions?"
+    },
+    {
+      "id": "m198",
+      "author": "Meena",
+      "text": "sure"
+    },
+    {
+      "id": "m199",
+      "author": "Meena",
+      "text": "I mean yes! Let me find them"
+    },
+    {
+      "id": "m200",
+      "author": "Meena",
+      "text": "📄 Folded bookmarks.pdf"
+    },
+    {
+      "id": "m201",
+      "author": "Tara",
+      "text": "Do we need to bring glue?"
+    },
+    {
+      "id": "m202",
+      "author": "Lalita",
+      "text": "No supplies needed for Sunday. Just your own bottle"
+    },
+    {
+      "id": "m203",
+      "author": "Asha",
+      "text": "Some clarity from the office. Fair coupons are blue. Old orange ones expired"
+    },
+    {
+      "id": "m204",
+      "author": "Saira",
+      "text": "Can you pin that?"
+    },
+    {
+      "id": "m205",
+      "author": "Asha",
+      "text": "👍"
+    },
+    {
+      "id": "m206",
+      "author": "Asha",
+      "text": "Pinned"
+    },
+    {
+      "id": "m207",
+      "author": "Vik",
+      "text": "News flash. School bus is running fifteen minutes late"
+    },
+    {
+      "id": "m208",
+      "author": "Farah",
+      "text": "West route?"
+    },
+    {
+      "id": "m209",
+      "author": "Vik",
+      "text": "yep"
+    },
+    {
+      "id": "m210",
+      "author": "Vik",
+      "text": "East route is on time apparently"
+    },
+    {
+      "id": "m211",
+      "author": "Tara",
+      "text": "Just sent my dad down, will call him back"
+    },
+    {
+      "id": "m212",
+      "author": "Jai",
+      "text": "It's been a day"
+    },
+    {
+      "id": "m213",
+      "author": "Nikhil",
+      "text": "Our seed experiment has fallen off the window sill"
+    },
+    {
+      "id": "m214",
+      "author": "Rohit",
+      "text": "Did the cotton survive?"
+    },
+    {
+      "id": "m215",
+      "author": "Nikhil",
+      "text": "no"
+    },
+    {
+      "id": "m216",
+      "author": "Nikhil",
+      "text": "Dog reached it first"
+    },
+    {
+      "id": "m217",
+      "author": "Zoya",
+      "text": "Oh dear"
+    },
+    {
+      "id": "m218",
+      "author": "Kabir",
+      "text": "Put a plate under it next time"
+    },
+    {
+      "id": "m219",
+      "author": "Nikhil",
+      "text": "Mine is going on top of the fridge now"
+    },
+    {
+      "id": "m220",
+      "author": "Meena",
+      "text": "That was my hiding place for the chocolate coins"
+    },
+    {
+      "id": "m221",
+      "author": "Jai",
+      "text": "And now we know"
+    },
+    {
+      "id": "m222",
+      "author": "Nikhil",
+      "text": "Thursday already. Please check the library pockets for overdue slips"
+    },
+    {
+      "id": "m223",
+      "author": "Asha",
+      "text": "They changed the stamp colour to purple"
+    },
+    {
+      "id": "m224",
+      "author": "Saira",
+      "text": "Is today also the reading log deadline?"
+    },
+    {
+      "id": "m225",
+      "author": "Asha",
+      "text": "no"
+    },
+    {
+      "id": "m226",
+      "author": "Asha",
+      "text": "Tomorrow before first bell"
+    },
+    {
+      "id": "m227",
+      "author": "Saira",
+      "text": "Oh phew"
+    },
+    {
+      "id": "m228",
+      "author": "Lalita",
+      "text": "Sharing updated floor plan. Don't use the map from the prospectus"
+    },
+    {
+      "id": "m229",
+      "author": "Lalita",
+      "text": "🗺️ Floor plan image omitted"
+    },
+    {
+      "id": "m230",
+      "author": "Vik",
+      "text": "Ramp is marked B?"
+    },
+    {
+      "id": "m231",
+      "author": "Lalita",
+      "text": "yes"
+    },
+    {
+      "id": "m232",
+      "author": "Lalita",
+      "text": "B is the ramp, C is for deliveries"
+    },
+    {
+      "id": "m233",
+      "author": "Jai",
+      "text": "Does B have a bolt from inside?"
+    },
+    {
+      "id": "m234",
+      "author": "Lalita",
+      "text": "If that door sticks just ring the bell by the reading room",
+      "replyTo": "m031"
+    },
+    {
+      "id": "m235",
+      "author": "Jai",
+      "text": "Cool"
+    },
+    {
+      "id": "m236",
+      "author": "Maya",
+      "text": "Change for Saturday please, take me off book wrapping. My early train got cancelled",
+      "replyTo": "m032"
+    },
+    {
+      "id": "m237",
+      "author": "Vik",
+      "text": "No wrapping duty for me either now, sorry. I have a training session at nine",
+      "replyTo": "m033"
+    },
+    {
+      "id": "m238",
+      "author": "Kabir",
+      "text": "I might have to leave before ten. Make me tentative for book covering until I check",
+      "replyTo": "m036"
+    },
+    {
+      "id": "m239",
+      "author": "Farah",
+      "text": "I can help with book wrapping on Saturday morning. Add my name"
+    },
+    {
+      "id": "m240",
+      "author": "Meena",
+      "text": "Chhutti mil gayi! I'm free to help cover the library books after all",
+      "replyTo": "m041"
+    },
+    {
+      "id": "m241",
+      "author": "Rohit",
+      "text": "Can somebody send a picture of the diary note near the bottom?"
+    },
+    {
+      "id": "m242",
+      "author": "Asha",
+      "text": "yes"
+    },
+    {
+      "id": "m243",
+      "author": "Asha",
+      "text": "📷 Diary note omitted"
+    },
+    {
+      "id": "m244",
+      "author": "Rohit",
+      "text": "Why did they print it so small"
+    },
+    {
+      "id": "m245",
+      "author": "Jai",
+      "text": "Zoom in and enhance 🕵️"
+    },
+    {
+      "id": "m246",
+      "author": "Zoya",
+      "text": "It says no extra classes on Friday"
+    },
+    {
+      "id": "m247",
+      "author": "Saira",
+      "text": "Even music?"
+    },
+    {
+      "id": "m248",
+      "author": "Zoya",
+      "text": "yep"
+    },
+    {
+      "id": "m249",
+      "author": "Zoya",
+      "text": "Teacher has a workshop elsewhere"
+    },
+    {
+      "id": "m250",
+      "author": "Lalita",
+      "text": "Printer update. Fresh rolls worked. No carbon copies needed",
+      "replyTo": "m107"
+    },
+    {
+      "id": "m251",
+      "author": "Tara",
+      "text": "Does the drawer need a key?"
+    },
+    {
+      "id": "m252",
+      "author": "Lalita",
+      "text": "yeah"
+    },
+    {
+      "id": "m253",
+      "author": "Lalita",
+      "text": "Office will keep it in a brown envelope"
+    },
+    {
+      "id": "m254",
+      "author": "Jai",
+      "text": "I can't do the payment desk anymore. Have a family lunch at noon",
+      "replyTo": "m112"
+    },
+    {
+      "id": "m255",
+      "author": "Maya",
+      "text": "My new train gets in by ten. I'll staff the payment desk at eleven",
+      "replyTo": "m107"
+    },
+    {
+      "id": "m256",
+      "author": "Zoya",
+      "text": "I need to drop my book wrapping slot. My morning's booked now",
+      "replyTo": "m088"
+    },
+    {
+      "id": "m257",
+      "author": "Devika",
+      "text": "I can do payments on Saturday. Please add me",
+      "replyTo": "m107"
+    },
+    {
+      "id": "m258",
+      "author": "Saira",
+      "text": "Just caught up after 60 messages. What's this meet in the auditorium?"
+    },
+    {
+      "id": "m259",
+      "author": "Meena",
+      "text": "The school alumni thing? That's an old post"
+    },
+    {
+      "id": "m260",
+      "author": "Saira",
+      "text": "Here, found it on my phone"
+    },
+    {
+      "id": "m261",
+      "author": "Saira",
+      "text": "Old invite from September: “Friday evening class reunion. Who's coming to the auditorium? Me +1 please!”"
+    },
+    {
+      "id": "m262",
+      "author": "Asha",
+      "text": "This weekend the auditorium is closed. Please ignore the old notice"
+    },
+    {
+      "id": "m263",
+      "author": "Tara",
+      "text": "Has anyone got the little blue pencil case with a moon?"
+    },
+    {
+      "id": "m264",
+      "author": "Rohit",
+      "text": "Photo?"
+    },
+    {
+      "id": "m265",
+      "author": "Tara",
+      "text": "☾ Like this but silver"
+    },
+    {
+      "id": "m266",
+      "author": "Zoya",
+      "text": "Will check the seat pockets"
+    },
+    {
+      "id": "m267",
+      "author": "Tara",
+      "text": "Thank you!"
+    },
+    {
+      "id": "m268",
+      "author": "Farah",
+      "text": "Update for Sunday workshop, my two guests can't come. Only I need a chair now",
+      "replyTo": "m184"
+    },
+    {
+      "id": "m269",
+      "author": "Maya",
+      "text": "Could you update my paper workshop booking to two seats, myself and one guest?",
+      "replyTo": "m183"
+    },
+    {
+      "id": "m270",
+      "author": "Rohit",
+      "text": "Sorry, going to have to miss the paper workshop entirely on Sunday",
+      "replyTo": "m182"
+    },
+    {
+      "id": "m271",
+      "author": "Saira",
+      "text": "Sunday is sorted. One workshop chair for me confirmed please",
+      "replyTo": "m185"
+    },
+    {
+      "id": "m272",
+      "author": "Tara",
+      "text": "My daughter has a match on Sunday. Neither of us can come to the paper workshop, cancel both chairs",
+      "replyTo": "m181"
+    },
+    {
+      "id": "m273",
+      "author": "Vik",
+      "text": "Did everyone get the school newsletter?"
+    },
+    {
+      "id": "m274",
+      "author": "Meena",
+      "text": "no"
+    },
+    {
+      "id": "m275",
+      "author": "Meena",
+      "text": "Nothing in spam either"
+    },
+    {
+      "id": "m276",
+      "author": "Lalita",
+      "text": "I have last month's. Will check if a new one went out"
+    },
+    {
+      "id": "m277",
+      "author": "Devika",
+      "text": "Check the class portal, not email"
+    },
+    {
+      "id": "m278",
+      "author": "Meena",
+      "text": "Ah. There it is"
+    },
+    {
+      "id": "m279",
+      "author": "Vik",
+      "text": "Is the crossword page blank for you too?"
+    },
+    {
+      "id": "m280",
+      "author": "Devika",
+      "text": "yeah"
+    },
+    {
+      "id": "m281",
+      "author": "Devika",
+      "text": "Maybe the puzzle is finding the puzzle"
+    },
+    {
+      "id": "m282",
+      "author": "Maya",
+      "text": "💀"
+    },
+    {
+      "id": "m283",
+      "author": "Asha",
+      "text": "Just saw the correction. They'll send it separately in the morning"
+    },
+    {
+      "id": "m284",
+      "author": "Nikhil",
+      "text": "Can anyone read the heading on the poster contest?"
+    },
+    {
+      "id": "m285",
+      "author": "Rohit",
+      "text": "Water saved is water earned"
+    },
+    {
+      "id": "m286",
+      "author": "Nikhil",
+      "text": "Brilliant, thanks"
+    },
+    {
+      "id": "m287",
+      "author": "Kabir",
+      "text": "Mine wrote water saved is water burnt"
+    },
+    {
+      "id": "m288",
+      "author": "Saira",
+      "text": "That would make a great experiment"
+    },
+    {
+      "id": "m289",
+      "author": "Zoya",
+      "text": "It's called making tea"
+    },
+    {
+      "id": "m290",
+      "author": "Jai",
+      "text": "😂"
+    },
+    {
+      "id": "m291",
+      "author": "Tara",
+      "text": "Friday! Pencil case has been located"
+    },
+    {
+      "id": "m292",
+      "author": "Zoya",
+      "text": "Where was it?"
+    },
+    {
+      "id": "m293",
+      "author": "Tara",
+      "text": "In the side zip. Which we definitely checked yesterday"
+    },
+    {
+      "id": "m294",
+      "author": "Vik",
+      "text": "Magic zip theory proven"
+    },
+    {
+      "id": "m295",
+      "author": "Lalita",
+      "text": "Quick reminder to label personal stuff. Books for tomorrow's bazaar have a green dot"
+    },
+    {
+      "id": "m296",
+      "author": "Nikhil",
+      "text": "Does that include the comics?"
+    },
+    {
+      "id": "m297",
+      "author": "Lalita",
+      "text": "yes"
+    },
+    {
+      "id": "m298",
+      "author": "Lalita",
+      "text": "Anything with a price sticker"
+    },
+    {
+      "id": "m299",
+      "author": "Farah",
+      "text": "Can you resend the label sheet?"
+    },
+    {
+      "id": "m300",
+      "author": "Saira",
+      "text": "sure"
+    },
+    {
+      "id": "m301",
+      "author": "Saira",
+      "text": "📄 Green labels.pdf"
+    },
+    {
+      "id": "m302",
+      "author": "Farah",
+      "text": "It opens now, cheers"
+    },
+    {
+      "id": "m303",
+      "author": "Meena",
+      "text": "How many sheets did everyone print?"
+    },
+    {
+      "id": "m304",
+      "author": "Jai",
+      "text": "One was enough for our entire shelf"
+    },
+    {
+      "id": "m305",
+      "author": "Kabir",
+      "text": "Timings sorted. I'll be there to wrap books for the full hour tomorrow",
+      "replyTo": "m238"
+    },
+    {
+      "id": "m306",
+      "author": "Asha",
+      "text": "Anyone know if the photocopy shop is open already?"
+    },
+    {
+      "id": "m307",
+      "author": "Vik",
+      "text": "yep"
+    },
+    {
+      "id": "m308",
+      "author": "Vik",
+      "text": "Just walked past. Big queue"
+    },
+    {
+      "id": "m309",
+      "author": "Maya",
+      "text": "Is there an online option?"
+    },
+    {
+      "id": "m310",
+      "author": "Vik",
+      "text": "no"
+    },
+    {
+      "id": "m311",
+      "author": "Vik",
+      "text": "Their printer isn't connected to wifi"
+    },
+    {
+      "id": "m312",
+      "author": "Devika",
+      "text": "Check the little one by the bakery"
+    },
+    {
+      "id": "m313",
+      "author": "Asha",
+      "text": "Thank you, got mine printed there"
+    },
+    {
+      "id": "m314",
+      "author": "Meena",
+      "text": "Please remove me from the payment desk. I have to leave at 10 now",
+      "replyTo": "m108"
+    },
+    {
+      "id": "m315",
+      "author": "Nikhil",
+      "text": "Trip postponed! Put me back on payments for 11 to 1 please",
+      "replyTo": "m166"
+    },
+    {
+      "id": "m316",
+      "author": "Saira",
+      "text": "Morning exam moved to a different campus. Maybe for payments if I can get back by eleven",
+      "replyTo": "m113"
+    },
+    {
+      "id": "m317",
+      "author": "Devika",
+      "text": "I have to back out of payment duty, sorry. Staying home tomorrow",
+      "replyTo": "m257"
+    },
+    {
+      "id": "m318",
+      "author": "Jai",
+      "text": "The lunch is off. I'm free again and can definitely work the payment desk",
+      "replyTo": "m254"
+    },
+    {
+      "id": "m319",
+      "author": "Asha",
+      "text": "Remind me which exit the bus takes on Fridays"
+    },
+    {
+      "id": "m320",
+      "author": "Tara",
+      "text": "North gate"
+    },
+    {
+      "id": "m321",
+      "author": "Rohit",
+      "text": "That's the mini bus. Big one comes out the back"
+    },
+    {
+      "id": "m322",
+      "author": "Asha",
+      "text": "Good catch"
+    },
+    {
+      "id": "m323",
+      "author": "Lalita",
+      "text": "I'll send all three lists to the office after dinner. Wrapping, payment desk and the Sunday paper workshop. Still editing all three"
+    },
+    {
+      "id": "m324",
+      "author": "Irfan",
+      "text": "Count me in"
+    },
+    {
+      "id": "m325",
+      "author": "Lalita",
+      "text": "Irfan which activity did you mean? Drop me a note"
+    },
+    {
+      "id": "m326",
+      "author": "Zoya",
+      "text": "Sunday workshop pakka now. Book one seat in my name",
+      "replyTo": "m195"
+    },
+    {
+      "id": "m327",
+      "author": "Kabir",
+      "text": "Make my workshop reservation three including me please. Another guest joined",
+      "replyTo": "m193"
+    },
+    {
+      "id": "m328",
+      "author": "Asha",
+      "text": "I'm no longer sure about attending the Sunday workshop, please move me to tentative",
+      "replyTo": "m194"
+    },
+    {
+      "id": "m329",
+      "author": "Nikhil",
+      "text": "I'm in for the paper workshop too, just one chair",
+      "replyTo": "m180"
+    },
+    {
+      "id": "m330",
+      "author": "Vik",
+      "text": "Me too",
+      "replyTo": "m329"
+    },
+    {
+      "id": "m331",
+      "author": "Maya",
+      "text": "Do we get to take the handmade sheets home?"
+    },
+    {
+      "id": "m332",
+      "author": "Lalita",
+      "text": "👍"
+    },
+    {
+      "id": "m333",
+      "author": "Lalita",
+      "text": "There's a drying rack. Collect the following week"
+    },
+    {
+      "id": "m334",
+      "author": "Saira",
+      "text": "Thanks for doing all the coordination"
+    },
+    {
+      "id": "m335",
+      "author": "Farah",
+      "text": "+100 to the thanks"
+    },
+    {
+      "id": "m336",
+      "author": "Maya",
+      "text": "Does anyone have the English worksheet as a PDF?"
+    },
+    {
+      "id": "m337",
+      "author": "Rohit",
+      "text": "yes"
+    },
+    {
+      "id": "m338",
+      "author": "Rohit",
+      "text": "📄 Punctuation practice.pdf"
+    },
+    {
+      "id": "m339",
+      "author": "Maya",
+      "text": "Thanks, this is the one"
+    },
+    {
+      "id": "m340",
+      "author": "Tara",
+      "text": "Can the kids write on the printout?"
+    },
+    {
+      "id": "m341",
+      "author": "Rohit",
+      "text": "yeah"
+    },
+    {
+      "id": "m342",
+      "author": "Rohit",
+      "text": "Teacher underlined it twice"
+    },
+    {
+      "id": "m343",
+      "author": "Jai",
+      "text": "There is a comma after every single word in ours"
+    },
+    {
+      "id": "m344",
+      "author": "Asha",
+      "text": "Dramatic pauses"
+    },
+    {
+      "id": "m345",
+      "author": "Meena",
+      "text": "Raining buckets near school now"
+    },
+    {
+      "id": "m346",
+      "author": "Zoya",
+      "text": "Is the footpath flooded again?"
+    },
+    {
+      "id": "m347",
+      "author": "Meena",
+      "text": "no"
+    },
+    {
+      "id": "m348",
+      "author": "Meena",
+      "text": "Drains were cleaned yesterday"
+    },
+    {
+      "id": "m349",
+      "author": "Devika",
+      "text": "Has the bus crossed the park yet?"
+    },
+    {
+      "id": "m350",
+      "author": "Vik",
+      "text": "yep"
+    },
+    {
+      "id": "m351",
+      "author": "Vik",
+      "text": "It just turned at the signal"
+    },
+    {
+      "id": "m352",
+      "author": "Devika",
+      "text": "Thanks! Going downstairs"
+    },
+    {
+      "id": "m353",
+      "author": "Maya",
+      "text": "Pls send the timetable box from the new diary when free"
+    },
+    {
+      "id": "m354",
+      "author": "Saira",
+      "text": "sure"
+    },
+    {
+      "id": "m355",
+      "author": "Saira",
+      "text": "📷 Timetable photo omitted"
+    },
+    {
+      "id": "m356",
+      "author": "Maya",
+      "text": "The free period is not a typo then"
+    },
+    {
+      "id": "m357",
+      "author": "Kabir",
+      "text": "Give it a day, they'll fill it"
+    },
+    {
+      "id": "m358",
+      "author": "Asha",
+      "text": "New circular coming in 3... 2..."
+    },
+    {
+      "id": "m359",
+      "author": "Lalita",
+      "text": "Haha spare me"
+    },
+    {
+      "id": "m360",
+      "author": "Lalita",
+      "text": "Lists sent as they stand, pending replies left blank. Good night parents 🌙"
+    }
+  ],
+  "expected": {
+    "counts": {
+      "m031": 5,
+      "m107": 6,
+      "m180": 10
+    },
+    "people": [
+      "m031 m236 cancelled",
+      "m031 m237 cancelled",
+      "m031 m163 cancelled",
+      "m031 m162 confirmed",
+      "m031 m305 confirmed",
+      "m031 m040 confirmed",
+      "m031 m240 confirmed",
+      "m031 m256 cancelled",
+      "m031 m239 confirmed",
+      "m107 m314 cancelled",
+      "m107 m315 confirmed",
+      "m107 m110 confirmed",
+      "m107 m167 confirmed",
+      "m107 m318 confirmed",
+      "m107 m316 tentative",
+      "m107 m114 confirmed",
+      "m107 m255 confirmed",
+      "m107 m317 cancelled",
+      "m180 m272 cancelled",
+      "m180 m270 cancelled",
+      "m180 m269 confirmed +1",
+      "m180 m268 confirmed",
+      "m180 m271 confirmed",
+      "m180 m186 cancelled",
+      "m180 m327 confirmed +2",
+      "m180 m328 tentative",
+      "m180 m326 confirmed",
+      "m180 m329 confirmed",
+      "m180 m330 confirmed"
+    ],
+    "review": [
+      "m138 missing_link",
+      "m269 guest_name",
+      "m324 missing_link",
+      "m327 guest_name"
+    ]
+  }
+}

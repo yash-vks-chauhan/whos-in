@@ -1,5 +1,5 @@
 import * as Sentry from '@sentry/node';
-import type { ModelReply } from './contracts.js';
+import { OutputLimit, type ModelReply } from './contracts.js';
 
 type Usage = ModelReply['usage'];
 export type SpanSummary = {
@@ -121,14 +121,23 @@ export function createTelemetry(dsn?: string): Telemetry {
           'gen_ai.provider.name': provider, 'gen_ai.request.model': model,
         },
       }, async span => {
-        const result = await work();
-        span.setAttributes({
+        const record = (result: Pick<ModelReply, 'usage' | 'model'>) => span.setAttributes({
           'gen_ai.response.model': result.model,
           'gen_ai.usage.input_tokens': result.usage.input,
           'gen_ai.usage.output_tokens': result.usage.output,
           'gen_ai.usage.cache_read.input_tokens': result.usage.cached,
         });
-        return result;
+        try {
+          const result = await work();
+          record(result);
+          return result;
+        } catch (error) {
+          if (error instanceof OutputLimit) {
+            record(error);
+            span.setAttribute('plan.stop_reason', 'max_tokens');
+          }
+          throw error;
+        }
       });
     },
     tool(name, work) {

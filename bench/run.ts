@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { runAgent } from '../src/agent.js';
 import { anthropicProvider } from '../src/anthropic.js';
-import type { Provider } from '../src/contracts.js';
+import { OutputLimit, type Provider } from '../src/contracts.js';
 import { proposalSchema, type Proposal } from '../src/interpret.js';
 import { checkTrace } from '../src/score.js';
 import { createTelemetry } from '../src/telemetry.js';
@@ -11,7 +11,7 @@ import { assess, observe, suite, type Scenario } from './cases.js';
 
 const sha = (s: string) => createHash('sha256').update(s).digest('hex');
 const hashFiles = (files: string[]) => sha(files.map(f => readFileSync(f, 'utf8')).join('\n'));
-const implementation = hashFiles(['src/agent.ts', 'src/anthropic.ts', 'src/chat.ts', 'src/interpret.ts', 'src/roster.ts']);
+const implementation = hashFiles(['src/agent.ts', 'src/anthropic.ts', 'src/chat.ts', 'src/interpret.ts', 'src/roster.ts', 'src/long-chat.ts', 'src/contracts.ts', 'src/whatsapp.ts']);
 const evaluator = hashFiles(['bench/cases.ts', 'bench/run.ts', 'src/score.ts', 'src/telemetry.ts']);
 
 async function measure(c: Scenario, stage: string, provider: Provider, dsn: string) {
@@ -25,7 +25,14 @@ async function measure(c: Scenario, stage: string, provider: Provider, dsn: stri
   // Diagnostic copy of structured output from these synthetic cases only.
   // It stays in ignored local reports, including when the conflict tool throws.
   const watched: Provider = { ...provider, async complete(req) {
-    const r = await provider.complete(req);
+    const r = await provider.complete(req).catch(error=>{
+      if (error instanceof OutputLimit) {
+        usage.input += error.usage.input;
+        usage.output += error.usage.output;
+        usage.cached += error.usage.cached ?? 0;
+      }
+      throw error;
+    });
     actualModel = r.model;
     usage.input += r.usage.input;
     usage.output += r.usage.output;
@@ -42,6 +49,7 @@ async function measure(c: Scenario, stage: string, provider: Provider, dsn: stri
       t.annotate({ 'plan.stage': stage, 'plan.case': c.name, 'plan.split': c.split });
       try {
         const result = await runAgent(chat, watched, { ...t, run: work => work() });
+        proposed = result.proposal;
         observed = observe(chat, result.roster);
         const score = assess(c, observed);
         t.annotate({

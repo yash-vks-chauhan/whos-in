@@ -1,7 +1,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { jsonSchemaOutputFormat } from '@anthropic-ai/sdk/helpers/json-schema';
 import { z } from 'zod';
-import type { ModelReply, ModelRequest, Provider } from './contracts.js';
+import { OutputLimit, type ModelReply, type ModelRequest, type Provider } from './contracts.js';
 
 const tokens = z.int().nonnegative();
 
@@ -57,19 +57,19 @@ export function anthropicProvider(model = 'claude-haiku-5-5'): Provider {
             format: jsonSchemaOutputFormat({ ...req.outputSchema, type: 'object' }),
           } : undefined,
         });
-        if (response.stop_reason !== (final ? 'end_turn' : 'tool_use'))
-          throw new Error('Incomplete response.');
         const usage = response.usage;
         // Claude reports cache reads and writes separately from uncached input.
         const cached = tokens.parse(usage.cache_read_input_tokens ?? 0);
         const created = tokens.parse(usage.cache_creation_input_tokens ?? 0);
+        const measured = {
+          input: tokens.parse(usage.input_tokens) + cached + created,
+          output: tokens.parse(usage.output_tokens), cached,
+        };
+        if (final && response.stop_reason === 'max_tokens') throw new OutputLimit(response.model, measured);
+        if (response.stop_reason !== (final ? 'end_turn' : 'tool_use'))
+          throw new Error('Incomplete response.');
         const reply: ModelReply = {
-          model: response.model,
-          usage: {
-            input: tokens.parse(usage.input_tokens) + cached + created,
-            output: tokens.parse(usage.output_tokens),
-            cached,
-          },
+          model: response.model, usage: measured,
           calls: response.content.flatMap(block => block.type === 'tool_use'
             ? [{ id: block.id, name: block.name, args: block.input }] : []),
           text: response.content.map(block => block.type === 'text' ? block.text : '').join(''),
@@ -77,6 +77,7 @@ export function anthropicProvider(model = 'claude-haiku-5-5'): Provider {
         if (!final) originals.set(reply, response.content);
         return reply;
       } catch (error) {
+        if (error instanceof OutputLimit) throw error;
         // SDK errors may contain messages or account details.
         if (error instanceof Anthropic.APIConnectionTimeoutError) throw new Error('Claude timed out.');
         if (error instanceof Anthropic.APIError && error.status)

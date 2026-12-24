@@ -35,10 +35,15 @@ export function checkTrace(trace: TraceSummary, usage: { input: number; output: 
   const tools = trace.spans.filter(s => s.op === 'gen_ai.execute_tool');
   const roots = trace.spans.filter(s => s.op === 'gen_ai.invoke_agent');
   const names = tools.map(s => s.name).sort();
-  return trace.flushed && trace.spans.length === 6 && roots.length === 1 && chats.length === 2
+  const batches = Number(roots[0]?.checks?.batches ?? 1);
+  const splits = Number(roots[0]?.checks?.splits ?? 0);
+  const clipped = chats.filter(s => s.checks?.stop_reason === 'max_tokens');
+  return trace.flushed && roots.length === 1 && tools.length === 3
+    && Number.isInteger(batches) && batches > 0 && clipped.length === splits
+    && trace.spans.length === 4 + chats.length && chats.length === 1 + batches + splits
     && isDeepStrictEqual(names, ['execute_tool detect_conflicts', 'execute_tool resolve_identity', 'execute_tool retrieve_evidence'])
     && [...chats, ...tools].every(s => s.parentSpanId === roots[0]?.spanId)
-    && trace.spans.every(s => s.status === 'ok')
+    && trace.spans.every(s => s.status === (clipped.includes(s) ? 'error' : 'ok'))
     && chats.reduce((n, s) => n + (s.usage?.input ?? NaN), 0) === usage.input
     && chats.reduce((n, s) => n + (s.usage?.output ?? NaN), 0) === usage.output;
 }

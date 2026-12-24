@@ -46,7 +46,7 @@ export function validate(c: Scenario) {
 }
 
 export function longSuite(): Scenario[] {
-  return ['wedding','apartments','relay','outing'].map(name=>{
+  return ['wedding','apartments','relay','outing','parents'].map(name=>{
     const input = read('scenarios/long/' + name + '.json');
     if (name === 'relay' || name === 'apartments') {
       const exported = readFileSync(new URL('../scenarios/long/'+name+'.txt', import.meta.url),'utf8');

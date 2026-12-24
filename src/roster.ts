@@ -26,6 +26,14 @@ export function bareReply(text: string): boolean {
     .test(normalized(text));
 }
 
+// An unthreaded acknowledgement after a side question is weak evidence.
+// Only suppress the fallback when extraction also found no RSVP. Neither an
+// explicit opt-in nor a reply to a real poll goes through this shortcut.
+function sideAcknowledgement(m: Message, previous: Message | undefined) {
+  return !m.replyTo && previous && /^(yes|yep|sure|no|👍|haan)$/u.test(normalized(m.text))
+    && (/[?？]/u.test(previous.text) || /^(can|is|are|did|does|could|please|pls|would)\b/iu.test(previous.text));
+}
+
 // An uncertainty word can introduce a correction, or refer to something else.
 // Restrict the fallback to a current, standalone hedge. Preserve explicit corrections.
 function statusFor(m: Message, u: Update, direct: boolean) {
@@ -103,7 +111,7 @@ export function detectConflicts(chat: Chat, ids: Identity, proposal: Proposal) {
   const questions: Question[] = [];
   const possibleInvites = new Set<string>();
   let hasInvitation = false;
-  for (const m of chat.messages) {
+  for (const [index, m] of chat.messages.entries()) {
     if (activities.has(m.id) || (!m.replyTo && /[?？]/u.test(m.text))) possibleInvites.add(m.id);
     if (activities.has(m.id)) { hasInvitation = true; continue; }
     let rows = updates.get(m.id) ?? [];
@@ -133,6 +141,8 @@ export function detectConflicts(chat: Chat, ids: Identity, proposal: Proposal) {
     // A reply link alone is not an RSVP. Skip chatter omitted by extraction
     // and short acknowledgements in side threads (e.g. "Got the keys?" / "Yes").
     if (!rows.length && !bare) continue;
+    const previous = chat.messages[index - 1];
+    if (!rows.length && previous && !activities.has(previous.id) && sideAcknowledgement(m, previous)) continue;
     if (bare && m.replyTo && !direct && !anchor) {
       const prior = updates.get(m.replyTo);
       // If extraction missed an entire invitation, preserve explicit opt-ins

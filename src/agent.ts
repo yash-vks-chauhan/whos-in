@@ -1,20 +1,29 @@
-import type { ModelReply, Provider } from './contracts.js';
+import { OutputLimit, type ModelReply, type ModelRequest, type Provider } from './contracts.js';
 import { type Chat, resolveIdentity, retrieveEvidence } from './chat.js';
-import { interpretation, modelRequest, proposalSchema } from './interpret.js';
+import { interpretation, modelRequest, type Proposal } from './interpret.js';
+import { extractLong, parseProposal } from './long-chat.js';
 import { detectConflicts } from './roster.js';
 import { createTelemetry, type Telemetry } from './telemetry.js';
 
 export async function runAgent(chat: Chat, model: Provider, trace: Telemetry) {
   return trace.run(async () => {
     const request = modelRequest();
-    const replies: ModelReply[] = [];
-    async function ask() {
-      const answer = await trace.chat(model.name, model.model, () => model.complete(request));
-      replies.push(answer);
-      return answer;
+    const replies: Pick<ModelReply,'usage'|'model'>[] = [];
+    async function ask(req: ModelRequest, batch?: {offset:number; length:number}) {
+      try {
+        const answer = await trace.chat(model.name, model.model, () => {
+          if (batch) trace.annotate({ 'plan.offset':batch.offset, 'plan.batch_size':batch.length });
+          return model.complete(req);
+        });
+        replies.push(answer);
+        return answer;
+      } catch (error) {
+        if (error instanceof OutputLimit) replies.push(error);
+        throw error;
+      }
     }
 
-    const first = await ask();
+    const first = await ask(request);
     const call = first.calls[0];
     if (first.calls.length !== 1 || call?.name !== 'retrieve_evidence' ||
         !call.args || typeof call.args !== 'object' || Array.isArray(call.args) ||
@@ -28,14 +37,17 @@ export async function runAgent(chat: Chat, model: Provider, trace: Telemetry) {
       trace.annotate({ 'plan.messages': rows.length, 'plan.linked': rows.filter(r => 'replyTo' in r).length });
       return rows;
     });
-    request.history.push({ reply: first, outputs: [JSON.stringify(evidence)] });
-    request.instructions = interpretation;
-    const last = await ask();
-    if (last.calls.length) throw new Error('Model exceeded the lookup limit.');
-    const proposal = (() => {
-      try { return proposalSchema.parse(JSON.parse(last.text)); }
-      catch { throw new Error('Model returned an invalid attendance report.'); }
-    })();
+    const long = evidence.length > 80 || evidence.reduce((n,m)=>n+m.text.length,0)>12000;
+    let proposal: Proposal;
+    if (long) {
+      const extracted = await extractLong(evidence, request, first, ask);
+      proposal = extracted.proposal;
+      trace.annotate(extracted.checks);
+    } else {
+      request.history.push({ reply:first, outputs:[JSON.stringify(evidence)] });
+      request.instructions = interpretation;
+      proposal = parseProposal(await ask(request));
+    }
     const roster = trace.tool('detect_conflicts', () => {
       const result = detectConflicts(chat, ids, proposal);
       trace.annotate({
@@ -55,7 +67,7 @@ export async function runAgent(chat: Chat, model: Provider, trace: Telemetry) {
       output: replies.reduce((n, r) => n + r.usage.output, 0),
       cached: replies.reduce((n, r) => n + (r.usage.cached ?? 0), 0),
     };
-    return { roster, usage, model: last.model, provider: model.name, proposal };
+    return { roster, usage, model: replies.at(-1)!.model, provider: model.name, proposal };
   });
 }
 
