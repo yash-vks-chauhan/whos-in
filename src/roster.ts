@@ -21,6 +21,17 @@ function normalized(text: string) {
   return text.trim().toLowerCase().replace(/[.,!?]/g, '').replace(/\s+/g, ' ');
 }
 
+// An explicitly inclusive party size is a total. Never subtract the host
+// from a number of additional guests or from a booking made for others.
+function guestCount(text: string, proposed: number) {
+  const inclusive = /\b(one|two|three|four|five|six|seven|eight|nine|ten|[1-9]\d?)\s+(?:seats?|places?|spots?)\s*,?\s*(?:including (?:me|myself)|for (?:me|myself) and )\b/giu;
+  const sizes = [...text.matchAll(inclusive)];
+  if (sizes.length !== 1 || /\b(?:instead|actually|rather|extra|additional|not|from|down to)\b/iu.test(text)) return proposed;
+  const n = sizes[0]![1]!.toLowerCase();
+  const total = Number(n) || 'zero one two three four five six seven eight nine ten'.split(' ').indexOf(n);
+  return total - 1;
+}
+
 export function bareReply(text: string): boolean {
   return /^(me( too)?|i[’']?m in|count me in|yes|yep|sure|no|maybe|haan( main)?|main( bhi)?|mein( bhi)?|\+1|👍)$/u
     .test(normalized(text));
@@ -190,10 +201,17 @@ export function detectConflicts(chat: Chat, ids: Identity, proposal: Proposal) {
         continue;
       }
       const last = activity.people.get(participant);
+      // Keep the actual withdrawal as the citation when a consecutive
+      // sign-off repeats it without giving a new cancellation instruction.
+      if (status === 'cancelled' && last?.status === 'cancelled' &&
+          previous?.id === last.evidence.at(-1) &&
+          /^(?:sorry\b|thanks?\b|yep\b|(?:i['’]ll |i will |maybe )?(?:catch |join |see you )?(?:the )?next (?:one|time)\b)/iu.test(m.text) &&
+          !/\b(?:cancel|drop|withdraw|remove|take me off|can't|cannot)\b/iu.test(m.text)) continue;
       // Reaffirming another booking as context does not replace that booking's source.
       if (direct && direct !== target && last?.status === status && last.guests === u.guests) continue;
       activity.people.set(participant, {
-        participant, name, status, guests: status === 'confirmed' ? u.guests : 0,
+        participant, name, status, guests: status === 'confirmed'
+          ? (rows.length === 1 ? guestCount(m.text, u.guests) : u.guests) : 0,
         evidence: [...(last?.evidence ?? [target]), m.id],
       });
       if (rows.length <= 1) anchors.set(m.id, { id: target, status });

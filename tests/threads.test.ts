@@ -164,3 +164,23 @@ test('a repeated mention of an unchanged booking preserves that booking’s own 
   ],[row('1','a'),row('2','b'),row('3','a','cancelled'),row('3','b')]);
   expect(result.activities[1]?.people[0]?.evidence).toEqual(['b','2']);
 });
+
+test.each([
+  ['Reserve two seats for me and my flatmate',2,2],
+  ['Four places, including myself',4,4],
+  ['Two additional seats for me and my family',2,3],
+  ['Three seats for others, I will come too',3,4],
+] as const)('distinguishes inclusive totals from extras for %s',(body, guests, total)=>{
+  const r=resolve([message('1','Flo',body,'a')],[row('1','a','confirmed',guests)]);
+  expect(r.activities[0]?.count).toBe(total);
+});
+
+test('a sign-off after a withdrawal preserves the decisive source, an actual revision replaces it',()=>{
+  const messages=[message('1','Ari','Keep my spot','a'), message('2','Ari','Please remove me','a')];
+  const updates=[row('1','a'), row('2','a','cancelled')];
+  const run=(text:string,status:'confirmed'|'cancelled')=>resolve(
+    [...messages,message('3','Ari',text)], [...updates,row('3','a',status)]
+  ).activities[0]?.people[0];
+  expect(run("I'll catch the next one",'cancelled')?.evidence).toEqual(['a','1','2']);
+  expect(run("Sorry, actually I can join!",'confirmed')).toMatchObject({status:'confirmed',evidence:['a','1','2','3']});
+});

@@ -13,7 +13,7 @@ export async function runAgent(chat: Chat, model: Provider, trace: Telemetry) {
       try {
         const answer = await trace.chat(model.name, model.model, () => {
           if (batch) trace.annotate({ 'plan.offset':batch.offset, 'plan.batch_size':batch.length,
-            'plan.recheck':Number(batch.recheck) });
+            'plan.recheck':Number(batch.recheck), 'plan.audit':Number(!!batch.audit) });
           return model.complete(req);
         });
         replies.push(answer);

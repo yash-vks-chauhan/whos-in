@@ -113,6 +113,7 @@ test('exhausting the split budget discards a successful sibling and never runs t
 // A plausible JSON response can leave out every reply to an invitation.
 test.each([false,true])('a silent burst omission triggers one reread, persistent=%s', async persistent => {
   const chat = conversation(81);
+  chat.messages[80] = {id:'last',author:'Host',text:'Menu coming tomorrow.'};
   const answers = Array.from({length:6}, (_,i)=>{
     const id='r'+i;
     chat.messages[i+1] = {id,author:'Guest'+i,text:'Lunch for me'};
@@ -133,4 +134,44 @@ test.each([false,true])('a silent burst omission triggers one reread, persistent
     expect(checkTrace(r.trace,r.usage)).toBe(true);
   }
   expect(calls).toBe(2);
+});
+
+test('a focused check recovers a missing self-quoted commitment, ignoring a polite follow-up', async () => {
+  const chat=conversation(81);
+  chat.messages[1]!.text='I might join lunch';
+  chat.messages[70]={id:'change',author:'Lee',replyTo:'yes',text:"I can definitely come for lunch."};
+  chat.messages[80]={id:'end',author:'Lee',replyTo:'yes',text:'Sorry for all the changes.'};
+  const {provider,wire}=mock(part=>{
+    if ('targets' in part) {
+      expect(part.targets).toEqual(['change']);
+      return {activities:[],updates:[{...signup,id:'change',guests:0},{...withdrawal,id:'end'}]};
+    }
+    return {activities,updates:[{...signup,status:'tentative',guests:0}]};
+  });
+  const {trace,usage,roster}=await execute(chat,provider);
+  expect(roster.activities[0]).toMatchObject({count:1,people:[{evidence:['q','yes','change']}]});
+  expect(trace.spans[0]?.checks).toMatchObject({audits:1,audit_sources:1,recovered:1});
+  expect(checkTrace(trace,usage)).toBe(true);
+  expect(wire()).not.toContain('definitely come');
+});
+
+test('an unsupported cancellation on a second invitation gets an independent check', async () => {
+  const chat=conversation(81);
+  chat.messages[2]={id:'r',author:'Host',text:'Who needs a ride?'};
+  chat.messages[3]={id:'seat',author:'Lee',text:'I need a seat',replyTo:'r'};
+  chat.messages[80]={id:'last',author:'Lee',text:'Ride arranged. I can help at lunch.'};
+  const lunch={...signup,id:'last',guests:0};
+  const {provider}=mock(part=>{
+    if ('targets' in part) {
+      expect(part.targets).toEqual(['last']);
+      return {activities:[],updates:[lunch]};
+    }
+    return {activities:[...activities,{id:'r',label:'Ride'}],updates:[
+      signup,{...signup,activityId:'r',id:'seat',guests:0},
+      {...withdrawal,activityId:'r',id:'last'},lunch,
+    ]};
+  });
+  const {roster}=await execute(chat,provider);
+  expect(roster.activities.map(a=>a.count)).toEqual([1,1]);
+  expect(roster.activities[1]?.people[0]?.evidence).toEqual(['r','seat']);
 });

@@ -1,9 +1,10 @@
 import type { retrieveEvidence } from './chat.js';
 import { OutputLimit, type ModelReply, type ModelRequest } from './contracts.js';
 import { interpretation, proposalSchema, type Proposal } from './interpret.js';
+import { auditSources, auditExcerpt, auditPrompt } from './recheck.js';
 
 type Evidence = ReturnType<typeof retrieveEvidence>;
-export type Batch = { offset:number; length:number; recheck:boolean };
+export type Batch = { offset:number; length:number; recheck:boolean; audit?:boolean };
 type Ask = (request: ModelRequest, batch?: Batch) => Promise<ModelReply>;
 
 export function parseProposal(reply: ModelReply): Proposal {
@@ -109,11 +110,35 @@ export async function extractLong(evidence: Evidence, base: ModelRequest, first:
   await Promise.all(Array.from({length:Math.min(n,2)},worker));
   if (failure) throw failure;
   parts.sort((a,b) => a.start - b.start);
+  const proposal = {
+    activities:parts.flatMap(p=>p.proposal.activities),
+    updates:parts.flatMap(p=>p.proposal.updates),
+  };
+  const flagged = [...auditSources(evidence,proposal)];
+  let audits=0, recovered=0;
+  for (let i=0; i<flagged.length; i+=24) {
+    const targets = new Set(flagged.slice(i,i+24));
+    const review = auditExcerpt(evidence,proposal,targets);
+    const payload = JSON.stringify({invitations:review.invitations, targets:review.targets,
+      excerpt:rows.filter((_,index)=>review.selected.has(evidence[index]!.id))});
+    const req = {...base,instructions:auditPrompt,history:[{reply:first,outputs:[payload]}]};
+    const result = parseProposal(await ask(req,{offset:i,length:targets.size,recheck:false,audit:true}));
+    audits++;
+    if (result.updates.some(u=>!position.has(u.id))) throw new Error('Unknown evidence in focused review.');
+    const replacements = result.updates.filter(u=>targets.has(u.id) &&
+      (u.activityId === null || review.invitations.includes(u.activityId)));
+    const seen = new Set(proposal.updates.map(u=>u.id));
+    recovered += replacements.filter(r=>!seen.has(r.id)).length;
+    // Only replace a previous decision when its source was actually revisited.
+    // The exception is an unclear follow-up to the same person's cancellation.
+    const revised = new Set(replacements.map(u=>u.id));
+    proposal.updates = proposal.updates.filter(u=>!revised.has(u.id) &&
+      !(targets.has(u.id) && u.status==='unclear')).concat(replacements);
+  }
+  proposal.updates.sort((a,b)=>position.get(a.id)!-position.get(b.id)!);
   return {
-    proposal:{
-      activities:parts.flatMap(p=>p.proposal.activities),
-      updates:parts.flatMap(p=>p.proposal.updates),
-    },
-    checks:{ 'plan.batches':parts.length, 'plan.splits':splits, 'plan.rechecks':rechecks, 'plan.out_of_range':skipped },
+    proposal,
+    checks:{ 'plan.batches':parts.length, 'plan.splits':splits, 'plan.rechecks':rechecks,
+      'plan.audits':audits, 'plan.audit_sources':flagged.length, 'plan.recovered':recovered, 'plan.out_of_range':skipped },
   };
 }
