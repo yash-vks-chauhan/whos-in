@@ -34,14 +34,18 @@ export async function demo(base: string, show: (s: string) => void) {
     links[person] = (await request(path + '/links', host, { person })).token;
   const read = () => request(path, host);
   const before = await read();
-  const first = {
-    revision: before.plan.revision,
-    changes: [
-      { kind: 'attendance', activity: 'fri', person: 'aman', after: 'cancelled' },
-      { kind: 'task', task: 'checkin', after: 'priya' },
-    ],
-  };
+  const scenario = await request(path + '/ask', host, {
+    question: 'What if Aman comes Saturday and Priya checks us in on Friday?',
+  });
+  assert.equal(scenario.clarification, false);
+  assert.equal(scenario.revision, before.plan.revision);
+  assert.deepEqual(scenario.changes, [
+    { kind: 'attendance', activity: 'fri', person: 'aman', after: 'cancelled' },
+    { kind: 'task', task: 'checkin', after: 'priya' },
+  ]);
+  const first = { revision: scenario.revision, changes: scenario.changes };
   const preview = await request(path + '/simulate', host, first);
+  assert.deepEqual(scenario.preview, preview);
   assert.deepEqual(before, await read());
   assert.deepEqual(preview.items[2].item.after, { neha: 200000, priya: 200000, rahul: 200000 });
   show('Goa, fictional trip   |   Simulated inbox, no email sent');

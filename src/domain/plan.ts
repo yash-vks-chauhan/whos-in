@@ -97,6 +97,7 @@ export type Item = Common &
         after: Record<string, number>;
         currency: string;
         total: number;
+        previousTotal?: number;
         payer: string;
         title: string;
       }

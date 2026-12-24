@@ -35,6 +35,18 @@ For a task, `participant` identifies the source speaker and `owner` identifies t
 
 Supply amounts as integer minor units. The caller calculates `balances` using the validated ledger and supplies `balanceSources`. A positive balance means money is owed to that participant. Each currency is shown independently. The layer never converts currency, infers payment from a message or authorizes a cost increase.
 
+## What-if questions
+
+The organizer's `/ask` endpoint recognizes a small set of English scenarios using saved names, activities and tasks. The same deterministic simulator checks the resulting changes and computes the approval list. No model call, message, vote or saved edit occurs.
+
+| Question | Expected preview for the fictional Goa plan |
+| --- | --- |
+| What if Aman comes Saturday and Priya checks us in on Friday? | Aman skips the Friday hotel. Priya can accept check-in. Three people must approve the increase from ₹1,500 to ₹2,000. Saturday and the airport ride stay intact. |
+| What if Aman and Neha drop out of the trip? | Preview their confirmed activities and calculate each expense independently. Flag the check-in assignment for review. |
+| What if Aman cancels the cab? | Only the airport ride and its split change in the preview. |
+
+Arrival questions require two confirmed stays of the same type with adjacent weekday labels. A whole-trip cancellation covers confirmed activities only. The parser handles up to two people sharing a cancellation or two separate clauses. Unclear identities, uncertain rosters, dependent guests and unsupported instructions need clarification. Use a structured preview for other changes, such as a revised price. See [the API steps](backend.md) and [tests](../tests/what-if.test.ts).
+
 ## Limits and checks
 
 These rules recognize common English and Romanized Hindi forms. They can miss indirect wording, sarcasm, spelling variants, multi-part assignments or changes that depend on unstated context. Competing chat suggestions may belong to separate activities. Use `activity` on saved facts for activity-specific answers. The extractor has no calendar, routing or live venue lookup. Treat excerpts as quoted data and escape them when displaying them in a client.

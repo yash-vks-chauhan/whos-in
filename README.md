@@ -15,7 +15,7 @@ npm run demo
 npm run serve
 ```
 
-The demo starts a disposable PostgreSQL database and exercises the HTTP API. It checks a cancellation, an accepted task, a decline, fresh verification, concurrent final votes and an identical retry. The inbox is simulated and no messages are sent. The separate server listens on the loopback interface and keeps its own database across restarts.
+The demo asks “What if Aman comes Saturday and Priya checks us in on Friday?” It compares the answer with a structured preview and checks that the plan stays unchanged. It then tests a cancellation, an accepted task, a decline, fresh verification, concurrent final votes and an identical retry. The demo uses disposable PGlite and a simulated inbox. No messages are sent. The separate server listens on the loopback interface and keeps its own database across restarts.
 
 - [Watch the 100-second demo](docs/evidence/whos-in.mp4) or read the [unpublished DEV draft](docs/submission.md).
 - [Prepare and anonymize a chat locally](docs/imports.md) from WhatsApp, Telegram, Instagram, Messenger, pasted messages or a screenshot.

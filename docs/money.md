@@ -40,6 +40,14 @@ For example, B paid ₹12 and the agreed shares are ₹5 for A, ₹4 for B and �
 
 Historical payments still count when a share is reduced to zero or removed. That allows an overpayment to appear as credit due back to the former contributor. A payer can cover a bill even when they have no personal share.
 
+## Revised prices
+
+To preview a revised quote for an existing bill, include `{"kind":"split","expense":"room","newTotal":620000}` in `changes`. The preview returns both `previousTotal` and `total` for a price change. Omit `shares` for equal shares among confirmed participants or supply the exact allocation. Keep the original payer and currency.
+
+Each proposed price replaces any pending offer for the same expense. Its votes and one-time codes stay bound to the old version, even for a participant whose proposed amount is identical. The agreed price, shares and confirmed transfers stay in place until approval.
+
+A smaller bill can still increase an individual share. For example, a ₹6,000 room split four ways costs ₹1,500 each. A new quote of ₹5,400 split three ways costs ₹1,800 each. All three need to verify and approve. If nobody pays more, the organizer must explicitly accept the lower price using the authenticated organizer session. No participant code is required in that case.
+
 ## Receipts and corrections
 
 Each receipt includes a unique ID, its expense ID, `from`, `to`, positive `amount`, `kind`, `status` and a unique opaque `source` reference. Receipt IDs and sources are unique across the plan, including pending reports. Reuse the same receipt record when its status changes. Keep personal payment credentials out of source references.

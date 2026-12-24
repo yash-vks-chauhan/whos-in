@@ -3,7 +3,14 @@ import { z } from 'zod';
 import type { Store, SQL } from './db.js';
 import { Access, token, email, digits, type Delivery, type Sender } from './auth.js';
 import { goa, id, makePlan, Problem, requireThat, type Plan } from '../domain/plan.js';
-import { decide, invalidate, openProposal, simulate, simulation } from '../domain/proposals.js';
+import {
+  decide,
+  invalidate,
+  openProposal,
+  requiresVerification,
+  simulate,
+  simulation,
+} from '../domain/proposals.js';
 import { ask, ledger, organizer, personal, reply } from './workspace.js';
 import { analyze, readCrop, type Vision } from './analysis.js';
 import type { Provider } from '../contracts.js';
@@ -280,7 +287,7 @@ export function createApi(db: Store, config: Config) {
           hash = binding(v);
         if ('proposal' in v) {
           const p = openProposal(plan, v.proposal, v.version, person, v.amount);
-          requireThat(p.item.kind === 'split', 'not_financial');
+          requireThat(requiresVerification(p.item), 'not_financial');
         } else receipt(plan, v.payment, person, v.amount);
         if (key === 'confirm') {
           if (!code || !(await auth.confirm(sql, hash, code)))
@@ -309,9 +316,9 @@ export function createApi(db: Store, config: Config) {
       if (post && area === 'proposals' && verb === 'decisions' && !ref && key) {
         const v = vote.parse(body),
           p = openProposal(plan, key, v.version, actor, v.amount);
-        const money = p.item.kind === 'split';
-        requireThat(money ? finance : scope !== 'finance', 'not_permitted', 403);
-        const verified = money
+        const needsCode = requiresVerification(p.item);
+        requireThat(needsCode ? finance : scope !== 'finance', 'not_permitted', 403);
+        const verified = needsCode
           ? await auth.consume(sql, binding({ proposal: key, version: v.version, amount: v.amount! }))
           : undefined;
         data = {

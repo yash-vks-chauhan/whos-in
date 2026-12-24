@@ -1,25 +1,33 @@
 import { z } from 'zod';
 import { id, label, requireThat, sources, status, type Plan, type Item, type Proposal } from './plan.js';
-import { split, increases, validateShares } from './money.js';
+import { expenseSchema, split, increases, validateShares } from './money.js';
 import type { Telemetry } from '../telemetry.js';
 
 const changes = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('attendance'), activity: id, person: id, after: status }),
   z.strictObject({ kind: z.literal('task'), task: id, after: id }),
-  z.strictObject({
-    kind: z.literal('split'),
-    expense: id,
-    shares: z.record(id, z.int().nonnegative()).optional(),
-    create: z
-      .strictObject({
-        activity: id,
-        payer: id,
-        currency: z.string().regex(/^[A-Z]{3}$/),
-        title: label,
-        total: z.int().positive(),
-      })
-      .optional(),
-  }),
+  z
+    .strictObject({
+      kind: z.literal('split'),
+      expense: id,
+      newTotal: expenseSchema.shape.total.optional(),
+      shares: expenseSchema.shape.shares
+        .refine((shares) => {
+          const keys = Object.keys(shares);
+          return keys.length > 0 && keys.every((key) => id.safeParse(key).success);
+        })
+        .optional(),
+      create: z
+        .strictObject({
+          activity: id,
+          payer: id,
+          currency: z.string().regex(/^[A-Z]{3}$/),
+          title: label,
+          total: z.int().positive(),
+        })
+        .optional(),
+    })
+    .refine((c) => !c.create || c.newTotal === undefined, 'Set the initial price in create.total only'),
 ]);
 export const simulation = z.strictObject({
   revision: z.int().positive(),
@@ -101,7 +109,9 @@ export function simulate(plan: Plan, input: Preview, trace?: Telemetry) {
       once(seen, 'split:' + c.expense);
       const old = plan.expenses[c.expense];
       requireThat(Boolean(old) !== Boolean(c.create), 'unknown_or_existing_expense');
+      requireThat(old || c.newTotal === undefined, 'reprice_existing_expense_only');
       const e = old ?? c.create!;
+      const total = c.newTotal === undefined ? e.total : expenseSchema.shape.total.parse(c.newTotal);
       const a = plan.activities[e.activity];
       const people = impact.get(e.activity) ?? active(plan, e.activity);
       requireThat(plan.participants[e.payer] && a, 'unknown_payer');
@@ -110,15 +120,21 @@ export function simulate(plan: Plan, input: Preview, trace?: Telemetry) {
         warnings.push('Choose guest shares explicitly for ' + c.expense + '.');
         continue;
       }
-      const after = c.shares ?? split(e.total, [...people]);
+      requireThat(c.shares ? Object.keys(c.shares).length : people.size, 'empty_contributors');
+      const after = c.shares ?? split(total, [...people]);
       requireThat(
-        Object.keys(after).every((key) => plan.participants[key]),
+        Object.keys(after).every((key) => Object.hasOwn(plan.participants, key)),
         'unknown_contributor',
       );
-      validateShares(e.total, after);
+      validateShares(total, after);
       const before = { ...old?.shares };
       const required = increases(before, after);
-      if (!required.length) continue;
+      if (!required.length) {
+        if (!old || total === old.total) continue;
+        // A lower bill can still increase someone's share. Only a pure reduction reaches here.
+        requireThat(total < old.total, 'invalid_reduction');
+        required.push('organizer');
+      }
       rows.push({
         kind: 'split',
         activity: e.activity,
@@ -132,7 +148,8 @@ export function simulate(plan: Plan, input: Preview, trace?: Telemetry) {
         title: e.title,
         payer: e.payer,
         currency: e.currency,
-        total: e.total,
+        total,
+        ...(old && old.total !== total ? { previousTotal: old.total } : {}),
       });
     }
   });
@@ -209,6 +226,7 @@ export function invalidate(plan: Plan) {
     if (i.kind === 'split')
       stale ||=
         (plan.expenses[i.expense]?.version ?? 0) !== i.expenseVersion ||
+        (i.previousTotal !== undefined && plan.expenses[i.expense]?.total !== i.previousTotal) ||
         a.rosterVersion !== i.rosterVersion + appliedDependencies(plan, p) ||
         p.dependencies.some(
           (id) =>
@@ -216,6 +234,17 @@ export function invalidate(plan: Plan) {
         );
     if (stale) p.state = 'stale';
   }
+}
+export function requiresVerification(item: Item): boolean {
+  return (
+    item.kind === 'split' &&
+    !(
+      item.previousTotal !== undefined &&
+      item.total < item.previousTotal &&
+      item.required.length === 1 &&
+      item.required[0] === 'organizer'
+    )
+  );
 }
 export function openProposal(plan: Plan, key: string, version: number, actor: string, amount?: number) {
   invalidate(plan);
@@ -229,7 +258,10 @@ export function openProposal(plan: Plan, key: string, version: number, actor: st
   );
   requireThat(appliedDependencies(plan, p) === p.dependencies.length, 'waiting_for_attendance', 409);
   requireThat(!p.votes.some((v) => v.person === actor), 'already_decided', 409);
-  if (i.kind === 'split') requireThat(amount === i.after[actor], 'changed_amount', 409);
+  if (i.kind === 'split') {
+    requireThat(amount === (requiresVerification(i) ? i.after[actor] : undefined), 'changed_amount', 409);
+    validateShares(i.total, i.after);
+  }
   return p;
 }
 export function decide(
@@ -244,12 +276,13 @@ export function decide(
 ) {
   const p = openProposal(plan, id, version, actor, amount),
     i = p.item;
-  if (i.kind === 'split') requireThat(verifiedAt, 'verification_required', 403);
+  const verify = requiresVerification(i);
+  if (verify) requireThat(verifiedAt, 'verification_required', 403);
   p.votes.push({
     person: actor,
     accept,
     at,
-    ...(i.kind === 'split' ? { amount, verifiedAt, verification: plan.demo ? 'simulated' : 'email' } : {}),
+    ...(verify ? { amount, verifiedAt, verification: plan.demo ? 'simulated' : 'email' } : {}),
   });
   if (!accept) p.state = 'declined';
   else if (i.kind === 'attendance') {
@@ -269,10 +302,9 @@ export function decide(
     p.state = 'applied';
   } else if (
     i.required.every((person) =>
-      p.votes.some((v) => v.person === person && v.accept && v.amount === i.after[person]),
+      p.votes.some((v) => v.person === person && v.accept && (!verify || v.amount === i.after[person])),
     )
   ) {
-    validateShares(i.total, i.after);
     plan.expenses[i.expense] = {
       id: i.expense,
       activity: i.activity,

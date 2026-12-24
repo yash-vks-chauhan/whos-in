@@ -15,6 +15,7 @@ import {
 import { evidence, references, register } from '../domain/evidence.js';
 import { balances, paymentSchema } from '../domain/money.js';
 import { askPlan, type Fact } from '../domain/planning.js';
+import { whatIf } from '../domain/what-if.js';
 import { prepare, selection } from '../domain/proposals.js';
 import { token } from './auth.js';
 import type { SQL } from './db.js';
@@ -29,7 +30,13 @@ export function ledger(plan: Plan) {
     requireThat(false, 'invalid_payment_or_balance');
   }
 }
-export function ask(plan: Plan, q: string, excerpts: Record<string, string> = {}) {
+export function ask(
+  plan: Plan,
+  q: string,
+  excerpts: Record<string, string> = {},
+): ReturnType<typeof askPlan> | NonNullable<ReturnType<typeof whatIf>> {
+  const hypothesis = whatIf(plan, q);
+  if (hypothesis) return hypothesis;
   const people = plan.participants;
   const names = Object.fromEntries(Object.values(people).map((p) => [p.id, p.name]));
   const agreed: Fact[] = [];

@@ -316,7 +316,7 @@ function matching<T>(rows: T[], question: string, title: (row: T) => string) {
 
 // Numeric amounts come from the validated ledger, in the currency's minor
 // units. Formatting through an integer string avoids rounding large values.
-function money(currency: string, minor: number | bigint) {
+export function money(currency: string, minor: number | bigint) {
   const code = currency.toUpperCase();
   const digits =
     new Intl.NumberFormat('en', { style: 'currency', currency: code }).resolvedOptions()
