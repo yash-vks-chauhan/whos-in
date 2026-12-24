@@ -123,3 +123,31 @@ test('a conversation with no current invitation needs no attendance follow-up', 
   });
   expect(result.questions).toEqual([]);
 });
+
+test.each([true,false])('a party withdrawal releases all seats, even when the model omits it (%s)', omitted => {
+  const result=resolve([
+    message('1','Robin','Two of us','a'),message('2','Robin','We are both out for the workshop.','1'),
+  ],[row('1','a','confirmed',1),...omitted ? [] : [row('2','a','confirmed',1)]]);
+  expect(result.activities[0]).toMatchObject({count:0,people:[{status:'cancelled',guests:0,evidence:['a','1','2']}]});
+  expect(result.questions).toEqual([]);
+});
+
+test.each(['We are out of snacks.', 'If it rains we are both out.', 'She said “we are both out.”'])(
+  'does not use an unrelated, quoted or conditional withdrawal as proof — %s', text => {
+    const result=resolve([message('1','Kay','Me plus one','a'),message('2','Kay',text,'1')],[row('1','a','confirmed',1)]);
+    expect(result.activities[0]?.count).toBe(2);
+  });
+
+test('an explicit signup for a missed invitation surfaces for review', () => {
+  const chat=chatSchema.parse({messages:[invites[0],message('r','Ari','Count me in','a')]});
+  const result=detectConflicts(chat,resolveIdentity(chat),{activities:[],updates:[]});
+  expect(result.questions).toMatchObject([{messageId:'r',reason:'unclear'}]);
+});
+
+test('a repeated mention of an unchanged booking preserves that booking’s own evidence', () => {
+  const result=resolve([
+    message('1','Jay','Me','a'),message('2','Jay','Me','b'),
+    message('3','Jay','Cancel Thursday, Friday is still on','a'),
+  ],[row('1','a'),row('2','b'),row('3','a','cancelled'),row('3','b')]);
+  expect(result.activities[1]?.people[0]?.evidence).toEqual(['b','2']);
+});

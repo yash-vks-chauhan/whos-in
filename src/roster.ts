@@ -37,6 +37,13 @@ function statusFor(m: Message, u: Update, direct: boolean) {
   return u.status;
 }
 
+// Limit this override to a speaker's own existing party on a verified thread.
+// A relative's absence, conditional plan or quoted withdrawal is insufficient.
+function partyWithdrawal(text: string) {
+  if (/[?"“”？]|\b(if|unless|might|maybe|but|instead|said|says|told|quoted|previously|yesterday)\b/iu.test(text)) return false;
+  return /\b(?:we(?:[’']re| are) (?:both |all )?out|count (?:both of )?us (?:both |all )?out)(?=\s*(?:$|[.!;,]|for\b|of (?:the )?(?:trip|event|booking)\b))|\bneither of us (?:can make it|can come|will (?:attend|come))\b/iu.test(text);
+}
+
 function groupUpdates(positions: Map<string, number>, invites: Set<string>, updates: Update[]) {
   const groups = new Map<string, Update[]>();
   for (const u of updates) {
@@ -99,7 +106,7 @@ export function detectConflicts(chat: Chat, ids: Identity, proposal: Proposal) {
   for (const m of chat.messages) {
     if (activities.has(m.id) || (!m.replyTo && /[?？]/u.test(m.text))) possibleInvites.add(m.id);
     if (activities.has(m.id)) { hasInvitation = true; continue; }
-    const rows = updates.get(m.id) ?? [];
+    let rows = updates.get(m.id) ?? [];
     const bare = bareReply(m.text);
     const direct = m.replyTo && activities.has(m.replyTo) ? m.replyTo : undefined;
     const anchor = m.replyTo ? anchors.get(m.replyTo) : undefined;
@@ -117,11 +124,23 @@ export function detectConflicts(chat: Chat, ids: Identity, proposal: Proposal) {
       clarify('missing_parent');
       continue;
     }
+    const linked = direct ?? anchor?.id;
+    const ownBooking = linked && activities.get(linked)?.people.get(participant);
+    if (linked && ownBooking && ownBooking.status === 'confirmed' && ownBooking.guests > 0 &&
+        rows.length <= 1 && (!rows[0]?.activityId || rows[0].activityId === linked) && partyWithdrawal(m.text)) {
+      rows = [{ id: m.id, activityId: linked, status: 'cancelled', guests: 0 }];
+    }
     // A reply link alone is not an RSVP. Skip chatter omitted by extraction
     // and short acknowledgements in side threads (e.g. "Got the keys?" / "Yes").
     if (!rows.length && !bare) continue;
     if (bare && m.replyTo && !direct && !anchor) {
       const prior = updates.get(m.replyTo);
+      // If extraction missed an entire invitation, preserve explicit opt-ins
+      // for review instead of producing a confidently empty plan.
+      if (!prior && /^(count me in|i[’']?m in|haan main|main bhi|mein bhi)$/u.test(normalized(m.text))) {
+        clarify('unclear');
+        continue;
+      }
       if (rows.some(u => u.activityId && u.activityId !== m.replyTo && u.status !== 'unclear'))
         clarify('conflicting_link');
       else if (prior && (prior.length > 1 || /^(me too|main bhi|mein bhi)$/u.test(normalized(m.text))))
@@ -137,7 +156,6 @@ export function detectConflicts(chat: Chat, ids: Identity, proposal: Proposal) {
       clarify('missing_link');
       continue;
     }
-    const linked = direct ?? anchor?.id;
     if (bare && (rows.length > 1 || (linked && rows[0]?.activityId && rows[0].activityId !== linked &&
         rows[0].activityId !== m.replyTo))) {
       clarify('conflicting_link');
@@ -162,6 +180,8 @@ export function detectConflicts(chat: Chat, ids: Identity, proposal: Proposal) {
         continue;
       }
       const last = activity.people.get(participant);
+      // Reaffirming another booking as context does not replace that booking's source.
+      if (direct && direct !== target && last?.status === status && last.guests === u.guests) continue;
       activity.people.set(participant, {
         participant, name, status, guests: status === 'confirmed' ? u.guests : 0,
         evidence: [...(last?.evidence ?? [target]), m.id],
