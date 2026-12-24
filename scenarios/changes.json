@@ -1,0 +1,238 @@
+[
+  {
+    "name": "pottery-slot-swap",
+    "focus": "A studio seat changes days in a single message while the two classes retain separate rosters.",
+    "messages": [
+      {"id":"q1","author":"Ira","text":"The studio's holding six wheels for us. Who's doing pottery Saturday at 11?"},
+      {"id":"a1","author":"Meera","text":"I'll do Saturday","replyTo":"q1"},
+      {"id":"a2","author":"Raj","text":"Me too 🙌","replyTo":"q1"},
+      {"id":"q2","author":"Ira","text":"They just offered a Sunday 11 am class as well. Who wants Sunday pottery?"},
+      {"id":"a3","author":"Nina","text":"Sunday please","replyTo":"q2"},
+      {"id":"a4","author":"Kiran","text":"Sunday if I can get the early train. Still waitlisted.","replyTo":"q2"},
+      {"id":"a5","author":"Ira","text":"FYI aprons are included. Wear shoes you can wash."},
+      {"id":"a6","author":"Raj","text":"Messed up the dates. Take me off Saturday pottery and put me down for Sunday pottery instead."},
+      {"id":"a7","author":"Meera","text":"Do we pay the studio directly?"},
+      {"id":"a8","author":"Ira","text":"Yep, once they send the link."},
+      {"id":"a9","author":"Nina","text":"Ah my shift got moved. Can't make the Sunday class anymore.","replyTo":"q2"},
+      {"id":"a10","author":"Anu","text":"I'll take a Saturday spot if there's a cancellation. For now put me as tentative.","replyTo":"q1"}
+    ],
+    "expected": {
+      "counts":{"q1":1,"q2":1},
+      "people":["q1 a1 confirmed","q1 a6 cancelled","q1 a10 tentative","q2 a9 cancelled","q2 a4 tentative","q2 a6 confirmed"],
+      "review":[]
+    }
+  },
+  {
+    "name": "birthday-table-resize",
+    "focus": "Changing a party size replaces the previous total and one speaker withdraws their whole group.",
+    "messages": [
+      {"id":"q1","author":"Sai","text":"Booking the rooftop for the birthday dinner 🎂 Who's coming? Include guests in your count."},
+      {"id":"p1","author":"Anish","text":"Three of us including me","replyTo":"q1"},
+      {"id":"p2","author":"Divya","text":"I'm bringing a friend, count two seats for me including mine.","replyTo":"q1"},
+      {"id":"p3","author":"Jo","text":"Just me!","replyTo":"q1"},
+      {"id":"p4","author":"Sai","text":"They'll only do the round tables in multiples of four."},
+      {"id":"p5","author":"Anish","text":"Correction for dinner, one cousin bailed. Now it's me and one guest, two seats total."},
+      {"id":"p6","author":"Divya","text":"Change of plans here too. Neither of us can make dinner. Please release both seats."},
+      {"id":"p7","author":"Ishita","text":"I'll be there with my parents, three including me.","replyTo":"q1"},
+      {"id":"p8","author":"Jo","text":"They've got good cake there btw."},
+      {"id":"p9","author":"Ishita","text":"My parents aren't coming after all but I'm still in for dinner. One seat only now."}
+    ],
+    "expected": {
+      "counts":{"q1":4},
+      "people":["q1 p5 confirmed +1","q1 p6 cancelled","q1 p3 confirmed","q1 p9 confirmed"],
+      "review":["p5 guest_name"]
+    }
+  },
+  {
+    "name": "raincheck-football",
+    "focus": "Forecast updates do not satisfy a player's condition on their behalf, and a firm yes can be downgraded.",
+    "messages": [
+      {"id":"q1","author":"Omar","text":"Friday turf game, 8pm at Arena 2. Who's playing?"},
+      {"id":"m1","author":"Dinesh","text":"I'm in!","replyTo":"q1"},
+      {"id":"m2","author":"Sal","text":"Only if the rain stops by six. I'll confirm here.","replyTo":"q1"},
+      {"id":"m3","author":"Lekha","text":"In if the late shift gets covered. No answer from my manager yet.","replyTo":"q1"},
+      {"id":"m4","author":"Ben","text":"Count me in","replyTo":"q1"},
+      {"id":"m5","author":"Omar","text":"Weather app now says clear skies by 5:30 🌤️"},
+      {"id":"m6","author":"Dinesh","text":"Spoke too soon, my train is delayed. Change me to a maybe for the game."},
+      {"id":"m7","author":"Lekha","text":"Got cover! I'll play tonight for sure.","replyTo":"m3"},
+      {"id":"m8","author":"Ben","text":"Scratch that, I have to miss football. Sorry folks."},
+      {"id":"m9","author":"Omar","text":"Remember to bring the light jerseys."},
+      {"id":"m10","author":"Raj","text":"No chance I can get there before kick-off. Count me out for the game.","replyTo":"q1"}
+    ],
+    "expected": {
+      "counts":{"q1":1},
+      "people":["q1 m6 tentative","q1 m2 tentative","q1 m7 confirmed","q1 m8 cancelled","q1 m10 cancelled"],
+      "review":[]
+    }
+  },
+  {
+    "name": "airport-two-legs",
+    "focus": "A traveller self-arranges the outbound ride only, while someone else changes both rides in one text.",
+    "messages": [
+      {"id":"q1","author":"Reva","text":"Who needs a seat in the Friday cab TO the airport? Pickup 4:45 am."},
+      {"id":"q2","author":"Reva","text":"Separate booking. Who needs the Sunday cab FROM the airport back to campus?"},
+      {"id":"b1","author":"Kabir","text":"Me","replyTo":"q1"},
+      {"id":"b2","author":"Kabir","text":"Me","replyTo":"q2"},
+      {"id":"b3","author":"Nikhil","text":"Just booked my Friday flight. Save me a cab seat.","replyTo":"q1"},
+      {"id":"b4","author":"Sana","text":"Me please","replyTo":"q2"},
+      {"id":"b5","author":"Reva","text":"Reminder that big suitcases go in the van."},
+      {"id":"b6","author":"Kabir","text":"Dad's dropping me at departures on Friday so I don't need the Friday cab now.","replyTo":"q1"},
+      {"id":"b7","author":"Nikhil","text":"New tickets. Cancel my Friday cab to the airport. I do need a Sunday ride home from the airport now."},
+      {"id":"b8","author":"Sana","text":"No cab home for me after all. I'm staying with family on Sunday.","replyTo":"q2"},
+      {"id":"b9","author":"Kavya","text":"Can I take one of the freed Friday seats? Count me in.","replyTo":"q1"},
+      {"id":"b10","author":"Reva","text":"Pickup sign will say North Hostel, not the college name."}
+    ],
+    "expected": {
+      "counts":{"q1":1,"q2":2},
+      "people":["q1 b6 cancelled","q1 b7 cancelled","q1 b9 confirmed","q2 b2 confirmed","q2 b7 confirmed","q2 b8 cancelled"],
+      "review":[]
+    }
+  },
+  {
+    "name": "backstage-restored",
+    "focus": "People who cancel and then rejoin should occupy one slot each, regardless of how many times they replied.",
+    "messages": [
+      {"id":"q1","author":"Aria","text":"Saturday play, who can help backstage during the matinee?"},
+      {"id":"t1","author":"Rafi","text":"I can do it","replyTo":"q1"},
+      {"id":"t2","author":"Sam","text":"Count me in too","replyTo":"q1"},
+      {"id":"q2","author":"Aria","text":"Who can stay for the evening teardown? Different crew sheet."},
+      {"id":"t3","author":"June","text":"Yep","replyTo":"q2"},
+      {"id":"t4","author":"Rafi","text":"Sorry, can't do backstage now. My sister needs the car.","replyTo":"t1"},
+      {"id":"t5","author":"Sam","text":"Just got put on call so I'm out for the matinee."},
+      {"id":"t6","author":"June","text":"Is strike still scheduled for 9:30?","replyTo":"q2"},
+      {"id":"t7","author":"Aria","text":"9:45 now. Bring gloves."},
+      {"id":"t8","author":"Sam","text":"Shift covered, please put me back down for matinee backstage.","replyTo":"t5"},
+      {"id":"t9","author":"Rafi","text":"I got a lift. I can help backstage at the matinee again!","replyTo":"t4"},
+      {"id":"t10","author":"Faye","text":"I should be free but will only know for sure tomorrow. Tentative for evening teardown.","replyTo":"q2"}
+    ],
+    "expected": {
+      "counts":{"q1":2,"q2":1},
+      "people":["q1 t9 confirmed","q1 t8 confirmed","q2 t3 confirmed","q2 t10 tentative"],
+      "review":[]
+    }
+  },
+  {
+    "name": "clinic-volunteer-wording",
+    "focus": "A sentence starting with an old tentative answer can end with an unequivocal decision.",
+    "messages": [
+      {"id":"q1","author":"Sumi","text":"Who can volunteer at the adoption clinic on Sunday morning?"},
+      {"id":"u1","author":"Min","text":"Maybe, I need to see who's got the kids.","replyTo":"q1"},
+      {"id":"u2","author":"Jai","text":"Not sure yet. There's a family thing.","replyTo":"q1"},
+      {"id":"u3","author":"Ash","text":"I can do the full shift.","replyTo":"q1"},
+      {"id":"u4","author":"Sumi","text":"The clinic is sending the volunteer passes at 5."},
+      {"id":"u5","author":"Min","text":"Maybe was my answer this morning. It's a definite yes now. Put me on the list.","replyTo":"q1"},
+      {"id":"u6","author":"Jai","text":"Not sure how to say this but I can't make it. Please take me off.","replyTo":"q1"},
+      {"id":"u7","author":"Ash","text":"What colour are the passes this time?"},
+      {"id":"u8","author":"Sumi","text":"Pink!"},
+      {"id":"u9","author":"Rin","text":"Maybe, still waiting for my timetable.","replyTo":"q1"}
+    ],
+    "expected": {
+      "counts":{"q1":2},
+      "people":["q1 u5 confirmed","q1 u6 cancelled","q1 u3 confirmed","q1 u9 tentative"],
+      "review":[]
+    }
+  },
+  {
+    "name": "games-cafe-families",
+    "focus": "The same host can bring different guest totals to two tables, and a later solo RSVP affects only one table.",
+    "messages": [
+      {"id":"q1","author":"Luis","text":"Who wants seats at the kids' puzzle table at 3? Please count yourself too."},
+      {"id":"q2","author":"Luis","text":"And who's staying for the 6pm board games table? Separate reservation."},
+      {"id":"c1","author":"Jo","text":"Me plus my two kids.","replyTo":"q1"},
+      {"id":"c2","author":"Jo","text":"Me and my partner, two in total.","replyTo":"q2"},
+      {"id":"c3","author":"Eva","text":"Just me for now.","replyTo":"q1"},
+      {"id":"c4","author":"Ali","text":"Put me down solo for board games.","replyTo":"q2"},
+      {"id":"c5","author":"Jo","text":"Update for 6pm only, partner working late. I'm coming on my own.","replyTo":"q2"},
+      {"id":"c6","author":"Eva","text":"Got permission to bring my niece to the puzzles. Make that me plus one.","replyTo":"c3"},
+      {"id":"c7","author":"Luis","text":"Please bring socks for the play area."},
+      {"id":"c8","author":"Ali","text":"For 6pm I'm bringing two friends too. Three of us all up, including me.","replyTo":"q2"},
+      {"id":"c9","author":"Eva","text":"And I'll also stay alone for the 6pm board games.","replyTo":"q2"},
+      {"id":"c10","author":"Luis","text":"They'll send a QR for each table later."}
+    ],
+    "expected": {
+      "counts":{"q1":5,"q2":5},
+      "people":["q1 c1 confirmed +2","q1 c6 confirmed +1","q2 c5 confirmed","q2 c8 confirmed +2","q2 c9 confirmed"],
+      "review":["c1 guest_name","c6 guest_name","c8 guest_name"]
+    }
+  },
+  {
+    "name": "potluck-dish-only",
+    "focus": "Dropping a dish, changing a menu choice or declining utensils does not cancel a seat.",
+    "messages": [
+      {"id":"q1","author":"Jan","text":"Building staff need a headcount. Who's coming to the terrace potluck?"},
+      {"id":"d1","author":"Mina","text":"I'm in. I'll bring brownies.","replyTo":"q1"},
+      {"id":"d2","author":"Pat","text":"Count me in with one guest.","replyTo":"q1"},
+      {"id":"d3","author":"Jules","text":"I'll be there too.","replyTo":"q1"},
+      {"id":"d4","author":"Jan","text":"There's a box of disposable forks and cups by the lift."},
+      {"id":"d5","author":"Jules","text":"No forks for me thanks. We have cutlery upstairs.","replyTo":"d4"},
+      {"id":"d6","author":"Mina","text":"Cancel the brownies, the oven died. I'll bring fruit instead.","replyTo":"d1"},
+      {"id":"d7","author":"Pat","text":"Actually skip the chicken for both of us. Veg menu please.","replyTo":"d2"},
+      {"id":"d8","author":"Jae","text":"I can lend you my cooler but I can't attend the potluck.","replyTo":"q1"},
+      {"id":"d9","author":"Jan","text":"Fruit sounds great. Thanks!","replyTo":"d6"}
+    ],
+    "expected": {
+      "counts":{"q1":4},
+      "people":["q1 d1 confirmed","q1 d2 confirmed +1","q1 d3 confirmed","q1 d8 cancelled"],
+      "review":["d2 guest_name"]
+    }
+  },
+  {
+    "name": "ferry-family-return",
+    "focus": "Changes to a family ferry booking affect the two directions independently, including conditions and a cancelled guest.",
+    "messages": [
+      {"id":"q1","author":"Mae","text":"Buying group ferry tickets. Who's on the 8 am sailing to the island?"},
+      {"id":"f1","author":"Lyn","text":"Book two seats including mine","replyTo":"q1"},
+      {"id":"q2","author":"Mae","text":"Who's returning on the 5 pm ferry back to town?"},
+      {"id":"f2","author":"Lyn","text":"Two again including me","replyTo":"q2"},
+      {"id":"f3","author":"Pete","text":"I'm going both ways, 8 am to the island and 5 pm back. Just me."},
+      {"id":"f4","author":"Nia","text":"8 am maybe. Waiting on the sitter.","replyTo":"q1"},
+      {"id":"f5","author":"Mae","text":"They scan the barcode straight off the phone."},
+      {"id":"f6","author":"Lyn","text":"My guest is staying overnight. I'll still be on the 5 pm return by myself.","replyTo":"q2"},
+      {"id":"f7","author":"Pete","text":"No longer coming back on the 5 pm boat. Drop that return seat.","replyTo":"f3"},
+      {"id":"f8","author":"Nia","text":"Sitter confirmed, book me on the morning boat!","replyTo":"f4"},
+      {"id":"f9","author":"Nia","text":"Coming back at 5 only if my meeting ends by four. Leave me tentative.","replyTo":"q2"},
+      {"id":"f10","author":"Lyn","text":"Is there a separate boarding queue for bikes?"}
+    ],
+    "expected": {
+      "counts":{"q1":4,"q2":1},
+      "people":["q1 f1 confirmed +1","q1 f3 confirmed","q1 f8 confirmed","q2 f6 confirmed","q2 f7 cancelled","q2 f9 tentative"],
+      "review":["f1 guest_name"]
+    }
+  },
+  {
+    "name": "race-weekend-revisions",
+    "focus": "Three race weekend events run in parallel through late withdrawals, reversed decisions, guest changes and interleaved logistics.",
+    "messages": [
+      {"id":"q1","author":"Lee","text":"Race weekend check-in. Who's coming to Friday's pasta dinner?"},
+      {"id":"e1","author":"Vic","text":"Me and my partner please","replyTo":"q1"},
+      {"id":"q2","author":"Lee","text":"Who needs the 5 am race shuttle on Saturday?"},
+      {"id":"e2","author":"Sol","text":"Yes","replyTo":"q2"},
+      {"id":"e3","author":"Mira","text":"Just me","replyTo":"q1"},
+      {"id":"e4","author":"Vic","text":"Count me in for the race shuttle too, solo.","replyTo":"q2"},
+      {"id":"e5","author":"Sol","text":"I might join for pasta if my train arrives in time.","replyTo":"q1"},
+      {"id":"q3","author":"Lee","text":"Sunday recovery brunch, who's in? Table at 10."},
+      {"id":"e6","author":"Mira","text":"Yes plus one","replyTo":"q3"},
+      {"id":"e7","author":"Kai","text":"I'll do brunch solo","replyTo":"q3"},
+      {"id":"e8","author":"Lee","text":"Bib collection closes at 7 on Friday."},
+      {"id":"e9","author":"Sol","text":"Booked my own transfer, no shuttle needed now.","replyTo":"e2"},
+      {"id":"e10","author":"Vic","text":"Partner won't reach in time. Dinner is just me now.","replyTo":"q1"},
+      {"id":"e11","author":"Kai","text":"Can you share the map pin for brunch?","replyTo":"q3"},
+      {"id":"e12","author":"Lee","text":"It's in the group description."},
+      {"id":"e13","author":"Mira","text":"Taking the overnight train home now so we're both out for brunch.","replyTo":"e6"},
+      {"id":"e14","author":"Asha","text":"Shuttle for me please","replyTo":"q2"},
+      {"id":"e15","author":"Sol","text":"Train got in early after all. I'm in for the pasta dinner!"},
+      {"id":"e16","author":"Kai","text":"Change me to maybe for brunch. Depends on how my ankle feels."},
+      {"id":"e17","author":"Asha","text":"My sister is joining me for Sunday brunch, count us both.","replyTo":"q3"},
+      {"id":"e18","author":"Mira","text":"I do need one seat for the race shuttle on Saturday.","replyTo":"q2"},
+      {"id":"e19","author":"Sol","text":"My driver just cancelled. Put me back on the 5 am shuttle.","replyTo":"e9"},
+      {"id":"e20","author":"Vic","text":"I'm skipping pasta entirely now. Please release my seat.","replyTo":"e10"},
+      {"id":"e21","author":"Asha","text":"Please leave my shuttle booking alone, but make brunch just me. My sister has a shift.","replyTo":"q3"},
+      {"id":"e22","author":"Lee","text":"Thanks folks. Sending the final table sizes in a minute."}
+    ],
+    "expected": {
+      "counts":{"q1":2,"q2":4,"q3":1},
+      "people":["q1 e20 cancelled","q1 e3 confirmed","q1 e15 confirmed","q2 e19 confirmed","q2 e4 confirmed","q2 e14 confirmed","q2 e18 confirmed","q3 e13 cancelled","q3 e16 tentative","q3 e21 confirmed"],
+      "review":[]
+    }
+  }
+]

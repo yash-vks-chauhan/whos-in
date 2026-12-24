@@ -12,7 +12,8 @@
     "evaluate": "tsx src/evaluate.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "check": "npm run typecheck && npm test"
+    "check": "npm run typecheck && npm test",
+    "bench": "tsx bench/run.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.25.0",
