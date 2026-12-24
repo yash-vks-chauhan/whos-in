@@ -20,6 +20,24 @@ test('all reference rosters reconcile to source messages and attendance totals',
   for (const scenario of cases) expect(assess(scenario,scenario.expected).exact).toBe(true);
 });
 
+test('the follow-up suite has separate messages and references', () => {
+  const main = suite();
+  const fresh = suite(true);
+  expect(fresh).toHaveLength(6);
+  const histories = new Set(main.map(c => JSON.stringify(c.messages)));
+  for (const scenario of fresh) {
+    expect(scenario.split).toBe('holdout');
+    expect(histories.has(JSON.stringify(scenario.messages))).toBe(false);
+    histories.add(JSON.stringify(scenario.messages));
+    expect(assess(scenario, scenario.expected).exact).toBe(true);
+  }
+});
+
+test('a phantom invitation fails the activity check even if it has no seats', () => {
+  const observed = {...c.expected, counts:{q:1, old:0}};
+  expect(assess(c,observed)).toMatchObject({exact:false, counts:false, extraSeats:0, lostSeats:0});
+});
+
 test('a wrong person behind the same count and display name loses one seat and adds another', () => {
   const actual={...c.expected,people:['q b confirmed']};
   expect(assess(c,actual)).toMatchObject({exact:false,counts:true,extraSeats:1,lostSeats:1});

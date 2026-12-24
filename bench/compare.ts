@@ -12,10 +12,11 @@ type Report = {
   observed:Scenario['expected']; score:ReturnType<typeof assess>;
   usage:{input:number;output:number;cached:number}; error?:string;
 };
-const {values,positionals}=parseArgs({allowPositionals:true,options:{json:{type:'boolean'}}});
-const runs=positionals.length ? positionals : ['before','after'];
+const {values,positionals}=parseArgs({allowPositionals:true,options:{json:{type:'boolean'},unseen:{type:'boolean'}}});
+const defaults=values.unseen ? ['blind-before','blind-fixed'] : ['before','fixed'];
+const runs=positionals.length ? positionals : defaults;
 assert(runs.length >= 2 && runs.every(r=>/^[a-z][a-z0-9-]{0,31}$/.test(r)),'Supply at least two full run names');
-const cases=suite();
+const cases=suite(values.unseen);
 const ids=new Set<string>();
 const evaluators=new Set<string>();
 
@@ -23,6 +24,8 @@ function load(stage: string, c:Scenario) {
   const r:Report=JSON.parse(readFileSync('.runs/bench/'+stage+'/'+c.name+'.json','utf8'));
   assert.equal(r.name,c.name);
   assert.equal(r.stage, stage);
+  assert.match(r.implementation, /^[a-f0-9]{64}$/);
+  assert.match(r.evaluator, /^[a-f0-9]{64}$/);
   assert.equal(r.fingerprint,createHash('sha256').update(JSON.stringify(c)).digest('hex'));
   assert.equal(r.model,'claude-haiku-5-5');
   assert.equal(r.usage.cached,0,'Update the price formula if prompt caching is enabled');
@@ -30,10 +33,19 @@ function load(stage: string, c:Scenario) {
   assert.deepEqual(assess(c,r.observed),r.score);
   const t=r.trace;
   assert(t.mode==='sentry' && checkTrace(t,r.usage), c.name+' missing a complete hosted trace');
-  assert.equal(t.spans[0]?.checks?.result,r.score.exact?'pass':'mismatch');
-  assert.equal(t.spans[0]?.checks?.case,c.name);
-  assert.equal(t.spans[0]?.checks?.stage,stage);
-  assert(t.traceId && !ids.has(t.traceId));
+  const checks=t.spans[0]?.checks;
+  assert.equal(checks?.result,r.score.exact?'pass':'mismatch');
+  assert.equal(checks?.case,c.name);
+  assert.equal(checks?.stage,stage);
+  assert.equal(checks?.split,c.split);
+  assert.equal(checks?.extra_seats,r.score.extraSeats);
+  assert.equal(checks?.lost_seats,r.score.lostSeats);
+  assert.equal(checks?.extra_reviews,r.score.extraReview.length);
+  assert.equal(checks?.missed_reviews,r.score.missedReview.length);
+  assert.equal(checks?.extra_decisions,r.score.extra.length);
+  assert.equal(checks?.missed_decisions,r.score.missing.length);
+  assert.match(t.traceId,/^[a-f0-9]{32}$/);
+  assert(!ids.has(t.traceId));
   ids.add(t.traceId);
   evaluators.add(r.evaluator);
   return r;
@@ -59,7 +71,10 @@ function summarize(rows:Report[]) {
 const results = runs.map(stage=>{
   const rows=cases.map(c=>load(stage,c));
   assert.equal(new Set(rows.map(r=>r.implementation)).size,1,'Mixed builds in '+stage);
-  const subset=(pick:(c:Scenario)=>boolean)=>summarize(rows.filter((_,i)=>pick(cases[i]!)));
+  const subset=(pick:(c:Scenario)=>boolean)=>{
+    const chosen=rows.filter((_,i)=>pick(cases[i]!));
+    return chosen.length ? summarize(chosen) : null;
+  };
   return {
     stage, implementation:rows[0]!.implementation,
     all:summarize(rows), controls:subset(c=>c.split==='control'), complex:subset(c=>c.split!=='control'),
@@ -83,5 +98,5 @@ if(values.json) console.log(JSON.stringify({evaluator:[...evaluators][0],pairs,r
 else {
   console.table(results.map(r=>({stage:r.stage,...r.all})));
   console.table(pairs);
-  for (const r of results) console.log(r.stage, 'holdout', r.holdout.exact, '/', r.holdout.n);
+  for (const r of results) console.log(r.stage, 'holdout', r.holdout?.exact, '/', r.holdout?.n);
 }

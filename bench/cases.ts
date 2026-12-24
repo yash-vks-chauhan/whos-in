@@ -44,7 +44,18 @@ export function validate(c: Scenario) {
   for (const q of c.expected.review) if (!pos.has(q.split(' ')[0]!)) throw Error(c.name + ' invalid review ' + q);
 }
 
-export function suite(): Scenario[] {
+export function suite(unseen = false): Scenario[] {
+  if (unseen) {
+    const blind = z.array(schema).length(6).parse(read('scenarios/unseen.json'))
+      .map(c => ({...c, group:'unseen', split:'holdout' as const}));
+    const names = new Set(suite().map(c => c.name));
+    for (const c of blind) {
+      if (names.has(c.name)) throw Error('Duplicate scenario name');
+      names.add(c.name);
+      validate(c);
+    }
+    return blind;
+  }
   const cases: Scenario[] = Object.entries(controls).map(([name, answer]) => {
     const { messages } = chatSchema.parse(read('examples/' + name + '.json'));
     const people = answer.people.map((row, index) => {

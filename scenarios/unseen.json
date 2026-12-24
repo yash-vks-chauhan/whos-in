@@ -1,0 +1,147 @@
+[
+  {
+    "name": "island-ferry",
+    "focus": "Keep independent passenger lists for two outbound ferries and one return through a timetable change.",
+    "messages": [
+      {"id":"m01","author":"Hazel","text":"Saturday island trip. Who needs a seat on the 08:15 ferry out of West Quay?"},
+      {"id":"m02","author":"Kit","text":"I'll take one on the 08:15","replyTo":"m01"},
+      {"id":"m03","author":"Ivo","text":"Me too please","replyTo":"m01"},
+      {"id":"m04","author":"Hazel","text":"Who's taking the later outbound crossing at 10:45?"},
+      {"id":"m05","author":"Faye","text":"I can do the late one, book me in.","replyTo":"m04"},
+      {"id":"m06","author":"Hazel","text":"And who wants the 17:00 return from the island?"},
+      {"id":"m07","author":"Ivo","text":"Yes please, one back at five","replyTo":"m06"},
+      {"id":"m08","author":"Kit","text":"Return is a maybe for me. Might stay overnight.","replyTo":"m06"},
+      {"id":"m09","author":"Hazel","text":"Just got a timetable alert. The first train now misses the early sailing by four minutes."},
+      {"id":"m10","author":"Kit","text":"Ah that's my train. Cancel my 08:15 seat.","replyTo":"m01"},
+      {"id":"m11","author":"Kit","text":"Put me on the 10:45 instead, definitely going.","replyTo":"m04"},
+      {"id":"m12","author":"Faye","text":"Do bikes need a separate ticket?"},
+      {"id":"m13","author":"Hazel","text":"Yep. Buy that part at the pier.","replyTo":"m12"},
+      {"id":"m14","author":"Faye","text":"I'm taking the five o'clock boat home as well.","replyTo":"m06"}
+    ],
+    "expected":{
+      "counts":{"m01":1,"m04":2,"m06":2},
+      "people":["m01 m03 confirmed","m01 m10 cancelled","m04 m05 confirmed","m04 m11 confirmed","m06 m07 confirmed","m06 m08 tentative","m06 m14 confirmed"],
+      "review":[]
+    }
+  },
+  {
+    "name":"flat-move",
+    "focus":"Track flatmates who drop out and return to a task as the handover date changes.",
+    "messages":[
+      {"id":"m01","author":"Bee","text":"The owner wants the keys Monday morning now. Who's helping clean the old flat on Sunday afternoon?"},
+      {"id":"m02","author":"Lia","text":"I'm there. Will bring the mop.","replyTo":"m01"},
+      {"id":"m03","author":"Sid","text":"Can't do Sunday cleaning, roster has me closing at the shop.","replyTo":"m01"},
+      {"id":"m04","author":"Bee","text":"Who's meeting the movers at the new flat on Saturday morning? They need someone upstairs."},
+      {"id":"m05","author":"Sid","text":"I'll meet them on Saturday.","replyTo":"m04"},
+      {"id":"m06","author":"Vic","text":"I might be able to help with the cleaning, checking on childcare.","replyTo":"m01"},
+      {"id":"m07","author":"Lia","text":"Is the spare key still in the green envelope?"},
+      {"id":"m08","author":"Bee","text":"Yes, in the drawer with the takeaway menus.","replyTo":"m07"},
+      {"id":"m09","author":"Lia","text":"I can meet the movers too.","replyTo":"m04"},
+      {"id":"m10","author":"Sid","text":"Swapped my shift! Count me in for Sunday cleaning after all.","replyTo":"m01"},
+      {"id":"m11","author":"Vic","text":"No sitter. I have to skip cleaning.","replyTo":"m01"},
+      {"id":"m12","author":"Lia","text":"Sorry, the new landlord just moved my inspection. I can't meet the movers on Saturday.","replyTo":"m04"},
+      {"id":"m13","author":"Bee","text":"I've marked the fragile boxes in orange. Please don't stack those."}
+    ],
+    "expected":{
+      "counts":{"m01":2,"m04":1},
+      "people":["m01 m02 confirmed","m01 m10 confirmed","m01 m11 cancelled","m04 m05 confirmed","m04 m12 cancelled"],
+      "review":[]
+    }
+  },
+  {
+    "name":"community-kiln",
+    "focus":"Count final guest numbers once, keep conditional attendance tentative and remove a withdrawn group booking.",
+    "messages":[
+      {"id":"m01","author":"Bo","text":"Community studio clay workshop on the 16th. Who's joining? We need an exact number of stools."},
+      {"id":"m02","author":"Ada","text":"Yes for me and two guests. Three stools total.","replyTo":"m01"},
+      {"id":"m03","author":"Em","text":"I'd love to but I can only come if the shift swap clears. Pencil me in as a maybe.","replyTo":"m01"},
+      {"id":"m04","author":"Avi","text":"Book me and my partner please, two seats.","replyTo":"m01"},
+      {"id":"m05","author":"Lin","text":"I'll come on my own.","replyTo":"m01"},
+      {"id":"m06","author":"Eli","text":"Does the price include firing?"},
+      {"id":"m07","author":"Bo","text":"It covers one piece each and the glaze.","replyTo":"m06"},
+      {"id":"m08","author":"Ada","text":"One friend bailed. My booking is me plus ONE guest now, two of us total.","replyTo":"m01"},
+      {"id":"m09","author":"Avi","text":"Neither of us can come anymore. Please cancel both of my seats.","replyTo":"m01"},
+      {"id":"m10","author":"Lin","text":"My roommate wants in. Please change my booking to me and one guest.","replyTo":"m01"},
+      {"id":"m11","author":"Eli","text":"Cool, put me down for one spot!","replyTo":"m01"},
+      {"id":"m12","author":"Bo","text":"Bring a towel you don't mind ruining."}
+    ],
+    "expected":{
+      "counts":{"m01":5},
+      "people":["m01 m03 tentative","m01 m08 confirmed +1","m01 m09 cancelled","m01 m10 confirmed +1","m01 m11 confirmed"],
+      "review":["m08 guest_name","m10 guest_name"]
+    }
+  },
+  {
+    "name":"choir-soundcheck",
+    "focus":"Track two members with the same display name as they reply to different calls and change their plans.",
+    "messages":[
+      {"id":"m01","author":"Aparna","text":"Who's attending the choir soundcheck at four on Friday?"},
+      {"id":"m02","author":"Sam","participantId":"p17","text":"I'll be there for soundcheck","replyTo":"m01"},
+      {"id":"m03","author":"Sam","participantId":"p53","text":"Can't make soundcheck, sorry.","replyTo":"m01"},
+      {"id":"m04","author":"Aparna","text":"Separate headcount for the 9pm coach back to campus. Who needs a seat?"},
+      {"id":"m05","author":"Sam","participantId":"p53","text":"Book me a seat back please.","replyTo":"m04"},
+      {"id":"m06","author":"Reed","text":"Maybe for the coach, I'll know when the rota comes out.","replyTo":"m04"},
+      {"id":"m07","author":"Sam","participantId":"p17","text":"I'll take the coach as well.","replyTo":"m04"},
+      {"id":"m08","author":"Gia","text":"Is the sound desk near the main door or on the balcony?","replyTo":"m01"},
+      {"id":"m09","author":"Aparna","text":"Balcony this time.","replyTo":"m08"},
+      {"id":"m10","author":"Gia","text":"I'll join soundcheck at four.","replyTo":"m01"},
+      {"id":"m11","author":"Sam","participantId":"p17","text":"I got a lift back, please release my coach seat.","replyTo":"m04"},
+      {"id":"m12","author":"Sam","participantId":"p53","text":"My class now ends early so I'll definitely make the soundcheck!","replyTo":"m01"},
+      {"id":"m13","author":"Reed","text":"Pencil me in as a maybe for soundcheck too.","replyTo":"m01"}
+    ],
+    "expected":{
+      "counts":{"m01":3,"m04":1},
+      "people":["m01 m02 confirmed","m01 m10 confirmed","m01 m12 confirmed","m01 m13 tentative","m04 m05 confirmed","m04 m06 tentative","m04 m11 cancelled"],
+      "review":[]
+    }
+  },
+  {
+    "name":"rainy-five-a-side",
+    "focus":"Distinguish colloquial replies about playing and catching a late film from a side conversation about kit.",
+    "messages":[
+      {"id":"m01","author":"Diya","text":"Aaj turf pe 7 baje five-a-side. Kaun khelega?"},
+      {"id":"m02","author":"Om","text":"Main pakka khel raha hoon ⚽","replyTo":"m01"},
+      {"id":"m03","author":"Nila","text":"Shayad khel paungi, office mein phasi hoon.","replyTo":"m01"},
+      {"id":"m04","author":"Farah","text":"Does anyone have my green bib from last time?"},
+      {"id":"m05","author":"Om","text":"Yep, it's in my bag.","replyTo":"m04"},
+      {"id":"m06","author":"Diya","text":"Match ke baad late night movie. Kiske liye ticket book karu?"},
+      {"id":"m07","author":"Farah","text":"Meri ek ticket kar de, I'm in for the movie.","replyTo":"m06"},
+      {"id":"m08","author":"Om","text":"Movie pass karunga yaar, kal subah exam hai. No ticket for me.","replyTo":"m06"},
+      {"id":"m09","author":"Nila","text":"Mere liye bhi movie ka ek ticket lena.","replyTo":"m06"},
+      {"id":"m10","author":"Farah","text":"Main match nahi khel rahi, ankle abhi bhi sore hai.","replyTo":"m01"},
+      {"id":"m11","author":"Rohit","text":"I'm in"},
+      {"id":"m12","author":"Nila","text":"Boss ne chhutti de di 🎉 I'll play for sure.","replyTo":"m01"},
+      {"id":"m13","author":"Farah","text":"Thanks for keeping the bib safe!","replyTo":"m05"}
+    ],
+    "expected":{
+      "counts":{"m01":2,"m06":2},
+      "people":["m01 m02 confirmed","m01 m10 cancelled","m01 m12 confirmed","m06 m07 confirmed","m06 m08 cancelled","m06 m09 confirmed"],
+      "review":["m11 missing_link"]
+    }
+  },
+  {
+    "name":"birdwatch-notes",
+    "focus":"Separate a quoted historical signup, a live third-party claim, two kinds of linked replies and an orphaned answer.",
+    "messages":[
+      {"id":"m01","author":"Tal","text":"Found this in my notes from last winter: “Who wants a spot on the owl walk?” That was a freezing night."},
+      {"id":"m02","author":"Ada","text":"Still remember my flask leaking everywhere 😂","replyTo":"m01"},
+      {"id":"m03","author":"Tal","text":"This Saturday's dawn bird count at the marsh. Who's coming along?"},
+      {"id":"m04","author":"June","text":"Definitely coming to the count, see you at dawn.","replyTo":"m03"},
+      {"id":"m05","author":"Hari","text":"Tess told me she'll be there for the bird count. She's off the group chat this week.","replyTo":"m03"},
+      {"id":"m06","author":"Ada","text":"Is the south hide open again?","replyTo":"m03"},
+      {"id":"m07","author":"Tal","text":"No, it's still boarded up.","replyTo":"m06"},
+      {"id":"m08","author":"Ada","text":"I'll still join the count.","replyTo":"m03"},
+      {"id":"m09","author":"Tal","text":"Who's joining the photo editing session on Monday evening?"},
+      {"id":"m10","author":"Hari","text":"Sign me up to edit photos please.","replyTo":"m09"},
+      {"id":"m11","author":"Eve","text":"Me","replyTo":"oldphone_44"},
+      {"id":"m12","author":"June","text":"Monday's a no from me, I've got book club.","replyTo":"m09"},
+      {"id":"m13","author":"Ada","text":"Might join the editing session, need to sort a lift.","replyTo":"m09"},
+      {"id":"m14","author":"Tal","text":"Please keep the RAW files on your cards until after Monday."}
+    ],
+    "expected":{
+      "counts":{"m03":2,"m09":1},
+      "people":["m03 m04 confirmed","m03 m08 confirmed","m09 m10 confirmed","m09 m12 cancelled","m09 m13 tentative"],
+      "review":["m05 unclear","m11 missing_parent"]
+    }
+  }
+]
