@@ -1,7 +1,7 @@
 import { OutputLimit, type ModelReply, type ModelRequest, type Provider } from './contracts.js';
 import { type Chat, resolveIdentity, retrieveEvidence } from './chat.js';
 import { interpretation, modelRequest, type Proposal } from './interpret.js';
-import { extractLong, parseProposal } from './long-chat.js';
+import { extractLong, parseProposal, type Batch } from './long-chat.js';
 import { detectConflicts } from './roster.js';
 import { createTelemetry, type Telemetry } from './telemetry.js';
 
@@ -9,10 +9,11 @@ export async function runAgent(chat: Chat, model: Provider, trace: Telemetry) {
   return trace.run(async () => {
     const request = modelRequest();
     const replies: Pick<ModelReply,'usage'|'model'>[] = [];
-    async function ask(req: ModelRequest, batch?: {offset:number; length:number}) {
+    async function ask(req: ModelRequest, batch?: Batch) {
       try {
         const answer = await trace.chat(model.name, model.model, () => {
-          if (batch) trace.annotate({ 'plan.offset':batch.offset, 'plan.batch_size':batch.length });
+          if (batch) trace.annotate({ 'plan.offset':batch.offset, 'plan.batch_size':batch.length,
+            'plan.recheck':Number(batch.recheck) });
           return model.complete(req);
         });
         replies.push(answer);

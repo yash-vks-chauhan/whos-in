@@ -79,6 +79,19 @@ it('rejects truncated responses and absent token usage', async () => {
   await expect(provider.complete(modelRequest())).rejects.toThrow('invalid response');
 });
 
+it('retains only usage and a typed error on a clipped extraction', async () => {
+  mockFetch.mockResolvedValueOnce(Response.json(response))
+    .mockResolvedValueOnce(Response.json({ ...response, stop_reason:'max_tokens',
+      content:[{type:'text',text:'sensitive unfinished JSON'}] }));
+  const provider = anthropicProvider();
+  const req = modelRequest();
+  const reply = await provider.complete(req);
+  const error = await provider.complete({ ...req,history:[{reply,outputs:['[]']}] }).catch(e=>e);
+  expect(error).toMatchObject({model,usage:{input:16,output:7,cached:4}});
+  expect(error.message).toContain('output limit');
+  expect(JSON.stringify(error)).not.toContain('sensitive unfinished JSON');
+});
+
 it('stops before sending anything without a Claude API key', () => {
   vi.stubEnv('ANTHROPIC_API_KEY', '');
   expect(() => anthropicProvider()).toThrow('ANTHROPIC_API_KEY');

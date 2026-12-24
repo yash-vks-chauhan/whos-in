@@ -76,6 +76,19 @@ test('the context of a side conversation beats a short yes or thumbs-up', () => 
   expect(r.questions).toEqual([]);
 });
 
+test('unlinked acknowledgements to side questions can be omitted without losing sign-ups', () => {
+  const result = resolve([
+    message('1','Kell','Can someone send the timetable?'), message('2','Mo','sure'),
+    message('3','Lee','Does the lift work'), message('4','Ray','yes'),
+    message('5','Kal','Can I get a photo?'), message('6','Pia','👍'),
+    message('7','Nic','Do we have tables?'), message('8','Ash','Count me in'),
+    message('9','Lee','Anything else?'), message('10','Bo','Yes','a'),
+    message('11','Kay','Can you resend?'), message('12','Lou','yes'),
+  ],[row('10','a'),row('12',null,'unclear')]);
+  expect(result.activities.map(a=>a.count)).toEqual([1,0]);
+  expect(result.questions.map(q=>[q.messageId,q.reason])).toEqual([['8','missing_link'],['12','missing_link']]);
+});
+
 test('an old hedge is not allowed to overwrite an explicit correction', () => {
   const r=resolve([
     message('1','Ola','Maybe was yesterday. I am definitely in.','a'),

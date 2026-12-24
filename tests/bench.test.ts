@@ -33,6 +33,13 @@ test('the follow-up suite has separate messages and references', () => {
   }
 });
 
+test('all five WhatsApp cases keep the complete source sequence and valid final evidence', () => {
+  const cases=suite(false,true);
+  expect(cases.map(c=>c.messages.length)).toEqual([236,317,607,280,360]);
+  expect(cases.filter(c=>c.split==='holdout')).toHaveLength(1);
+  for (const c of cases) expect(assess(c,c.expected).exact).toBe(true);
+});
+
 test('a phantom invitation fails the activity check even if it has no seats', () => {
   const observed = {...c.expected, counts:{q:1, old:0}};
   expect(assess(c,observed)).toMatchObject({exact:false, counts:false, extraSeats:0, lostSeats:0});

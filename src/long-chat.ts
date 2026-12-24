@@ -3,7 +3,8 @@ import { OutputLimit, type ModelReply, type ModelRequest } from './contracts.js'
 import { interpretation, proposalSchema, type Proposal } from './interpret.js';
 
 type Evidence = ReturnType<typeof retrieveEvidence>;
-type Ask = (request: ModelRequest, batch?: { offset: number; length: number }) => Promise<ModelReply>;
+export type Batch = { offset:number; length:number; recheck:boolean };
+type Ask = (request: ModelRequest, batch?: Batch) => Promise<ModelReply>;
 
 export function parseProposal(reply: ModelReply): Proposal {
   if (reply.calls.length) throw new Error('Model exceeded the lookup limit.');
@@ -13,31 +14,66 @@ export function parseProposal(reply: ModelReply): Proposal {
 
 const instructions = interpretation + `
 
-The tool contains a chronological WhatsApp thread divided into before, target and after. Every array is [source ID, speaker alias, quoted source ID or null, text]. "?" means the quoted message was removed.
+The tool contains a chronological WhatsApp thread divided into before, target and after. Each row is [source ID, speaker alias, quoted source ID or null, text]. "?" means the quoted message was removed. An optional fifth field quotes the speaker's own earlier text for context. Check each such reply for a revision, including a tentative response becoming firm. Cite the NEW source and the ORIGINAL poll.
 Read all three sections for context. Only emit activities and updates whose own source ID is in target. Use the original invitation ID for activityId even if it is in before. Do not move a later correction back to an earlier message. Extract each change of mind in its own right.
-Check what people are actually responding to. Read the follow-up to distinguish real signups from jokes, wordplay, mistaken replies and forwarded examples. Omit those and ordinary acknowledgements. Unclear is only for genuine attendance intent. Do not summarise, output the rows directly.`;
+Capture each speaker's explicit confirmation even if unchanged. For an unthreaded message declining one event but explicitly reaffirming another, emit both decisions with the new source. Never collapse consecutive signups by different people.
+Check what people are actually responding to. Read replies to the message before judging its intent. For example asking someone to write your name on an object is different from putting your name on a sign-up list. Ignore personal jokes, banter, mistaken replies, forwarded examples and ordinary acknowledgements. Unclear is only for genuine attendance intent. Do not summarise, output the rows directly.`;
 
 // Keep the entire conversation for disambiguation but assign every message
 // to exactly one output batch. No local renumbering or duplicated decisions.
 const maxTarget = 210;
+
+// A well-formed answer can still skip a whole burst of replies. Look for
+// multiple participants quoting a poll or repeating its distinctive topic
+// in an otherwise empty region. This only triggers a reread, never an RSVP.
+function missingBurst(evidence: Evidence, proposal: Proposal, position:Map<string,number>) {
+  const words = (s:string) => s.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) ?? [];
+  const claimed = new Set([...proposal.activities, ...proposal.updates].map(a=>a.id));
+  for (const activity of proposal.activities) {
+    const poll = position.get(activity.id)!;
+    const topic = new Set(words(evidence[poll]!.text));
+    const matches = new Map<string,Set<string>>();
+    for (const m of evidence.slice(poll+1, poll+11)) {
+      if (claimed.has(m.id)) break;
+      const hits = words(m.text).filter(w=>topic.has(w));
+      if ('replyTo' in m && m.replyTo.id === activity.id) hits.push('#reply');
+      for (const hit of hits) {
+        const authors = matches.get(hit) ?? new Set<string>();
+        if (m.speaker) authors.add(m.speaker);
+        if (authors.size >= 4) return true;
+        matches.set(hit,authors);
+      }
+    }
+  }
+  return false;
+}
+
 export async function extractLong(evidence: Evidence, base: ModelRequest, first: ModelReply, ask: Ask) {
-  const rows = evidence.map(m => [m.id, m.speaker,
-    'replyTo' in m ? m.replyTo.id : 'missingParent' in m ? '?' : null, m.text]);
   const position = new Map(evidence.map((m, i) => [m.id, i]));
-  let splits = 0, skipped = 0;
+  const rows = evidence.map(m => {
+    const parent = 'replyTo' in m ? m.replyTo.id : 'missingParent' in m ? '?' : null;
+    const row = [m.id, m.speaker, parent, m.text];
+    if (parent && parent !== '?') {
+      const quoted = evidence[position.get(parent)!];
+      if (quoted && quoted.speaker === m.speaker) row.push(quoted.text.slice(0,120));
+    }
+    return row;
+  });
+  let splits = 0, skipped = 0, rechecks = 0;
   const parts: {start:number; proposal:Proposal}[] = [];
-  async function extract(start: number, end: number, depth = 0): Promise<void> {
+  async function extract(start: number, end: number, depth = 0, recheck = false): Promise<void> {
     const payload = JSON.stringify({before: rows.slice(0,start), target: rows.slice(start,end), after: rows.slice(end)});
-    const req = { ...base, instructions, history: [{ reply: first, outputs: [payload] }] };
+    const hint = recheck ? '\nVerify every signup immediately after each poll. Do not skip consecutive answers by different speakers.' : '';
+    const req = { ...base, instructions: instructions + hint, history: [{ reply: first, outputs: [payload] }] };
     let reply: ModelReply;
     try {
-      reply = await ask(req, { offset: start, length: end-start });
+      reply = await ask(req, { offset: start, length: end-start, recheck });
     } catch (err) {
       if (!(err instanceof OutputLimit) || depth >= 2 || end-start < 2) throw err;
       splits++;
       const mid = start + Math.floor((end-start)/2);
-      await extract(start,mid,depth+1);
-      await extract(mid,end,depth+1);
+      await extract(start,mid,depth+1,recheck);
+      await extract(mid,end,depth+1,recheck);
       return;
     }
     const proposal = parseProposal(reply);
@@ -48,9 +84,16 @@ export async function extractLong(evidence: Evidence, base: ModelRequest, first:
       skipped++;
       return false;
     };
-    parts.push({start, proposal:{
+    const scoped = {
       activities:proposal.activities.filter(owned), updates:proposal.updates.filter(owned),
-    }});
+    };
+    if (missingBurst(evidence.slice(0,end), scoped, position)) {
+      if (recheck) throw new Error('Multiple possible replies were left unresolved. Review a shorter excerpt.');
+      rechecks++;
+      await extract(start,end,depth,true);
+      return;
+    }
+    parts.push({start, proposal:scoped});
   }
   const n = Math.ceil(rows.length/maxTarget);
   let next = 0;
@@ -71,6 +114,6 @@ export async function extractLong(evidence: Evidence, base: ModelRequest, first:
       activities:parts.flatMap(p=>p.proposal.activities),
       updates:parts.flatMap(p=>p.proposal.updates),
     },
-    checks:{ 'plan.batches':parts.length, 'plan.splits':splits, 'plan.out_of_range':skipped },
+    checks:{ 'plan.batches':parts.length, 'plan.splits':splits, 'plan.rechecks':rechecks, 'plan.out_of_range':skipped },
   };
 }

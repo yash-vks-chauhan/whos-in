@@ -1,0 +1,136 @@
+import * as Sentry from '@sentry/node';
+import { expect, test } from 'vitest';
+import { execute } from '../src/agent.js';
+import { chatSchema, type Message } from '../src/chat.js';
+import { OutputLimit, type Provider } from '../src/contracts.js';
+import type { Proposal } from '../src/interpret.js';
+import { checkTrace } from '../src/score.js';
+
+const marker = 'PRIVATE_CHAT_CANARY';
+const model = 'fixture';
+const clipped = { input: 91, output: 78, cached: 11 };
+const activities = [{ id: 'q', label: 'Lunch' }];
+const signup = { id: 'yes', activityId: 'q', status: 'confirmed', guests: 1 } as const;
+const withdrawal = { ...signup, id: 'no', status: 'cancelled', guests: 0 } as const;
+
+function conversation(length: number) {
+  const messages: Message[] = Array.from({ length }, (_, i) => ({ id: 'm' + i, author: 'Host', text: marker }));
+  messages[0] = { id: 'q', author: 'Host', text: 'Who wants lunch?' };
+  messages[1] = { id: 'yes', author: 'Lee', text: 'Me and a guest', replyTo: 'q' };
+  messages[length - 1] = { id: 'no', author: 'Lee', text: 'Please cancel both our places', replyTo: 'q' };
+  return chatSchema.parse({ messages });
+}
+
+type Row = [string, string, string | null, string];
+type Part = { before: Row[]; target: Row[]; after: Row[] };
+function mock(extract: (part: Part) => Proposal | Promise<Proposal>) {
+  const envelopes: unknown[] = [];
+  const provider: Provider = {
+    model, name: 'anthropic',
+    async complete({ history }) {
+      if (!history.length) {
+        Sentry.getClient()!.on('beforeEnvelope', envelope => envelopes.push(envelope));
+        return { model, usage: { input: 5, output: 2 }, text: '',
+          calls: [{ id: 'lookup', name: 'retrieve_evidence', args: {} }] };
+      }
+      const result = await extract(JSON.parse(history[0]!.outputs[0]!));
+      return { model, usage: { input: 10, output: 4 }, text: JSON.stringify(result), calls: [] };
+    },
+  };
+  return { provider, wire: () => JSON.stringify(envelopes) };
+}
+
+test('out-of-order batches own adjacent rows once, preserving distant quotes and source order', async () => {
+  const chat = conversation(211);
+  chat.messages[104] = { id: 'a', author: 'Kay', text: 'Reserve one', replyTo: 'q' };
+  chat.messages[105] = { id: 'b', author: 'Jo', text: 'Same', replyTo: 'a' };
+  const updates = [signup, ...['a', 'b'].map(id => ({ ...signup, id, guests: 0 })), withdrawal];
+  let release!: () => void;
+  const laterStarted = new Promise<void>(resolve => { release = resolve; });
+  const done: number[] = [];
+  const { provider } = mock(async ({ before, target, after }) => {
+    if (!before.length) await laterStarted;
+    else {
+      release();
+      expect(before[0]?.[0]).toBe('q');
+      expect(target.at(-1)?.[2]).toBe('q');
+      expect(target[0]?.slice(0,3)).toEqual(['b', 'P4', 'a']);
+    }
+    expect([...before, ...target, ...after].map(row => row[0])).toEqual(chat.messages.map(m => m.id));
+    done.push(before.length);
+    return { activities, updates }; // Both batches also echo rows they do not own.
+  });
+  const result = await execute(chat, provider);
+  expect(done).toEqual([105, 0]);
+  expect(result.proposal).toEqual({ activities, updates });
+  expect(result.roster.activities[0]).toMatchObject({ count: 2, people: [
+    { name: 'Lee', status: 'cancelled', guests: 0, evidence: ['q', 'yes', 'no'] },
+    { name: 'Kay' }, { name: 'Jo' },
+  ] });
+  expect(result.roster.questions).toEqual([]);
+  expect(result.trace.spans[0]?.checks).toMatchObject({ batches: 2, splits: 0, out_of_range: 5 });
+  expect(checkTrace(result.trace, result.usage)).toBe(true);
+});
+
+test('rejects fabricated evidence instead of discarding it as context', async () => {
+  const { provider } = mock(() => ({ activities, updates: [{ ...signup, id: 'invented' }] }));
+  await expect(execute(conversation(81), provider)).rejects.toThrow('Unknown evidence');
+});
+
+test('a clipped batch recovers in two parts and includes paid tokens on the failed span', async () => {
+  const { provider, wire } = mock(({ before, after }) => {
+    if (!before.length && !after.length) throw new OutputLimit(model, clipped);
+    return before.length ? { activities: [], updates: [withdrawal] } : { activities, updates: [signup] };
+  });
+  const { roster, trace, usage } = await execute(conversation(81), provider);
+  expect(roster.activities[0]).toMatchObject({ count: 0, people: [{ evidence: ['q','yes','no'] }] });
+  expect(usage).toEqual({ input: 116, output: 88, cached: 11 });
+  expect(trace.spans[0]?.checks).toMatchObject({ batches: 2, splits: 1 });
+  const chats = trace.spans.filter(s => s.op === 'gen_ai.chat');
+  expect(chats.slice(1).map(s => [s.checks?.offset, s.checks?.batch_size])).toEqual([[0,81], [0,40], [40,41]]);
+  expect(chats[1]).toMatchObject({ status: 'error', usage: clipped, checks: { stop_reason: 'max_tokens' } });
+  expect(wire()).toContain('"plan.stop_reason":{"value":"max_tokens"');
+  expect(wire()).not.toContain(marker);
+  expect(checkTrace(trace, usage)).toBe(true);
+  expect(checkTrace(trace, { ...usage, output: usage.output - clipped.output })).toBe(false);
+  expect(checkTrace({ ...trace, spans: trace.spans.filter(s => s !== chats[1]) }, usage)).toBe(false);
+});
+
+test('exhausting the split budget discards a successful sibling and never runs the roster tool', async () => {
+  const sizes: number[] = [];
+  const { provider, wire } = mock(({ target }) => {
+    sizes.push(target.length);
+    if (target.length === 40) return { activities, updates: [signup] };
+    throw new OutputLimit(model, clipped);
+  });
+  await expect(execute(conversation(81), provider)).rejects.toBeInstanceOf(OutputLimit);
+  expect(sizes).toEqual([81, 40, 41, 20]);
+  expect(wire()).toContain('max_tokens');
+  expect(wire()).not.toContain('detect_conflicts');
+  expect(wire()).not.toContain(marker);
+});
+
+// A plausible JSON response can leave out every reply to an invitation.
+test.each([false,true])('a silent burst omission triggers one reread, persistent=%s', async persistent => {
+  const chat = conversation(81);
+  const answers = Array.from({length:6}, (_,i)=>{
+    const id='r'+i;
+    chat.messages[i+1] = {id,author:'Guest'+i,text:'Lunch for me'};
+    return {...signup,id,guests:0};
+  });
+  let calls = 0;
+  const {provider} = mock(() => {
+    calls++;
+    return {activities,updates:calls === 1 || persistent ? [] : answers};
+  });
+  const run = execute(chat,provider);
+  if (persistent) await expect(run).rejects.toThrow('left unresolved');
+  else {
+    const r = await run;
+    expect(r.roster.activities[0]?.count).toBe(6);
+    expect(r.trace.spans[0]?.checks).toMatchObject({batches:1,rechecks:1});
+    expect(r.trace.spans.filter(s=>s.checks?.recheck===1)).toHaveLength(1);
+    expect(checkTrace(r.trace,r.usage)).toBe(true);
+  }
+  expect(calls).toBe(2);
+});
