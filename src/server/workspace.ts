@@ -12,6 +12,7 @@ import {
   status,
   type Plan,
 } from '../domain/plan.js';
+import { evidence, references, register } from '../domain/evidence.js';
 import { balances, paymentSchema } from '../domain/money.js';
 import { askPlan, type Fact } from '../domain/planning.js';
 import { prepare, selection } from '../domain/proposals.js';
@@ -237,21 +238,26 @@ const organizerCommands = {
   }),
   tasks: z.strictObject({ revision, id, title: label, activity: id, due: label.optional(), sources }),
   questions: z.strictObject({ revision, id, person: id, question: label }),
-  evidence: z.strictObject({
-    revision,
-    ref: id,
-    app: z.enum(['whatsapp', 'telegram', 'instagram', 'messenger', 'paste', 'screenshot', 'manual']),
-    parent: id.optional(),
-    batch: id.optional(),
-    time: z.iso.datetime({ offset: true }).optional(),
-  }),
+  evidence: evidence.extend({ revision }),
   excerpts: z.strictObject({
     revision,
     ref: id,
     text: z.string().trim().min(1).max(1200),
     approved: z.literal(true),
   }),
-  proposals: selection,
+  proposals: selection.extend({ proof: references.optional() }),
+  'import-payment': z.strictObject({
+    revision,
+    id,
+    expense: id,
+    from: id,
+    to: id,
+    amount: z.int().positive(),
+    currency: z.string().regex(/^[A-Z]{3}$/),
+    proof: references,
+    reviewed: z.literal(true),
+    distinct: z.boolean().optional(),
+  }),
   proof: z.strictObject({ revision, payment: id, source: id, confirmed: z.literal(true) }),
   payments: z.strictObject({
     revision,
@@ -338,7 +344,7 @@ export async function organizer(sql: SQL, plan: Plan, verb: string, body: unknow
     case 'evidence': {
       const { revision, ref, ...e } = parse(verb);
       requireThat(!plan.evidence[ref] && ref !== e.parent, 'invalid_source');
-      plan.evidence[ref] = e;
+      register(plan, [{ ref, ...e }]);
       break;
     }
     case 'excerpts': {
@@ -351,8 +357,26 @@ export async function organizer(sql: SQL, plan: Plan, verb: string, body: unknow
       break;
     }
     case 'proposals': {
-      const created = prepare(plan, parse(verb), token);
+      const { proof, ...input } = parse(verb);
+      if (proof) {
+        const attached = register(plan, proof);
+        input.sources = sources.parse([...new Set([...input.sources, ...attached])]);
+      }
+      const created = prepare(plan, input, token);
       return { proposals: created.map(({ id, version, state }) => ({ id, version, state })) };
+    }
+    case 'import-payment': {
+      const { proof, currency, reviewed, ...transfer } = parse(verb);
+      const charge = plan.expenses[transfer.expense];
+      requireThat(
+        charge && charge.currency === currency && charge.payer === transfer.to,
+        'review_payment_target',
+      );
+      const [source, ...other] = register(plan, proof);
+      requireThat(!other.some((k) => hasProof(plan, k)), 'duplicate_payment', 409);
+      await organizer(sql, plan, 'payments', { ...transfer, source, kind: 'payment' });
+      if (other.length) plan.paymentSources[transfer.id] = other;
+      return { payment: transfer.id, status: 'reported' };
     }
     case 'proof': {
       const { payment, source } = parse(verb);

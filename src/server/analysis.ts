@@ -7,10 +7,15 @@ import type { Provider } from '../contracts.js';
 import { createTelemetry, type TraceSummary } from '../telemetry.js';
 import { extractFacts } from '../domain/planning.js';
 import { id, requireThat, type Plan, Problem } from '../domain/plan.js';
+import { paymentClaims } from '../domain/payment-claims.js';
+import { changeOfStay } from '../domain/changes.js';
+import { references } from '../domain/evidence.js';
 import { simulate, type Preview } from '../domain/proposals.js';
 
 const analysis = z.strictObject({
   chat: chatSchema,
+  planId: id.optional(),
+  provenance: z.record(id, references).default({}),
   revision: z.int(),
   reviewed: z.literal(true),
   allowCloud: z.literal(true).optional(),
@@ -29,6 +34,18 @@ async function exclusive<T>(run: () => Promise<T>) {
 }
 export function analyze(plan: Plan, body: unknown, provider: Provider, dsn?: string) {
   const v = analysis.parse(body);
+  requireThat(!v.planId || v.planId === plan.id, 'wrong_plan', 409);
+  const selected = new Set(v.chat.messages.map((m) => m.id));
+  const aliases = new Set(resolveIdentity(v.chat).speakers.values());
+  const proofs = Object.values(v.provenance).flat();
+  requireThat(
+    Object.keys(v.activities).every((ref) => selected.has(ref)) &&
+      Object.keys(v.people).every((key) => aliases.has(key)) &&
+      new Set(Object.values(v.people)).size === Object.keys(v.people).length &&
+      Object.keys(v.provenance).every((ref) => selected.has(ref)) &&
+      new Set(proofs.map((p) => p.ref)).size === proofs.length,
+    'review_source_mapping',
+  );
   requireThat(plan.revision === v.revision, 'refresh_plan', 409);
   requireThat(v.chat.messages.length <= 180, 'select_shorter_excerpt');
   if (provider.name !== 'ollama') {
@@ -64,9 +81,24 @@ export function analyze(plan: Plan, body: unknown, provider: Provider, dsn?: str
       },
     };
     const facts = extractFacts(v.chat);
+    const provenance = (refs: string[]) => [...new Set(refs)].flatMap((k) => v.provenance[k] ?? []);
+    const apps = Object.fromEntries(Object.entries(v.provenance).map(([key, refs]) => [key, refs[0]!.app]));
+    const claims = paymentClaims(v.chat, apps).map((c) => {
+      const from = v.people[c.participant];
+      const to = c.recipient ? v.people[c.recipient] : undefined;
+      const needsReview = c.review || !from || !!(c.recipient && !to);
+      return { ...c, review: needsReview, from, to, proof: provenance(c.sources) };
+    });
+    const citations: string[][] = [];
+    const stay = changeOfStay(plan, v.chat, v.people);
+    review.push(...stay.review);
     try {
       const { roster, usage, model } = await runAgent(v.chat, capped, trace, (roster, t) => {
-        for (const a of roster.activities) {
+        if (stay.changes.length) {
+          changes.push(...stay.changes);
+          citations.push(stay.sources);
+        }
+        for (const a of stay.changes.length || stay.review.length ? [] : roster.activities) {
           for (const p of a.people) {
             const person = v.people[p.participant],
               activity = v.activities[a.id];
@@ -79,8 +111,10 @@ export function analyze(plan: Plan, body: unknown, provider: Provider, dsn?: str
               review.push(p.evidence.at(-1) ?? a.id);
               continue;
             }
-            if (plan.activities[activity]?.attendance[person]?.status !== p.status)
+            if (plan.activities[activity]?.attendance[person]?.status !== p.status) {
               changes.push({ kind: 'attendance', person, activity, after: p.status });
+              citations.push(p.evidence);
+            }
           }
         }
         if (changes.length) {
@@ -90,15 +124,30 @@ export function analyze(plan: Plan, body: unknown, provider: Provider, dsn?: str
             if (!(e instanceof Problem)) throw e;
             review.push(e.code);
             changes = [];
+            citations.length = 0;
           }
         }
         t.annotate({
           'plan.matches_to_review': review.length,
+          'plan.payment_reports': claims.length,
+          'plan.payment_sources': claims.reduce((n, c) => n + c.proof.length, 0),
           'plan.preview_items': preview?.items.length ?? 0,
         });
       });
       summary = await trace.finish();
-      return { roster, usage, model, facts, review, changes, preview, trace: summary, revision: v.revision };
+      return {
+        roster,
+        usage,
+        model,
+        facts,
+        claims,
+        review,
+        changes,
+        citations: citations.map((sources) => ({ sources, proof: provenance(sources) })),
+        preview,
+        trace: summary,
+        revision: v.revision,
+      };
     } catch (err) {
       await trace.finish();
       if (err instanceof Problem) throw err;

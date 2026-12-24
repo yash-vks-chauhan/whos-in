@@ -22,7 +22,10 @@
     "verify": "RUN_VISION_TEST=1 npm run check",
     "smoke": "tsx scripts/smoke.ts",
     "participant": "tsx scripts/participant.ts",
-    "test:postgres": "sh scripts/postgres-test.sh"
+    "test:postgres": "sh scripts/postgres-test.sh",
+    "match": "tsx scripts/match.ts",
+    "import-cases": "tsx scripts/import-cases.ts",
+    "test:serverless": "sh scripts/postgres-test.sh web"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.25.0",
@@ -40,7 +43,10 @@
     "@types/nodemailer": "8.0.2",
     "@types/pg": "8.23.1",
     "@types/pngjs": "6.0.5",
+    "@types/smtp-server": "3.5.13",
     "prettier": "3.10.3",
+    "selfsigned": "5.5.0",
+    "smtp-server": "3.23.1",
     "tsx": "4.23.16",
     "typescript": "5.9.3",
     "vitest": "5.1.2"

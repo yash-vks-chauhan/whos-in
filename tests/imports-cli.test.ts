@@ -105,3 +105,60 @@ try NSBitmapImageRep(data:canvas.tiffRepresentation!)!.representation(using:.png
   },
   120_000,
 );
+
+test('match keeps identity decisions local and requires approval for a separate anonymized request', () => {
+  workspace((dir) => {
+    const review = join(dir, 'review.json'),
+      plan = join(dir, 'plan.json'),
+      choices = join(dir, 'choices.json');
+    const prepare = cli(
+      ['prepare', '-', '--format', 'paste', '--out', review],
+      'PrivateSurname: Only staying Saturday night now',
+    );
+    expect(prepare.status).toBe(0);
+    writeFileSync(
+      plan,
+      JSON.stringify({
+        plan: {
+          id: 'trip',
+          revision: 4,
+          activities: {},
+          participants: { approved: { name: 'Aman', id: 'approved' } },
+        },
+      }),
+    );
+    writeFileSync(choices, JSON.stringify({ approved: { u1: 'approved' } }));
+    const run = (out: string, args: string[]) =>
+      spawnSync(
+        process.execPath,
+        [
+          '--import',
+          'tsx',
+          'scripts/match.ts',
+          review,
+          plan,
+          '--batch',
+          'b1',
+          '--out',
+          join(dir, out),
+          ...args,
+        ],
+        { encoding: 'utf8', env: { PATH: process.env.PATH } },
+      );
+    const first = run('first', []);
+    expect(first.status).toBe(0);
+    expect(first.stdout).not.toContain('PrivateSurname');
+    const local = join(dir, 'first.local.json');
+    expect(statSync(local).mode & 0o777).toBe(0o600);
+    expect(existsSync(join(dir, 'first.request.json'))).toBe(false);
+    expect(run('final', ['--approve', '--choices', choices, '--mapping', local]).status).toBe(0);
+    const sent = readFileSync(join(dir, 'final.request.json'), 'utf8');
+    expect(sent).not.toMatch(/u1|PrivateSurname|Aman|draftId|allowCloud/);
+    expect(JSON.parse(sent)).toMatchObject({
+      planId: 'trip',
+      revision: 4,
+      people: { P1: 'approved' },
+      provenance: { m001: [{ ref: 'b1_r1', app: 'paste' }] },
+    });
+  });
+}, 20000);

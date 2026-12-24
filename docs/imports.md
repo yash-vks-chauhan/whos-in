@@ -74,3 +74,27 @@ const report = preview(draft);
 For pre-transcribed lines, `prepareOCR([{text, confidence, cropped}])` starts the same review. Confidence ranges from zero to one. A separate, explicitly authorized transcription service can pass its own lines here. The importer never invokes one.
 
 Run `npm test -- tests/imports.test.ts tests/imports-cli.test.ts`. On macOS, prefix the command with `RUN_VISION_TEST=1` to include a native recognition test using an image of two fictional chat lines generated in a temporary directory.
+
+## Match selected senders to a saved plan
+
+Save the organizer's current `GET /api/plans/{id}` JSON response privately as `local/plan.json`. Use a new opaque batch ID for each new draft. Reuse the same batch ID when making a narrower selection within that draft. The examples below use `batch1`.
+
+```sh
+npm run match -- local/review.json local/plan.json --batch batch1 --out local/check
+```
+
+Inspect `local/check.local.json` privately. A matching name suggests candidates only. An unlinked handle or shared name leaves the speaker unresolved. After identifying the sender, a local `local/choices.json` might contain the following.
+
+```json
+{"approved":{"u2":"aman"},"activities":{"m001":"fri","m002":"sat"}}
+```
+
+Only enter matches you have verified. Use local sender IDs such as `u2` for identity approvals. Use invitation message IDs from the selected preview for activities. If the selection changes, review the renumbered invitation IDs again. Resolve cross-platform aliases in the draft first.
+
+```sh
+npm run match -- local/review.json local/plan.json --batch batch1 --mapping local/check.local.json --choices local/choices.json --approve --out local/reviewed
+```
+
+The new `.local.json` contains private identity decisions. Reuse it with `--mapping` only on the same plan and draft. Changing the draft requires fresh matches. The `.request.json` contains the selected, redacted chat, approved IDs, source platform, batch references and any known parent or time metadata. Inspect it before sending it to the organizer's `/analyze` endpoint. Unresolved speakers can appear in the roster preview but have no saved-person mapping. The command never calls the network or grants cloud permission.
+
+A single unthreaded follow-up such as “Only staying Saturday night now” can yield a Friday cancellation suggestion when the mapped participant has exactly two unambiguous, confirmed hotel stays. Uncertain nights, missing reply context and unresolved identities stay open. Matching alone changes no booking.

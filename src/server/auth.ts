@@ -8,22 +8,18 @@ export const token = () => randomBytes(32).toString('base64url');
 export const email = z.string().trim().toLowerCase().max(254).pipe(z.email());
 export const digits = z.string().regex(/^\d{6}$/);
 export type Sender = (email: string, code: string) => Promise<void>;
-export function smtp(): Sender | undefined {
-  if (
-    !process.env.SMTP_HOST ||
-    !process.env.SMTP_USER ||
-    !process.env.SMTP_PASSWORD ||
-    !process.env.SMTP_FROM
-  )
-    return;
-  const from = email.parse(process.env.SMTP_FROM);
-  const port = Number(process.env.SMTP_PORT ?? 465);
+type SmtpOptions = { env?: NodeJS.ProcessEnv; ca?: Buffer };
+export function smtp({ env = process.env, ca }: SmtpOptions = {}): Sender | undefined {
+  if (!env.SMTP_HOST || !env.SMTP_USER || !env.SMTP_PASSWORD || !env.SMTP_FROM) return;
+  const from = email.parse(env.SMTP_FROM);
+  const port = Number(env.SMTP_PORT ?? 465);
   const transport = createTransport({
-    host: process.env.SMTP_HOST,
+    host: env.SMTP_HOST,
     port,
     secure: port === 465,
     requireTLS: true,
-    auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASSWORD },
+    tls: { ca, rejectUnauthorized: true },
+    auth: { user: env.SMTP_USER, pass: env.SMTP_PASSWORD },
     connectionTimeout: 8000,
     socketTimeout: 10000,
     disableFileAccess: true,

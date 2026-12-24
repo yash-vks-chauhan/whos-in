@@ -38,3 +38,16 @@ The backend uses Node HTTP, a private PostgreSQL schema with JSONB state and ver
 The 100-second silent video is a timed replay, including the original Sentry screenshots and actual captured CLI lines. To reproduce it on macOS with Swift and FFmpeg, run `swift scripts/record.swift` from the repository root and use the printed encoding command. No online inference is involved.
 
 Before submitting, check [the official challenge](https://dev.to/challenges/sentry-2026-12-02) and [contest rules](https://dev.to/page/sentry-2026-12-02-contest-rules), add uploaded media links to the DEV draft, retain the required tags and AI disclosure, and verify the public demo and article while signed out. Publishing and any remote release require the organizer’s approval.
+
+## Follow-up integration checks, 25 December 2026
+
+The expanded suite passed 240 tests in 22 files, including the native OCR test. Run `npm run import-cases` with Ollama and `qwen3.5:4b` installed to replay the fictional identity and payment journeys. The command uses a temporary local database and real model inference. Add `-- --hosted-trace` only when you want span delivery to Sentry. The [three recorded runs](evidence/import-cases.txt) received successful SDK delivery responses. These trace IDs were recorded locally. Dashboard verification for the earlier Haiku hotel run is documented above.
+
+| Scenario | Observed result |
+| --- | --- |
+| Two Amans and a new Instagram handle | Both stays remained unchanged. After an explicit match, analysis proposed Friday only. A separate organizer decision applied it. Saturday and the original split stayed intact. |
+| WhatsApp and a reviewed OCR line | One pending INR 1,200 report retained two sources. Retrying the write and attempting to reuse the evidence left the balance unchanged. This test used a synthetic OCR transcription. Native image recognition has a separate test. |
+| Email transport | A real Nodemailer client delivered organizer and participant codes over STARTTLS to an isolated loopback SMTP server. The test rejected a certificate without local trust, a wrong amount and a vote without verification. External delivery remains untested. |
+| Web runtime | The Vercel Node builder produced a function package. Node 24.24.0 ran it locally against PostgreSQL 17.12 through the full Goa scenario, with one final split revision. This does not verify a hosted URL, remote rewrites or production credentials. |
+
+Run `npm run test:serverless` with local PostgreSQL tools on PATH to test the Web Request handler against PostgreSQL. Set `WHOS_FUNCTION_FILE` to a trusted absolute path to the compiled API entry point to run the packaged function instead. The test server listens only on loopback and the database is disposable.

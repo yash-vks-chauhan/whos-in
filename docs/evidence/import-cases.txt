@@ -1,0 +1,5 @@
+D. Unlinked account   sentry   9bab32b0de0241998396126c6f746e71   24487 ms   814 in   74 out
+D. Confirmed match   sentry   4184ef1030ab41739f1aa2c7ac99804c   4875 ms   814 in   74 out
+D. No match, no change. Explicit confirmation removed Friday only. No quote synced.
+E. Overlap   sentry   543b940445a5453a8861f3c143d5bb5f   5255 ms   840 in   32 out
+E. Two sources, one pending INR 1,200 report. No confirmed receipt. Balances unchanged.
