@@ -165,6 +165,16 @@ test('a repeated mention of an unchanged booking preserves that booking’s own 
   expect(result.activities[1]?.people[0]?.evidence).toEqual(['b','2']);
 });
 
+test('switching after a separate cancellation ignores an echoed withdrawal without losing its source',()=>{
+  const result = resolve([
+    message('1','Kay','Count me in','a'),message('2','Kay','Cancel my place','a'),
+    message('3','Kay','Put me on the later one instead','b'),
+  ],[row('1','a'),row('2','a','cancelled'),row('3','a','cancelled'),row('3','b')]);
+  expect(result.questions).toHaveLength(0);
+  expect(result.activities[0]?.people[0]?.evidence).toEqual(['a','1','2']);
+  expect(result.activities.map(a=>a.count)).toEqual([0,1]);
+});
+
 test.each([
   ['Reserve two seats for me and my flatmate',2,2],
   ['Four places, including myself',4,4],

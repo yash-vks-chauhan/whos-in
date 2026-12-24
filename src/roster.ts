@@ -195,20 +195,23 @@ export function detectConflicts(chat: Chat, ids: Identity, proposal: Proposal) {
         clarify('invalid_reference');
         continue;
       }
-      if (direct && direct !== target && (!rows.some(row => row.activityId === direct && row.status !== 'unclear') ||
-          !mentionsOther(m.text, byId.get(direct)!, byId.get(target)!))) {
-        clarify('conflicting_link');
-        continue;
-      }
       const last = activity.people.get(participant);
+      if (direct && direct !== target) {
+        const grounded = rows.some(row => row.activityId === direct && row.status !== 'unclear');
+        // A switch can echo a withdrawal already applied to the prior poll.
+        // A redundant secondary row needs no new evidence or clarification.
+        if (grounded && last?.status === status && last.guests === u.guests) continue;
+        if (!grounded || !mentionsOther(m.text, byId.get(direct)!, byId.get(target)!)) {
+          clarify('conflicting_link');
+          continue;
+        }
+      }
       // Keep the actual withdrawal as the citation when a consecutive
       // sign-off repeats it without giving a new cancellation instruction.
       if (status === 'cancelled' && last?.status === 'cancelled' &&
           previous?.id === last.evidence.at(-1) &&
           /^(?:sorry\b|thanks?\b|yep\b|(?:i['’]ll |i will |maybe )?(?:catch |join |see you )?(?:the )?next (?:one|time)\b)/iu.test(m.text) &&
           !/\b(?:cancel|drop|withdraw|remove|take me off|can't|cannot)\b/iu.test(m.text)) continue;
-      // Reaffirming another booking as context does not replace that booking's source.
-      if (direct && direct !== target && last?.status === status && last.guests === u.guests) continue;
       activity.people.set(participant, {
         participant, name, status, guests: status === 'confirmed'
           ? (rows.length === 1 ? guestCount(m.text, u.guests) : u.guests) : 0,

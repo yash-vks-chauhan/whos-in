@@ -1,15 +1,22 @@
 // Rerun only the deterministic roster code on saved synthetic proposals.
 // This makes zero API calls and cannot substitute for a fresh full evaluation.
 import { readFileSync } from 'node:fs';
+import { parseArgs } from 'node:util';
+import { createHash } from 'node:crypto';
 import { resolveIdentity } from '../src/chat.js';
 import { detectConflicts } from '../src/roster.js';
 import { proposalSchema } from '../src/interpret.js';
 import { suite, assess, observe } from './cases.js';
-const stage = process.argv[2] ?? 'before';
+const {values,positionals}=parseArgs({allowPositionals:true,options:{long:{type:'boolean'},unseen:{type:'boolean'}}});
+const stage = positionals[0] ?? (values.long ? 'wa-release' : values.unseen ? 'blind-before' : 'before');
 if (!/^[a-z][a-z0-9-]{0,31}$/.test(stage)) throw Error('Expected a run name');
 let previous = 0, current = 0, total = 0;
-for (const c of suite().filter(c => c.split !== 'holdout')) {
+for (const c of suite(values.unseen,values.long).filter(c => values.long || values.unseen || c.split !== 'holdout')) {
   const report = JSON.parse(readFileSync('.runs/bench/' + stage + '/' + c.name + '.json', 'utf8'));
+  if (report.name !== c.name || report.stage !== stage ||
+    report.fingerprint !== createHash('sha256').update(JSON.stringify(c)).digest('hex'))
+    throw Error('Mismatched scenario or stage in '+c.name);
+  if (!report.observed || report.error) throw Error('No completed proposal to replay for '+c.name);
   const p = proposalSchema.parse(report.proposed);
   const check = assess(c, observe(c, detectConflicts(c, resolveIdentity(c), p)));
   if (report.score?.exact) previous++;
