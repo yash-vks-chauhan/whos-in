@@ -4,6 +4,12 @@ Who needs a cab and who’s coming to dinner? Neha and Aman each reply “Me”.
 
 Who’s In? is a command-line planning agent that reconstructs attendance from a selected conversation. It returns a **preview for human review** with source message IDs, changes of mind, unnamed guests and clarification questions. This first phase covers the agent and Sentry tracing. It has no frontend, messaging account access, persistent bookings or outbound messages.
 
+## What the traces caught
+
+Raj moved from Saturday pottery to Sunday. The original agent counted him on both days, marked the plan resolved and finished with zero SDK errors. The benchmark recorded one extra seat on the root span. The revised agent uses the same message to cancel Saturday and confirm Sunday.
+
+With Claude Haiku 5.5, the original agent matched **11/36** reference rosters and **12/36** on a repeat. The revised agent matched **36/36 twice**. Six additional chats exposed ten unnecessary follow-ups in the original version. See the [Sentry comparison, caveats and reproduction steps](docs/benchmark.md) and [per-case results](docs/benchmark-results.csv). All 42 chats were synthetic.
+
 ## Run locally
 
 Use Node.js 22.14 or newer and npm. The model-free checks exercise the provider protocols with mocked responses and the real Sentry SDK with local transports.
@@ -17,13 +23,13 @@ Start [Ollama](https://ollama.com/download) locally on port 11434 and pull the m
 
 ```sh
 ollama pull qwen3.5:4b
-npm run plan -- original --local-trace
-npm run plan -- swapped --local-trace
-npm run plan -- missing --local-trace
-npm run evaluate -- --local-trace
+npm run plan -- original --provider ollama --model qwen3.5:4b --local-trace
+npm run plan -- swapped --provider ollama --model qwen3.5:4b --local-trace
+npm run plan -- missing --provider ollama --model qwen3.5:4b --local-trace
+npm run evaluate -- --provider ollama --model qwen3.5:4b --local-trace
 ```
 
-Use `npm run -s plan -- goa --json --local-trace` for machine-readable output. Run a single evaluation with `npm run evaluate -- maybe --local-trace`. The evaluator checks names, statuses, guest counts, totals and review reasons alongside the trace structure and token totals. It exits nonzero on a mismatch. See [local results and debugging notes](docs/phase-1.md).
+Add `--json` and use `npm run -s` for machine-readable output. To evaluate one case, put its name after the first `--` in the evaluation command. The evaluator checks names, statuses, guest counts, totals and review reasons alongside the trace structure and token totals. It exits nonzero on a mismatch. See [hosted Sentry verification, local results and debugging notes](docs/phase-1.md).
 
 ## Run with Claude
 
@@ -62,7 +68,7 @@ npm run plan -- local/chat.json --provider ollama --model qwen3.5:4b --local-tra
 
 Without a DSN, the real Sentry Node SDK serializes spans into a local transport and the CLI prints the trace summary. Local trace IDs have no corresponding Sentry dashboard entry.
 
-For hosted tracing, add the dedicated project’s [public DSN](https://docs.sentry.io/concepts/key-terms/dsn-explainer/) to `SENTRY_DSN` in `.env`. Run `npm run plan -- missing --provider ollama` with the local model installed. Look up the printed trace ID in the project’s [Agents view](https://docs.sentry.io/product/agents/getting-started/). Verify the spans in Sentry before using them as submission evidence. A successful transport response alone does not establish dashboard visibility.
+For hosted tracing, add the dedicated project’s [public DSN](https://docs.sentry.io/concepts/key-terms/dsn-explainer/) to `SENTRY_DSN` in `.env`. Run `npm run evaluate -- missing --provider anthropic --model claude-haiku-5-5` with a Claude API key, or `npm run evaluate -- missing --provider ollama --model qwen3.5:4b` with the local model installed. Look up the printed trace ID in the project’s [Agents view](https://docs.sentry.io/product/agents/getting-started/). Verify the spans in Sentry before using them as submission evidence. A successful transport response alone does not establish dashboard visibility.
 
 Each successful run produces a parent `gen_ai.invoke_agent` span and five children using [manual instrumentation](https://docs.sentry.io/platforms/javascript/guides/node/agent-tracing/manual-instrumentation/).
 
@@ -78,4 +84,4 @@ The root reports the outcome and counts of activities and questions. The SDK con
 
 ## Limits
 
-The agent can miss activities or misinterpret free text. A missing link can only be flagged when ambiguity is detectable. Guest counts depend on the model’s interpretation. The CLI checks the source order and references, then leaves decisions with the organizer. The six examples are regression checks, not a general accuracy estimate. Native chat exports, screenshots, approvals and payments are outside this phase.
+The agent can miss activities or misinterpret free text. A missing link can only be flagged when ambiguity is detectable. Guest counts depend on the model’s interpretation. The CLI checks the source order and references, then leaves decisions with the organizer. The synthetic cases measure specific regressions. Accuracy on real groups remains unknown. Native chat exports, screenshots, approvals and payments are outside this phase.
