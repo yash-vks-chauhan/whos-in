@@ -6,6 +6,8 @@ Who’s In? is a command-line planning agent that reconstructs attendance from a
 
 ## What the traces caught
 
+The [long WhatsApp benchmark](docs/whatsapp.md) adds 1,800 synthetic messages in five group conversations. The original app rejected them at import. Lifting only the size limits yielded two exact matches and one failed extraction. The revised agent passed all five chats twice in live runs, including a 607-message relay group.
+
 Raj moved from Saturday pottery to Sunday. The original agent counted him on both days, marked the plan resolved and finished with zero SDK errors. The benchmark recorded one extra seat on the root span. The revised agent uses the same message to cancel Saturday and confirm Sunday.
 
 With Claude Haiku 5.5, the original agent matched **11/36** reference rosters and **12/36** on a repeat. The revised agent matched **36/36 twice**. Six additional chats exposed ten unnecessary follow-ups in the original version. See the [Sentry comparison, caveats and reproduction steps](docs/benchmark.md) and [per-case results](docs/benchmark-results.csv). All 42 chats were synthetic.
@@ -33,7 +35,7 @@ Add `--json` and use `npm run -s` for machine-readable output. To evaluate one c
 
 ## Run with Claude
 
-If you have no `.env`, make a copy with `cp -n .env.example .env`. Put a direct [Anthropic API key](https://platform.claude.com/settings/keys) in `ANTHROPIC_API_KEY` in that file. The same key can select either [Claude model](https://platform.claude.com/docs/en/models/overview) if your account has access. Start with Haiku and compare Sonnet on the same example. Each successful plan makes two model requests. A full six-case evaluation makes twelve. Cloud usage can incur charges.
+If you have no `.env`, make a copy with `cp -n .env.example .env`. Put a direct [Anthropic API key](https://platform.claude.com/settings/keys) in `ANTHROPIC_API_KEY` in that file. The same key can select either [Claude model](https://platform.claude.com/docs/en/models/overview) if your account has access. Start with Haiku and compare Sonnet on the same example. Each successful short plan makes two model requests. A full six-case evaluation makes twelve. Cloud usage can incur charges.
 
 ```sh
 npm run plan -- missing --provider anthropic --model claude-haiku-5-5 --local-trace
@@ -41,6 +43,18 @@ npm run plan -- missing --provider anthropic --model claude-sonnet-5-6 --local-t
 ```
 
 Set `PROVIDER=anthropic` to use Haiku by default. For OpenAI, set `OPENAI_API_KEY` and use `--provider openai`. A configured `MODEL` applies across providers, so leave it unset when switching between defaults. Shell environment variables take precedence over `.env`. The CLI flags override both.
+
+## Read a WhatsApp text export
+
+Save a selected, reviewed text export without media in the ignored `local/` folder. Use a numeric-date Android-style or bracketed iPhone-style header. An example for local inference is below.
+
+```sh
+npm run plan -- local/chat.txt --provider ollama --model qwen3.5:4b --local-trace
+```
+
+For the included synthetic relay with hosted tracing, configure Claude and Sentry, then run `npm run bench -- --long --live --run my-relay --only relay`. This makes paid requests. Use a fresh run name on each attempt. Run `npm run bench -- --long` without `--live` to validate the five cases offline.
+
+For longer chats each extraction call gets the whole selected text with an assigned range of messages. Several calls, retries and focused checks may be required. Check the model context size and cost before using a long file. The parser preserves order and multiline text. It cannot recover missing reply links or separate identical display names in plain text. Use JSON when you have this context.
 
 ## Use your own excerpt
 
@@ -59,7 +73,7 @@ Save chronological messages in the ignored `local/` directory, for example `loca
 npm run plan -- local/chat.json --provider ollama --model qwen3.5:4b --local-trace
 ```
 
-- Select 1–80 messages, up to 1,200 characters each and 12,000 total. Use unique message IDs and preserve the original order. IDs use letters, digits, underscores or hyphens, up to 48 characters.
+- Select 1–1,000 messages, up to 1,200 characters each and 80,000 total. Use unique message IDs and preserve the original order. IDs use letters, digits, underscores or hyphens, up to 48 characters.
 - Keep `replyTo` when available. An absent parent triggers review. Self-references and forward links are invalid. A display name is the identity fallback. Supply stable, distinct `participantId` values consistently when names overlap.
 - For Claude or OpenAI, a custom file requires `--allow-cloud`. Only use excerpts you have permission to share. Author fields become aliases, but the model receives message text, message IDs and quoted parent text. Remove identifying content yourself. Keep CLI output private because it includes names.
 - `--local-trace` controls Sentry only. For private local inference, use a locally installed Ollama model. Keep personal data out of the tracked `examples/` directory.
@@ -70,7 +84,7 @@ Without a DSN, the real Sentry Node SDK serializes spans into a local transport 
 
 For hosted tracing, add the dedicated project’s [public DSN](https://docs.sentry.io/concepts/key-terms/dsn-explainer/) to `SENTRY_DSN` in `.env`. Run `npm run evaluate -- missing --provider anthropic --model claude-haiku-5-5` with a Claude API key, or `npm run evaluate -- missing --provider ollama --model qwen3.5:4b` with the local model installed. Look up the printed trace ID in the project’s [Agents view](https://docs.sentry.io/product/agents/getting-started/). Verify the spans in Sentry before using them as submission evidence. A successful transport response alone does not establish dashboard visibility.
 
-Each successful run produces a parent `gen_ai.invoke_agent` span and five children using [manual instrumentation](https://docs.sentry.io/platforms/javascript/guides/node/agent-tracing/manual-instrumentation/).
+Each successful short run produces a parent `gen_ai.invoke_agent` span and five children using [manual instrumentation](https://docs.sentry.io/platforms/javascript/guides/node/agent-tracing/manual-instrumentation/). Longer runs include one model span per extraction, retry and focused review.
 
 | Step | What to inspect |
 | --- | --- |
@@ -84,4 +98,4 @@ The root reports the outcome and counts of activities and questions. The SDK con
 
 ## Limits
 
-The agent can miss activities or misinterpret free text. A missing link can only be flagged when ambiguity is detectable. Guest counts depend on the model’s interpretation. The CLI checks the source order and references, then leaves decisions with the organizer. The synthetic cases measure specific regressions. Accuracy on real groups remains unknown. Native chat exports, screenshots, approvals and payments are outside this phase.
+The agent can miss activities or misinterpret free text. A missing link can only be flagged when ambiguity is detectable. Guest counts depend on the model’s interpretation. The CLI checks the source order and references, then leaves decisions with the organizer. The synthetic cases measure specific regressions. Accuracy on real groups remains unknown. Direct messenger access, screenshot recognition, approvals and payments are outside this phase.

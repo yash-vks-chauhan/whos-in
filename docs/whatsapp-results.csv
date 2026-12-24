@@ -1,0 +1,16 @@
+stage,chat,number_of_messages,outcome,invitations_and_counts_correct,additional_seats,lost_seats,extra_questions,missed_questions,extra_decisions,missed_decisions,duration_ms,spans,reported_input_tokens,reported_output_tokens
+wa-lift,apartments,317,pass,true,0,0,0,0,0,0,24656,6,13534,6564
+wa-lift,outing,280,pass,true,0,0,0,0,0,0,17499,6,21393,4658
+wa-lift,parents,360,mismatch,true,0,0,32,0,0,0,26900,6,16655,6930
+wa-lift,relay,607,error,,,,,,,,29409,5,,
+wa-lift,wedding,236,mismatch,true,0,0,1,0,0,0,30978,6,15545,7908
+wa-release,apartments,317,pass,true,0,0,0,0,0,0,19601,7,21642,8438
+wa-release,outing,280,pass,true,0,0,0,0,0,0,14718,7,20404,6272
+wa-release,parents,360,pass,true,0,0,0,0,0,0,24017,8,25111,8667
+wa-release,relay,607,pass,true,0,0,0,0,0,0,34349,9,53787,13928
+wa-release,wedding,236,pass,true,0,0,0,0,0,0,17499,7,19148,7627
+wa-release-repeat,apartments,317,pass,true,0,0,0,0,0,0,19054,7,21642,8256
+wa-release-repeat,outing,280,pass,true,0,0,0,0,0,0,12904,7,20404,5447
+wa-release-repeat,parents,360,pass,true,0,0,0,0,0,0,26899,8,25111,9781
+wa-release-repeat,relay,607,pass,true,0,0,0,0,0,0,37675,9,53801,15402
+wa-release-repeat,wedding,236,pass,true,0,0,0,0,0,0,16500,8,21116,6663
