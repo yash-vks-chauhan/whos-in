@@ -1,0 +1,29 @@
+{
+  "name": "whos-in",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Evidence-backed group planning agent with Sentry tracing",
+  "type": "module",
+  "engines": {
+    "node": ">=22.14"
+  },
+  "scripts": {
+    "plan": "tsx src/cli.ts",
+    "evaluate": "tsx src/evaluate.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "check": "npm run typecheck && npm test"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "1.25.0",
+    "@sentry/node": "11.29.0",
+    "openai": "7.82.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.8",
+    "tsx": "4.23.16",
+    "typescript": "5.9.3",
+    "vitest": "5.1.2"
+  }
+}

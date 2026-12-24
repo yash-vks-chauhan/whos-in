@@ -1,0 +1,9 @@
+{
+  "messages": [
+    { "id": "q1", "author": "Neha", "text": "Friday ko hotel mein kaun rukega?" },
+    { "id": "q2", "author": "Neha", "text": "Saturday night hotel stay?" },
+    { "id": "r1", "author": "Aman", "text": "Haan, main", "replyTo": "q1" },
+    { "id": "r2", "author": "Aman", "text": "Haan, main", "replyTo": "q2" },
+    { "id": "r3", "author": "Aman", "text": "Friday nahi, Saturday hi aaunga", "replyTo": "q1" }
+  ]
+}

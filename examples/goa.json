@@ -1,0 +1,10 @@
+{
+  "messages": [
+    { "id": "q1", "author": "Rahul", "text": "Who needs a cab?" },
+    { "id": "q2", "author": "Priya", "text": "Who's joining dinner?" },
+    { "id": "r1", "author": "Aman", "text": "Me", "replyTo": "q1" },
+    { "id": "r2", "author": "Neha", "text": "Me", "replyTo": "q2" },
+    { "id": "r3", "author": "Aman", "text": "Actually I'll bring my own car." },
+    { "id": "r4", "author": "Neha", "text": "+1 for dinner, my sister's joining." }
+  ]
+}

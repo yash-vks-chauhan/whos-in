@@ -1,0 +1,7 @@
+{
+  "messages": [
+    { "id": "q1", "author": "Priya", "text": "Who's coming to bowling?" },
+    { "id": "r1", "author": "Aman", "text": "Maybe, will let you know", "replyTo": "q1" },
+    { "id": "r2", "author": "Neha", "text": "Count me in", "replyTo": "q1" }
+  ]
+}
