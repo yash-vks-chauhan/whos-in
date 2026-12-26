@@ -6,6 +6,8 @@ Who’s In? is a command-line planning agent that reconstructs attendance from a
 
 ## Start with the Goa trip
 
+For a full group export, follow the [private history workflow](docs/history.md). It covers up to 20,000 records per draft, reuses verified local model results across retries, and prepares reviewed proposals for the backend.
+
 Use Node.js 22.14+ and npm. These commands work without a cloud model, a mail sender or an external database.
 
 ```sh

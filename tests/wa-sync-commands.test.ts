@@ -161,3 +161,36 @@ test('terminal connects, selects by code, receives only group text, snapshots pr
     rmSync(root, { recursive: true, force: true });
   }
 }, 20000);
+
+test('full analysis requires a fresh exact preview, never reads another group and discards late results', async()=>{
+  const dir=mkdtempSync(join(tmpdir(),'wa-full-'));
+  const groups=[{id:room,name:'Main',isGroup:true},{id:second,name:'Main',isGroup:true}];
+  const sync=new GroupSync(new Consent(dir),{account:()=>me,chat:async()=>({...groups[0]!,fetchMessages:async()=>[]})},groups,()=>1000000);
+  const bulk=vi.fn<typeof import('../src/client/history/run.js').analyzeHistory>();
+  const run=commands(sync,async()=>undefined,undefined,bulk);
+  try {
+    const [code,other]=sync.groups().map(g=>g.code);
+    await run('select '+code);
+    for(let i=0;i<250;i++)sync.live(post('m'+i,'Ordinary text '+i),'create');
+    expect(await run('analyze-all '+code)).toContain('Preview');
+    await expect(run('preview-all '+other)).rejects.toThrow();
+    expect(await run('preview-all '+code)).toContain('250 stored messages');
+    sync.live(post('new','New one'),'create');
+    expect(await run('analyze-all '+code)).toContain('Preview');
+    await run('preview-all '+code);
+    expect(await run('analyze-all '+other)).toContain('Preview');
+    expect(bulk).not.toHaveBeenCalled();
+    await run('preview-all '+code);
+    let finish!:(result:Awaited<ReturnType<typeof bulk>>)=>void;
+    bulk.mockReturnValueOnce(new Promise(resolve=>{finish=resolve;}));
+    const work=run('analyze-all '+code);
+    expect(bulk.mock.calls[0]?.[0]).toMatchObject({sources:[{platform:'whatsapp'}]});
+    expect(bulk.mock.calls[0]?.[1]?.current?.()).toBe(true);
+    await run('pause '+code);
+    await run('select '+code);
+    expect(bulk.mock.calls[0]?.[1]?.current?.()).toBe(false);
+    finish({} as Awaited<ReturnType<typeof bulk>>);
+    expect(await work).toContain('Discarded');
+    expect(await run('analyze-all '+code)).toContain('Preview');
+  } finally {sync.close();rmSync(dir,{recursive:true,force:true});}
+});

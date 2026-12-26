@@ -30,6 +30,13 @@ export const chatSchema = z.strictObject({
 export type Chat = z.infer<typeof chatSchema>;
 export type Message = Chat['messages'][number];
 
+// Private history can preserve an entire long WhatsApp announcement as ONE
+// source. Interactive API requests and cloud imports still use chatSchema.
+export const historyMessage = message.extend({text:z.string().trim().min(1).max(8192)});
+export const historyChatSchema = chatSchema.safeExtend({
+  messages:z.array(historyMessage).min(1).max(MAX_MESSAGES),
+});
+
 // Speaker identity comes from the input, never from a generated name.
 export function resolveIdentity(chat: Chat) {
   const byKey = new Map<string, string>();

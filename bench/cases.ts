@@ -1,8 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
-import { chatSchema, resolveIdentity, type Chat } from '../src/chat.js';
-import type { Roster } from '../src/roster.js';
+import { chatSchema, resolveIdentity } from '../src/chat.js';
 import { expected as controls } from '../src/score.js';
 import { parseWhatsApp } from '../src/whatsapp.js';
 
@@ -115,21 +114,7 @@ export function suite(unseen = false, long = false): Scenario[] {
   return cases;
 }
 
-// Include the final source in every decision, so e.g. a same-name mix-up cannot pass.
-export function observe(chat: Chat, roster: Roster): Answer {
-  const ids = resolveIdentity(chat);
-  const from = (source: string, participant: string, name?: string) =>
-    ids.speakers.get(source) === participant && (name === undefined || ids.names.get(participant) === name)
-      ? source : 'wrong-speaker-' + source;
-  return {
-    counts: Object.fromEntries(roster.activities.map(a => [a.id, a.count])),
-    people: roster.activities.flatMap(a => a.people.map(p => {
-      const source = from(p.evidence.at(-1)!, p.participant, p.name);
-      return [a.id, source, p.status].join(' ') + (p.guests ? ' +' + p.guests : '');
-    })).sort(),
-    review: roster.questions.map(q => from(q.messageId, q.participant) + ' ' + q.reason).sort(),
-  };
-}
+export { observe } from '../src/history/observation.js';
 
 function difference(a: string[], b: string[]) {
   const remaining = b.slice();

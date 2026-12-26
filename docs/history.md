@@ -1,0 +1,58 @@
+# Reviewing a whole WhatsApp history
+
+Use one consented conversation per review. The headless worker uses local Ollama with `qwen3.5:4b` and the local Sentry SDK transport. It does not load the project environment, send chat text to a provider, contact participants, or update a plan. Redaction can miss names or other details inside free text. Keep every file private.
+
+## From a text export
+
+1. Use the [import guide](imports.md) to prepare one local JSON draft. A snapshot from the [selected-group connector](whatsapp-sync.md) works too. The draft contains the private original.
+2. Create a private preview and inspect the file. Resolve any blocked rows in the original draft or explicitly exclude them and preview again. Check the sender, parent, omissions and group. Keep the review fingerprint for exactly that version.
+3. Approve that fingerprint to run local analysis. The output path must be new. The CLI accepts owner-only files and writes directly under `local/`.
+
+```sh
+npm run history -- preview local/chat.json --group trip --out local/review.json
+npm run history -- analyze local/chat.json --group trip --approve REVIEW_HASH --out local/report.json
+```
+
+Only the confirmed review is eligible. Changing the source, redactions, group or sender mapping invalidates approval. The worker stops if the file changes during inference. Retry the same approved command after an interruption. Checkpoints under `local/history/trip/` are private. They retain identifiers from the local inference windows, status proposals, usage and digests. They never store message text, prompts, names, invitation titles or the model's raw response. Access depends on operating-system permissions and disk encryption. Remove the job directory and separately saved reviews and reports when finished. Independent snapshots do not track later edits or deletions.
+
+For WhatsApp sync, `preview-all CODE` and then `analyze-all CODE` reuse complete windows in memory. These commands work only on one currently selected group. Pausing, editing or receiving a new message invalidates an outstanding approval. The connector has access to stored history only. Missed messages cannot be reconstructed. A truncated snapshot blocks full-history analysis.
+
+## Coverage and recovery
+
+Each draft has at most 20,000 records. The worker preserves one ID per message, including long local export posts up to 8,192 characters with at most 8,192 encoded JSON bytes after masking. Longer inputs require review. The short cloud API keeps its 1,200-character limit and 180-message cap. System, deleted and media-only rows are excluded. A malformed header stays unresolved.
+
+The worker partitions targets by size and time. Every eligible source is a target once. Short overlaps and earlier quoted parents can supply context without earning additional coverage. The SDK trace and the evidence actually passed to inference are checked for each successful window. Unusable outputs are retried with more context or smaller windows. A missing window prevents a completed report. Distant quotes keep the original source ID. Contradictory second readings, incomplete threads, long-post claims and unverified guests stay in review. A proposed guest never becomes a committed participant.
+
+A count of processed sources does not measure decision accuracy. Use independent organizer labels for that. The supplied synthetic benchmark covers errors that can be checked without sharing a real group.
+
+## Creating an empty plan or proposing a change
+
+The following choices are local examples. Use the report fingerprint, group alias, selected invitation row and actual sender ID from your own review. Keep the choice files owner-only. You choose the display names and titles that may be shared.
+
+```json
+{
+  "group": "trip", "report": "REPORT_HASH", "title": "Weekend trip",
+  "participants": {"u2": {"id": "guest", "name": "Guest"}},
+  "activities": {"r1": {"id": "ride", "title": "Station ride"}}
+}
+```
+
+```sh
+npm run history -- plan local/chat.json --report local/report.json --choice local/plan-choice.json --out local/plan.json
+```
+
+The result can be sent to `POST /api/plans` by an authenticated organizer. It has no attendance, expenses or contact addresses. For an existing plan, supply its current organizer snapshot and approve one proposed change at a time.
+
+```json
+{
+  "group": "trip", "report": "REPORT_HASH", "planId": "PLAN_ID", "revision": 1,
+  "invitation": "r1", "speaker": "u2", "last": "r5", "after": "cancelled",
+  "activity": "ride", "person": "guest", "approve": true
+}
+```
+
+```sh
+npm run history -- propose local/chat.json --report local/report.json --choice local/decision.json --plan local/current.json --out local/change.json
+```
+
+The file contains `planId`, an idempotency key in `operation` and the `request` for the [proposal endpoint](backend.md). Only source metadata accompanies a proposal. It includes the app, pseudonymous references, timestamps if available, and the parent chain. Review those fields before sharing. The original message and mapping stay local. Submitting the request opens a proposal for the participant. The server rejects stale revisions. Financial changes require separate review and each increased share requires individual verification and approval.

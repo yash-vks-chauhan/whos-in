@@ -13,7 +13,7 @@ import { assess, fieldSuite, observe, suite, type Scenario } from './cases.js';
 const sha = (s: string) => createHash('sha256').update(s).digest('hex');
 const hashFiles = (files: string[]) => sha(files.map(f => readFileSync(f, 'utf8')).join('\n'));
 const implementation = hashFiles(['src/agent.ts', 'src/anthropic.ts', 'src/chat.ts', 'src/interpret.ts', 'src/roster.ts', 'src/long-chat.ts', 'src/contracts.ts', 'src/whatsapp.ts','src/recheck.ts', 'src/signup-runs.ts', 'src/providers.ts']);
-const evaluator = hashFiles(['bench/cases.ts', 'bench/run.ts', 'src/score.ts', 'src/telemetry.ts']);
+const evaluator = hashFiles(['bench/cases.ts', 'bench/run.ts', 'src/score.ts', 'src/telemetry.ts', 'src/history/observation.ts']);
 
 async function measure(c: Scenario, stage: string, provider: Provider, dsn?: string) {
   const t = createTelemetry(dsn);

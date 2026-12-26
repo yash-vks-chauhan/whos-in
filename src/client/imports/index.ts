@@ -186,7 +186,7 @@ export function prepare(sources: Source[]): Draft {
   return checkDraft(draft);
 }
 
-function redactor(draft: Draft) {
+export function redactor(draft: Draft) {
   const names = new Set(
     draft.participants.flatMap(
       (p) =>

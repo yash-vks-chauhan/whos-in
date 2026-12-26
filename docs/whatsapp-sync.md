@@ -27,6 +27,8 @@ Install Node.js 22.14+ and Chrome or Chromium. Run `npm ci` in the project, incl
 | `forget CODE` | Pause collection and erase the group's rows and deletion markers from the sync database. Separately saved snapshots and WhatsApp’s own profile are unaffected. |
 | `preview CODE 30` | Show the last 30 eligible messages, with pseudonyms, basic redaction and available quote context. Use 1–180. Keep terminal scrollback private. |
 | `analyze CODE` | Run the latest unchanged preview once through local Ollama with `qwen3.5:4b`. Inspect attendance, outstanding questions, usage and a local Sentry trace check. |
+| `preview-all CODE` | Review the entire locally stored text for one selected group. An incomplete or truncated snapshot blocks this action. |
+| `analyze-all CODE` | Run the [full history worker](history.md) with that one-time approval. Only unchanged local windows can be reused. Interruptions, edits and revocations require a fresh preview. |
 | `snapshot CODE` | Write a separate owner-only review containing original text under `local/wa-reviews/`. Use the [private import guide](imports.md) to inspect and approve a selection. |
 | `quit` | Stop the worker and close Chrome. Retain local auth and the current selections for restart. |
 | `logout` | Clear selections and request unlinking. Check Linked devices on the phone if the command cannot confirm logout. Stored rows remain. |

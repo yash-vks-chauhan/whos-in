@@ -3,10 +3,9 @@ import type { Provider } from '../../contracts.js';
 import { ollamaProvider } from '../../providers.js';
 import { checkTrace } from '../../score.js';
 import { checkDraft, exportChat, preview, type Draft } from '../imports/index.js';
+import { startLocalAnalysis } from '../history/lock.js';
 
 const maxRows = 180;
-// The Sentry SDK uses process-wide state. Never start another local trace mid-run.
-let analyzing = false;
 
 function windowFor(value: Draft, limit: number) {
   if (!Number.isInteger(limit) || limit < 1 || limit > maxRows)
@@ -37,11 +36,10 @@ export async function analyzeDraft(
   provider: Provider = ollamaProvider('qwen3.5:4b'),
 ) {
   if (provider.name !== 'ollama') throw new Error('WhatsApp analysis only supports local Ollama.');
-  if (analyzing) throw new Error('A local analysis is already running.');
   const { draft, selection, review } = windowFor(value, limit);
   if (!review.chat) throw new Error('Resolve the private review blockers before analysis.');
   const chat = exportChat(draft, { ...selection, approve: true });
-  analyzing = true;
+  const finish = startLocalAnalysis();
   try {
     // execute runs the agent and closes the local SDK transport even on failure.
     // Do not load .env, use a hosted DSN or return model labels, free text or IDs from WhatsApp.
@@ -77,6 +75,6 @@ export async function analyzeDraft(
   } catch {
     throw new Error('Local analysis failed. Check Ollama and the selected messages.');
   } finally {
-    analyzing = false;
+    finish();
   }
 }

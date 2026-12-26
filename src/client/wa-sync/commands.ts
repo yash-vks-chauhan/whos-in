@@ -4,6 +4,9 @@ import { join } from 'node:path';
 import { privateDir } from './account.js';
 import { analyzeDraft, previewDraft } from './analysis.js';
 import type { GroupSync } from './sync.js';
+import { analyzeHistory } from '../history/run.js';
+import { previewHistory } from '../history/input.js';
+import { memoryCheckpoints } from '../history/checkpoints.js';
 
 export const help = [
   'groups                 List group codes, names, selection and stored counts',
@@ -15,6 +18,8 @@ export const help = [
   'forget CODE            Stop and erase this group from the local sync database',
   'preview CODE N         Privately review up to N messages and their context (1–180)',
   'analyze CODE           Send that exact preview to local Ollama, with local-only Sentry',
+  'preview-all CODE       Review all stored messages for one selected group locally',
+  'analyze-all CODE       Analyze that exact full review locally, reusing unchanged batches',
   'snapshot CODE          Save an independent private review for the import CLI',
   'quit                   Close the browser, retain session and selected groups',
   'logout                 Clear selections and unlink this browser',
@@ -30,8 +35,11 @@ export function list(sync: GroupSync, selected = false) {
 }
 
 // Keep a revision check, never a cached copy of the reviewed messages.
-export function commands(sync: GroupSync, refresh: () => Promise<unknown>, analyze = analyzeDraft) {
+export function commands(sync: GroupSync, refresh: () => Promise<unknown>, analyze = analyzeDraft, bulk = analyzeHistory) {
   let reviewed: { code: string; limit: number; current: () => boolean } | undefined;
+  let all: { code:string; approval:string; current:()=>boolean } | undefined;
+  // Session-only. Never persist a derived result from a revoked grant.
+  const caches = new Map<string,ReturnType<typeof memoryCheckpoints>>();
   const usage = 'Check the group code and arguments. Type help for commands.';
   return async (line: string): Promise<string | undefined> => {
     const parts = line.trim().split(/\s+/u);
@@ -49,6 +57,8 @@ export function commands(sync: GroupSync, refresh: () => Promise<unknown>, analy
       if (action === 'pause-all') {
         sync.pauseAll();
         reviewed = undefined;
+        all = undefined;
+        caches.clear();
         return 'All groups paused.';
       }
     }
@@ -62,6 +72,8 @@ export function commands(sync: GroupSync, refresh: () => Promise<unknown>, analy
         if (action === 'pause') sync.pause(code);
         else sync.forget(code);
         if (reviewed?.code === code) reviewed = undefined;
+        if (all?.code === code) all = undefined;
+        caches.delete(code);
         return action === 'pause'
           ? 'Group paused.'
           : 'Group paused and local sync rows erased. Independent snapshots remain.';
@@ -76,6 +88,32 @@ export function commands(sync: GroupSync, refresh: () => Promise<unknown>, analy
         return permit.current()
           ? JSON.stringify(result, null, 2)
           : 'Preview changed. Discarded the stale result.';
+      }
+      if (action === 'preview-all') {
+        reviewed = all = undefined;
+        const { draft, current }=sync.snapshot(code);
+        const review=previewHistory(draft,code);
+        if (review.truncated) return 'Older messages are missing. Use complete exports for full analysis.';
+        if (!review.selected || review.blocked.length) return 'Review blocked. Resolve the snapshot first.';
+        all={code,current,approval:review.review};
+        const lines=JSON.stringify(review.rows,null,2).replace(/[\p{Cf}\p{Zl}\p{Zp}\u007f-\u009f]/gu,' ');
+        return 'Private full review of '+review.selected+' stored messages. Free text may identify people.\n'+
+          lines+'\nUse analyze-all '+code+' to analyze only this version locally.';
+      }
+      if (action === 'analyze-all') {
+        const permit=all;
+        all=undefined;
+        if (!permit || permit.code!==code || !permit.current()) return 'Preview all stored messages again.';
+        const cache=caches.get(code) ?? memoryCheckpoints();
+        caches.set(code,cache);
+        try {
+          const result=await bulk(sync.snapshot(code).draft,{group:code, approval:permit.approval,
+            current:permit.current,cache});
+          return permit.current() ? JSON.stringify(result,null,2) : 'Preview changed. Discarded the stale result.';
+        } catch (e) {
+          if (!permit.current()) return 'Preview changed. Discarded the stale result.';
+          throw e;
+        }
       }
       if (action === 'snapshot') {
         const { draft } = sync.snapshot(code);
@@ -93,6 +131,7 @@ export function commands(sync: GroupSync, refresh: () => Promise<unknown>, analy
       return result ? 'History updated. ' + result.changed + ' local changes.' : 'History cancelled.';
     }
     if (action === 'preview' && limit <= 180) {
+      all = undefined;
       reviewed = undefined;
       const { draft, current } = sync.snapshot(code);
       const review = previewDraft(draft, limit);

@@ -210,7 +210,11 @@ export function detectConflicts(chat: Chat, ids: Identity, proposal: Proposal, b
   let lastInvite = -1;
   let segmentStart = 0;
   for (const [index, m] of chat.messages.entries()) {
-    if (breaks?.has(m.id)) segmentStart = index;
+    if (breaks?.has(m.id)) {
+      segmentStart = index;
+      possibleInvites.clear();
+      hasInvitation = false;
+    }
     if (polls.has(m.id)) {
       possibleInvites.add(m.id);
       if (activities.has(m.id)) hasInvitation = true;
@@ -230,7 +234,7 @@ export function detectConflicts(chat: Chat, ids: Identity, proposal: Proposal, b
     const participant = ids.speakers.get(m.id)!;
     const name = ids.names.get(participant)!;
     const clarify = (reason: string, question?: string) => {
-      const choices = [...possibleInvites].map(id => activities.get(id)?.label);
+      const choices = possibleInvites.size <= 4 ? [...possibleInvites].map(id => activities.get(id)?.label) : [];
       const hint = choices.length > 1 && choices.every(Boolean) ? ' (' + choices.join(' or ') + ')' : '';
       questions.push({ participant, messageId: m.id, reason,
         question: question ?? name + ', which activity did you mean' + hint + '?' });
@@ -289,7 +293,7 @@ export function detectConflicts(chat: Chat, ids: Identity, proposal: Proposal, b
         clarify('unclear');
       continue;
     }
-    if (!hasInvitation && !rows.length) continue;
+    if (!hasInvitation && !rows.length && !linked) continue;
     if (ids.ambiguous.has(m.id)) {
       clarify('identity', 'Which participant sent this message?');
       continue;

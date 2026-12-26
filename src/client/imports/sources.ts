@@ -4,7 +4,7 @@ import { homedir, tmpdir } from 'node:os';
 import { extname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
-import { isExportedPoll, parseWhatsApp } from '../../whatsapp.js';
+import { isExportedPoll, parseWhatsAppRecord } from '../../whatsapp.js';
 
 export class ImportError extends Error {}
 export const platforms = ['whatsapp', 'telegram', 'instagram', 'messenger', 'paste', 'screenshot'] as const;
@@ -192,7 +192,8 @@ function textSource(text: string, options: ImportOptions): Source {
     if (!options.dateOrder && Number(match[1]) <= 12 && Number(match[2]) <= 12)
       warnings.add('ambiguous-day-month-default-dmy');
     try {
-      const { author, text: body } = parseWhatsApp(raw).messages[0]!;
+      const { author, text: body } = parseWhatsAppRecord(raw);
+      if (body.length > 1200) warnings.add('long-post-use-local-history');
       if (isExportedPoll(body)) warnings.add('aggregate-poll-no-voters');
       records.push({ author, text: body, at, check: at ? undefined : 'invalid-date' });
     } catch (error) {

@@ -1,4 +1,4 @@
-import { chatSchema, MAX_MESSAGES, MAX_TEXT, type Chat, type Message } from './chat.js';
+import { chatSchema, historyMessage, MAX_MESSAGES, MAX_TEXT, type Chat, type Message } from './chat.js';
 
 // Export order is authoritative. Dates can be ambiguous and neither format
 // carries reliable reply IDs. Never link consecutive messages.
@@ -18,6 +18,16 @@ export function isExportedPoll(text: string) {
 }
 
 export function parseWhatsApp(content: string): Chat {
+  return readRecords(content,false);
+}
+
+export function parseWhatsAppRecord(content:string): Message {
+  const {messages}=readRecords(content,true);
+  if (messages.length!==1) throw Error(unsupported);
+  return messages[0]!;
+}
+
+function readRecords(content:string, privateRecord:boolean):Chat {
   const messages: Message[] = [];
   let pending: { author: string; text: string } | undefined;
   let sawHeader = false;
@@ -33,7 +43,8 @@ export function parseWhatsApp(content: string): Chat {
     if (messages.length >= MAX_MESSAGES || total > MAX_TEXT)
       throw new Error('Select up to ' + MAX_MESSAGES + ' messages with up to ' + MAX_TEXT + ' text characters.');
     const id = 'm' + String(messages.length + 1).padStart(3, '0');
-    const parsed = chatSchema.shape.messages.element.safeParse({ id, author, text: clean });
+    const schema = privateRecord ? historyMessage : chatSchema.shape.messages.element;
+    const parsed = schema.safeParse({ id, author, text: clean });
     if (!parsed.success) throw new Error('Invalid WhatsApp author or message length. Check the export format.');
     messages.push(parsed.data);
   };
