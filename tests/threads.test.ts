@@ -224,3 +224,20 @@ test('a shopping list or a stale roster cannot create a new review in an unrelat
     message('2','Kim','Team\n1. Ann\n2. Anne\n3. Annie')], []);
   expect(result.questions).toEqual([]);
 });
+
+test.each(['Final list of cyclists', 'Volunteer list', 'List of runners', 'Guest list', 'Waitlist'])(
+  'a group list headed "%s" needs attribution even when the model supplied no update', header => {
+    const text = header + '\n1) Pat\n2) Uma\n3) Leo';
+    const result = resolve([message('copy','Ari',text,'a')], []);
+    expect(result.questions).toMatchObject([{messageId:'copy',reason:'unclear'}]);
+    expect(result.activities.every(a=>a.count===0)).toBe(true);
+  },
+);
+
+test.each(['Final list of supplies','Shopping list','Equipment list for cyclists','Schedule for volunteers'])(
+  'a logistics reply headed "%s" cannot create a personal signup question', header => {
+    const result = resolve([message('copy','Ari',header + '\n1) Gloves\n2) Helmets\n3) Socks','a')], []);
+    expect(result.questions).toEqual([]);
+    expect(result.activities.every(a=>a.count===0)).toBe(true);
+  },
+);

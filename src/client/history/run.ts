@@ -4,6 +4,7 @@ import { attempt } from '../../history/measure.js';
 import { digest, retryModel, retryWindow, windowFor, type Window } from '../../history/windows.js';
 import { ollamaProvider } from '../../providers.js';
 import { signupRuns } from '../../signup-runs.js';
+import { isExportedPoll } from '../../whatsapp.js';
 import { completed, type Cache, type Completed } from './checkpoints.js';
 import { historyDiagnostic, type HistoryDiagnostic } from './diagnostics.js';
 import { requireApproval, segment, stageHistory, type HistorySource } from './input.js';
@@ -36,6 +37,25 @@ export type HistoryOptions = {
   diagnostic?: (attempt: HistoryDiagnostic) => void;
 };
 type Segment = ReturnType<typeof segment>;
+
+// The conflict tool already rejected these vote counts and reported them
+// in the trace. Do not store them as personal decisions. An invitation
+// automatically prompts a review. Otherwise retain one unassigned marker
+// so the reviewer still sees the poll, even when several votes were claimed.
+function checkpointUpdates(part: Segment, proposal: Pick<Completed, 'activities' | 'updates'>) {
+  const polls = new Set(part.chat.messages.filter((m) => isExportedPoll(m.text)).map((m) => m.id));
+  if (!polls.size) return proposal.updates;
+  const reviewed = new Set(proposal.activities);
+  const updates: Completed['updates'] = [];
+  for (const u of proposal.updates) {
+    if (!polls.has(u.id)) updates.push(u);
+    else if (!reviewed.has(u.id)) {
+      reviewed.add(u.id);
+      updates.push({ id: u.id, activityId: null, status: 'unclear', guests: 0 });
+    }
+  }
+  return updates;
+}
 
 function unpack(cached: Completed, part: Segment): Extraction {
   const packet = completed.parse(cached);
@@ -199,7 +219,8 @@ async function collect(src: HistorySource, options: HistoryOptions, model: Provi
       }
       receipt = completed.parse({
         kind: 'done',
-        ...outcome.proposal,
+        activities: outcome.proposal.activities,
+        updates: checkpointUpdates(part, outcome.proposal),
         trace: outcome.trace.traceId,
         spans: outcome.trace.spans.length,
         input: outcome.usage.input,

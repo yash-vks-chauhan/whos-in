@@ -77,6 +77,65 @@ function model(fn?: (data: Input, req: ModelRequest) => Proposal | void) {
 }
 const empty = { activities: [], updates: [] };
 
+test.each([true, false])(
+  'anonymous poll totals cannot invalidate or contaminate a checkpoint (poll is an invitation: %s)',
+  async (invitation) => {
+    const draft = prepare([
+      {
+        platform: 'whatsapp',
+        warnings: [],
+        records: [
+          { author: 'Host', text: 'Who wants to cycle on Friday?', nativeId: 'a' },
+          {
+            author: 'Host',
+            text: 'POLL:\nSunday ride\nOPTION: Going (3 votes)\nOPTION: Maybe (1 vote)',
+            nativeId: 'b',
+          },
+          { author: 'Rider', text: 'Count me in', nativeId: 'c', parent: invitation ? 'b' : 'a' },
+        ],
+      },
+    ]);
+    const runner = model(([friday, sunday, reply]) => ({
+      activities: (invitation ? [friday!, sunday!] : [friday!]).map(({ id }) => ({ id, label: 'Ride' })),
+      updates: [
+        { id: sunday!.id, activityId: friday!.id, status: 'confirmed', guests: 3 },
+        { id: sunday!.id, activityId: invitation ? sunday!.id : friday!.id, status: 'confirmed', guests: 1 },
+        { id: reply!.id, activityId: reply!.parent!, status: 'confirmed', guests: 0 },
+      ],
+    }));
+    const cache = memoryCheckpoints();
+    const write = cache.write;
+    cache.write = (id, value) => {
+      if (value.kind === 'done') {
+        const poll = value.updates.filter((u) => u.id === 'm002');
+        expect(poll).toEqual(
+          invitation ? [] : [{ id: 'm002', activityId: null, status: 'unclear', guests: 0 }],
+        );
+      }
+      write(id, value);
+    };
+    const log: HistoryDiagnostic[] = [];
+    const opts = {
+      ...approve(draft),
+      provider: runner.provider,
+      cache,
+      diagnostic: (d: HistoryDiagnostic) => log.push(d),
+    };
+    const result = await analyzeHistory(draft, opts);
+    expect(result.progress.processed).toBe(3);
+    expect(result.activities.map((a) => a.confirmedSpeakers)).toEqual(invitation ? [0, 1] : [1]);
+    expect(result.activities.flatMap((a) => a.people)).toMatchObject([{ speaker: 'u2', pendingGuests: 0 }]);
+    expect(result.questions).toEqual([{ row: 'r2', speaker: 'u1', reason: 'missing_link' }]);
+    expect(log[0]!.spans.find((s) => s.operation === 'detect_conflicts')!.counts.poll_updates_rejected).toBe(
+      2,
+    );
+    const replay = await analyzeHistory(draft, opts);
+    expect(replay.fingerprint).toBe(result.fingerprint);
+    expect(replay.progress).toMatchObject({ attempts: 0, reused: 1 });
+    expect(runner.calls).toHaveLength(1);
+  },
+);
+
 test('a valid long export post keeps the sender and all lines without expanding the public API', async () => {
   const post = Array.from({ length: 151 }, (_, i) => 'Row ' + i + ' for the outing').join('\n');
   const source = parseSource('26/12/26, 10:00 - Celia: Who needs a van?\n26/12/26, 10:02 - Jules: ' + post);

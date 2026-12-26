@@ -65,6 +65,12 @@ export function isSharedList(text: string) {
 
 function looksLikeRoster(text: string) {
   const header = text.trim().split('\n', 1)[0]!;
+  // Require the role to describe the list itself. "Equipment list for
+  // cyclists" is logistics, even in a direct reply to a signup question.
+  const role = /^(?:cyclist|rider|runner|guest|volunteer|hiker|travell?er|attendee|registrant|driver|walker|dancer)s?$/iu;
+  if (/\bwait(?:ing)?[ -]?list\b/iu.test(header) ||
+      role.test(header.match(/\blist\s+of\s+(\w+)/iu)?.[1] ?? '') ||
+      role.test(header.match(/\b(\w+)['’]?\s+list\b/iu)?.[1] ?? '')) return true;
   return /^(?:[*_~]*\d{1,3}\s*[.):\-]|[-•*]\s+|\[(?:name|contact|handle)\])|\b(?:roster|people|members?|team|names?|attendees|participants?|confirmed|sign.?ups?|table|joining|going|coming|players?|passengers?)\b/iu.test(header);
 }
 
