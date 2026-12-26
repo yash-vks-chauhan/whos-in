@@ -180,6 +180,51 @@ function namesInvitation(reply: string, invitation: string) {
   return terms(reply).some(term => topic.has(term));
 }
 
+const weekdays = /\b(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/gu;
+
+// A targeted reread can return only the new booking. A change of day is
+// indivisible: verify both dates against the messages, not generated labels.
+// A weekday by itself must never relax the ordinary distance check.
+function dayChange(text: string) {
+  const lower = text.trim().toLowerCase().replace(/\s+/gu, ' ');
+  const intent = lower.match(/\b(?:move|shift|transfer|switch|reschedule|change) my (\w+) from (\w+) to (\w+)\b/u);
+  if (!intent || intent.index === undefined) return;
+  const [, item, from, to] = intent;
+  if (!from?.match(weekdays) || !to?.match(weekdays)) return;
+  const prefix = lower.slice(0, intent.index);
+  const tail = lower.slice(intent.index + intent[0].length).replace(/[.!]$/u, '');
+  const restatement = tail.match(/^[.,] i (?:want|need) only (?:the )?(\w+) (\w+)$/u);
+  const named = item === 'reservation' || item === 'booking' ? restatement?.[2] : item;
+  const clear = (!prefix || prefix === 'please ') && from !== to &&
+    (!tail || (restatement?.[1] === to && restatement?.[2] === named)) &&
+    named && /^(?:seat|ticket|bed|room|cab|ride|spot|slot|desk|pass)$/u.test(named);
+  return { from, to, resource: clear ? named : undefined };
+}
+
+function pairedOffers(change: NonNullable<ReturnType<typeof dayChange>>, offers: Message[], ids: Identity,
+    positions: Map<string, number>) {
+  if (!change.resource) return;
+  const dates = offers.map(m => ({ m, days: Array.from(m.text.toLowerCase().match(weekdays) ?? []) }));
+  const matches = (day: string) => dates.filter(d => d.days.includes(day));
+  const start = matches(change.from), end = matches(change.to);
+  if (start.length !== 1 || end.length !== 1 || start[0]!.days.length !== 1 || end[0]!.days.length !== 1) return;
+  const from = start[0]!.m, to = end[0]!.m;
+  if (ids.ambiguous.has(from.id) || ids.ambiguous.has(to.id) ||
+      ids.speakers.get(from.id) !== ids.speakers.get(to.id)) return;
+  const distance = positions.get(to.id)! - positions.get(from.id)!;
+  const [first, second] = distance > 0 ? [from, to] : [to, from];
+  const phrase = (m: Message) => normalized(m.text).replace(/^and /u, '').replace(weekdays, '#');
+  const a = phrase(first), b = phrase(second);
+  if (!a.split(' ').includes(change.resource)) return;
+  // “And who needs one on Saturday?” can inherit its object only from
+  // the immediately preceding, otherwise equivalent, invitation.
+  if (a !== b) {
+    const noun = new RegExp('\\b(?:a|an|the) (?:[a-z]+ ){0,2}' + change.resource + '\\b', 'u');
+    if (Math.abs(distance) !== 1 || a.replace(noun, 'one') !== b) return;
+  }
+  return { from: from.id, to: to.id };
+}
+
 /** Rebuild the roster in source order, never model output order. Only an
  * accepted RSVP can act as an anchor for a later nested RSVP. */
 export function detectConflicts(chat: Chat, ids: Identity, proposal: Proposal, breaks?: ReadonlySet<string>) {
@@ -270,7 +315,8 @@ export function detectConflicts(chat: Chat, ids: Identity, proposal: Proposal, b
     const shared = m.text.includes('\n') && isSharedList(m.text);
     const recent = lastInvite >= segmentStart && index - lastInvite <= 4;
     const needsAttribution = shared && (direct || (!m.replyTo && recent)) && looksLikeRoster(m.text);
-    if (!rows.length && !bare && !needsAttribution) continue;
+    const change = !m.replyTo && hasInvitation && dayChange(m.text);
+    if (!rows.length && !bare && !needsAttribution && !change) continue;
     if (shared || (!m.replyTo && (multiLine.get(m.text)?.size ?? 0) >= 3)) {
       clarify('unclear', 'This looks like a shared list or repeated announcement. Who signed up personally?');
       continue;
@@ -315,7 +361,22 @@ export function detectConflicts(chat: Chat, ids: Identity, proposal: Proposal, b
       clarify('unclear');
       continue;
     }
-    if (!m.replyTo && rows.some(u => {
+    if (change) {
+      const pair = pairedOffers(change, [...possibleInvites].map(id => byId.get(id)!), ids, positions);
+      const prior = pair && activities.get(pair.from)?.people.get(participant);
+      if (!pair || prior?.status !== 'confirmed' || prior.guests ||
+          !activities.has(pair.to) || activities.get(pair.to)!.people.has(participant) ||
+          !rows.some(u => u.activityId === pair.to && u.status === 'confirmed') ||
+          rows.some(u => u.guests || (u.activityId === pair.to ? u.status !== 'confirmed' :
+            u.activityId !== pair.from || u.status !== 'cancelled'))) {
+        clarify('missing_link', name + ', which booking should change and which one should replace it?');
+        continue;
+      }
+      rows = [
+        { id: m.id, activityId: pair.from, status: 'cancelled', guests: 0 },
+        { id: m.id, activityId: pair.to, status: 'confirmed', guests: 0 },
+      ];
+    } else if (!m.replyTo && rows.some(u => {
       if (!u.activityId || u.status === 'unclear' || !activities.has(u.activityId)) return false;
       const recent = (id: string) => positions.get(id)! >= Math.max(index-32,segmentStart);
       if (recent(u.activityId) || namesInvitation(m.text, byId.get(u.activityId)!.text)) return false;

@@ -175,3 +175,31 @@ test('an unsupported cancellation on a second invitation gets an independent che
   expect(roster.activities.map(a=>a.count)).toEqual([1,1]);
   expect(roster.activities[1]?.people[0]?.evidence).toEqual(['r','seat']);
 });
+
+test('a focused reread dropping one side of a verified day change leaves numeric evidence, never the chat', async () => {
+  const chat = conversation(81);
+  chat.messages[0] = { id:'q', author:'Host', text:'Who wants a dorm bed on Monday?' };
+  chat.messages[1] = { id:'r', author:'Host', text:'And who wants one on Tuesday?' };
+  chat.messages[2] = { id:'yes', author:'Lee', text:'Reserve mine', replyTo:'q' };
+  chat.messages[80] = { id:'no', author:'Lee', text:'Transfer my bed from Monday to Tuesday.' };
+  const arriving = { ...signup, id:'no', activityId:'r', guests:0 };
+  const { provider, wire } = mock(part => {
+    if ('targets' in part) {
+      expect(part.targets).toEqual(['no']);
+      return { activities:[], updates:[arriving] };
+    }
+    return {
+      activities:[{id:'q', label:'First night'}, {id:'r', label:'Second night'}],
+      updates:[{...signup, guests:0}, withdrawal, arriving],
+    };
+  });
+  const { roster, proposal, trace, usage } = await execute(chat, provider);
+  expect(proposal.updates.filter(u => u.id === 'no')).toEqual([arriving]);
+  expect(roster.activities.map(a => a.count)).toEqual([0,1]);
+  expect(roster.questions).toEqual([]);
+  expect(checkTrace(trace,usage)).toBe(true);
+  expect(trace.spans[0]?.checks).toMatchObject({ audits:1, audit_reductions:1 });
+  expect(trace.spans.find(s=>s.name==='execute_tool detect_conflicts')?.checks)
+    .toMatchObject({ paired_changes:1, restored_withdrawals:1 });
+  expect(wire()).not.toMatch(/PRIVATE_CHAT_CANARY|dorm bed|Transfer my|First night|Second night/u);
+});

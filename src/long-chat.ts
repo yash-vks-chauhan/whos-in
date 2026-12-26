@@ -115,7 +115,7 @@ export async function extractLong(evidence: Evidence, base: ModelRequest, first:
     updates:parts.flatMap(p=>p.proposal.updates),
   };
   const flagged = [...auditSources(evidence,proposal)];
-  let audits=0, recovered=0;
+  let audits=0, recovered=0, reductions=0;
   for (let i=0; i<flagged.length; i+=24) {
     const targets = new Set(flagged.slice(i,i+24));
     const review = auditExcerpt(evidence,proposal,targets);
@@ -132,6 +132,12 @@ export async function extractLong(evidence: Evidence, base: ModelRequest, first:
     // Only replace a previous decision when its source was actually revisited.
     // The exception is an unclear follow-up to the same person's cancellation.
     const revised = new Set(replacements.map(u=>u.id));
+    // A reduction can remove a false positive or lose half of a move.
+    // Count affected sources separately from sign-offs and new decisions.
+    for (const id of revised) {
+      const before = proposal.updates.filter(u=>u.id===id).length;
+      if (before > replacements.filter(u=>u.id===id).length) reductions++;
+    }
     proposal.updates = proposal.updates.filter(u=>!revised.has(u.id) &&
       !(targets.has(u.id) && u.status==='unclear')).concat(replacements);
   }
@@ -139,6 +145,7 @@ export async function extractLong(evidence: Evidence, base: ModelRequest, first:
   return {
     proposal,
     checks:{ 'plan.batches':parts.length, 'plan.splits':splits, 'plan.rechecks':rechecks,
-      'plan.audits':audits, 'plan.audit_sources':flagged.length, 'plan.recovered':recovered, 'plan.out_of_range':skipped },
+      'plan.audits':audits, 'plan.audit_sources':flagged.length, 'plan.audit_reductions':reductions,
+      'plan.recovered':recovered, 'plan.out_of_range':skipped },
   };
 }

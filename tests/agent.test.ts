@@ -146,6 +146,20 @@ test('orders a cancellation and unnamed guest by source chronology, preserving t
   expect(roster.questions).toMatchObject([{ messageId: 'r4', reason: 'guest_name' }]);
 });
 
+test('Sentry counts a list held for attribution even if the model silently dropped it', async () => {
+  const chat = chatSchema.parse({ messages: [
+    { id:'ride', author:'Host', text:'Who wants a bicycle?' },
+    { id:'copy', author:'Guest', text:'Guest list\n1) Alpha\n2) Bravo\n3) Charlie', replyTo:'ride' },
+  ] });
+  const model = scripted({ activities: [{ id:'ride', label:'Cycle' }], updates:[] });
+  const { roster, trace } = await execute(chat, model.provider);
+  expect(roster.questions).toMatchObject([{ messageId:'copy', reason:'unclear' }]);
+  expect(trace.spans.find(s=>s.name==='execute_tool detect_conflicts')?.checks).toMatchObject({
+    shared_list_updates:0, shared_list_reviews:1, paired_changes:0, restored_withdrawals:0,
+  });
+  expect(JSON.stringify(trace)).not.toMatch(/Alpha|Bravo|Charlie|Guest list/u);
+});
+
 test('poll and guest counters explain a corrected count without exporting private text', async () => {
   const chat = chatSchema.parse({ messages: [
     { id: 'q', author: 'Owner', text: 'Who is joining the walk?' },

@@ -63,9 +63,19 @@ export async function runAgent(chat: Chat, model: Provider, trace: Telemetry,
       const result = detectConflicts(chat, ids, proposal, breaks);
       const polls = new Set(chat.messages.filter(m => isExportedPoll(m.text)).map(m => m.id));
       const lists = new Set(chat.messages.filter(m => isSharedList(m.text)).map(m=>m.id));
+      // Count final decisions sharing one source, including a withdrawal
+      // restored from the author's own explicitly directed transfer.
+      const people = result.activities.flatMap(a => a.people);
+      const arrivals = new Set(people.filter(p=>p.status==='confirmed').map(p=>p.evidence.at(-1)!));
+      const paired = new Set(people.filter(p=>p.status==='cancelled').map(p=>p.evidence.at(-1)!)
+        .filter(id=>arrivals.has(id)));
+      const withdrawals = new Set(proposal.updates.filter(u=>u.status==='cancelled').map(u=>u.id));
       trace.annotate({
+        'plan.paired_changes': paired.size,
+        'plan.restored_withdrawals': [...paired].filter(id=>!withdrawals.has(id)).length,
         'plan.aggregate_polls': polls.size,
         'plan.shared_list_updates': proposal.updates.filter(u=>lists.has(u.id)).length,
+        'plan.shared_list_reviews': result.questions.filter(q=>lists.has(q.messageId)).length,
         'plan.poll_updates_rejected': proposal.updates.filter(u => polls.has(u.id)).length,
         'plan.model_guests': proposal.updates.filter(u => u.status === 'confirmed').reduce((n, u) => n + u.guests, 0),
         'plan.roster_guests': result.activities.reduce((n, a) => n + a.people.reduce((s, p) => s + p.guests, 0), 0),
