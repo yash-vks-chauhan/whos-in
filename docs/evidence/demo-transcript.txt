@@ -1,0 +1,20 @@
+Who’s In? | Sentry Agent Tracing Challenge
+Text version of the silent 100-second demo. All conversations are fictional.
+
+00:00  Raj is booked for a Saturday pottery class. “Messed up the dates. Take me off Saturday pottery and put me down for Sunday pottery instead.” The first version keeps both bookings.
+
+00:08  In a Goa chat, Neha asks separately who needs a room on Friday and Saturday. Aman initially agrees to both. He writes “Friday nahi, Saturday hi aaunga” (I’ll only come on Saturday). Only Friday should change.
+
+00:15  A recorded command runs the planning agent on those five messages. Claude Haiku 5.5 requests evidence. The agent resolves speakers and retrieves the replies. A second model call interprets them. The agent checks conflicts, simulates the change, calculates expenses and works out which approvals would be required. No plan is modified. The CLI records an accepted Sentry trace. Output is held for reading.
+
+00:28  The two model calls take 1,358 ms and 2,554 ms. The whole agent takes 3,939 ms, uses 2,539 input tokens and 501 output tokens and runs six tools. Trace 67d755c07bd74895ae1488167b707f87. The trace delivery finishes 4.170 seconds after recording starts.
+
+00:35  The original pottery trace shows six spans, zero issues, 4.44 seconds and 3,836 tokens. A comparison with the expected roster identifies one extra seat. The proposed updates omit the Saturday cancellation.
+
+00:47  A response can now affect two distinct invitations. The revised pottery run shows six spans, zero issues, 4.11 seconds and 3,614 tokens. Raj keeps only Sunday. The roster matches.
+
+01:00  On the same 36 fictional chats, two original runs matched 11 and 12 chats respectively. Both revised runs matched 36. In a later evaluation, a newer baseline matched 95 of 100 additional chats. After further changes all 100 matched. Another 50 were held back until then, and all 50 matched.
+
+01:10  Five WhatsApp-style tests cover 1,800 messages. An early 607-message running club test hit the output limit. Splitting the input and keeping context recovered 17 bus passengers, 19 water volunteers and 28 breakfast places. These results do not measure the accuracy of actual private chats.
+
+01:20  The separate PostgreSQL demo uses simulated mail. Four people had agreed to INR 1,500 each. If Aman cancels Friday, three shares of INR 2,000 would be required. Neha declines. The original shares and deposit remain unchanged. A revised proposal receives fresh approvals. The one committed split is Rahul 2,250, Priya 2,250, Neha 1,500 and Aman 0. Saturday and the cab are unaffected.

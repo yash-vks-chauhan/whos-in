@@ -1,0 +1,178 @@
+{
+  "recordedAt": "2026-12-26T04:59:59.246Z",
+  "lines": [
+    {
+      "ms": 0,
+      "line": "Goa hotel          /   5 fictional messages"
+    },
+    {
+      "ms": 3,
+      "line": "Claude Haiku 5.5   /   Request the evidence"
+    },
+    {
+      "ms": 1364,
+      "line": "Tokens             /   562 input   9 output"
+    },
+    {
+      "ms": 1365,
+      "line": "Tool completed     /   resolve_identity"
+    },
+    {
+      "ms": 1365,
+      "line": "Tool completed     /   retrieve_evidence"
+    },
+    {
+      "ms": 1365,
+      "line": "Claude Haiku 5.5   /   Read the replies"
+    },
+    {
+      "ms": 3920,
+      "line": "Tokens             /   1977 input   492 output"
+    },
+    {
+      "ms": 3934,
+      "line": "Tool completed     /   detect_conflicts"
+    },
+    {
+      "ms": 3938,
+      "line": "Tool completed     /   simulate_change"
+    },
+    {
+      "ms": 3940,
+      "line": "Tool completed     /   calculate_expenses"
+    },
+    {
+      "ms": 3940,
+      "line": "Tool completed     /   request_approval"
+    },
+    {
+      "ms": 3940,
+      "line": "Aman               /   Friday cancelled   Saturday confirmed"
+    },
+    {
+      "ms": 3940,
+      "line": "Preview only       /   INR 2,000 each   3 approvals needed"
+    },
+    {
+      "ms": 4170,
+      "line": "Sentry accepted    /   67d755c07bd74895ae1488167b707f87"
+    }
+  ],
+  "trace": {
+    "mode": "sentry",
+    "traceId": "67d755c07bd74895ae1488167b707f87",
+    "flushed": true,
+    "spans": [
+      {
+        "op": "gen_ai.invoke_agent",
+        "name": "invoke_agent whos-in",
+        "status": "ok",
+        "spanId": "9db18791a435b3f3",
+        "durationMs": 3939,
+        "checks": {
+          "outcome": "resolved",
+          "questions": 0,
+          "activities": 2,
+          "result": "pass"
+        }
+      },
+      {
+        "op": "gen_ai.chat",
+        "name": "chat claude-haiku-5-5",
+        "status": "ok",
+        "spanId": "a23a24a7eec7a5d7",
+        "parentSpanId": "9db18791a435b3f3",
+        "durationMs": 1358,
+        "usage": {
+          "input": 562,
+          "output": 9,
+          "cached": 0
+        }
+      },
+      {
+        "op": "gen_ai.execute_tool",
+        "name": "execute_tool resolve_identity",
+        "status": "ok",
+        "spanId": "9fce1216a17e9c85",
+        "parentSpanId": "9db18791a435b3f3",
+        "durationMs": 0
+      },
+      {
+        "op": "gen_ai.execute_tool",
+        "name": "execute_tool retrieve_evidence",
+        "status": "ok",
+        "spanId": "9c45e51f029c5b66",
+        "parentSpanId": "9db18791a435b3f3",
+        "durationMs": 0,
+        "checks": {
+          "messages": 5,
+          "linked": 3
+        }
+      },
+      {
+        "op": "gen_ai.chat",
+        "name": "chat claude-haiku-5-5",
+        "status": "ok",
+        "spanId": "a228df7362691d93",
+        "parentSpanId": "9db18791a435b3f3",
+        "durationMs": 2554,
+        "usage": {
+          "input": 1977,
+          "output": 492,
+          "cached": 0
+        }
+      },
+      {
+        "op": "gen_ai.execute_tool",
+        "name": "execute_tool detect_conflicts",
+        "status": "ok",
+        "spanId": "8b8f11e6e1681d71",
+        "parentSpanId": "9db18791a435b3f3",
+        "durationMs": 11,
+        "checks": {
+          "aggregate_polls": 0,
+          "shared_list_updates": 0,
+          "poll_updates_rejected": 0,
+          "model_guests": 0,
+          "roster_guests": 0,
+          "missing_link": 0,
+          "conflicting_link": 0,
+          "invalid_reference": 0,
+          "model_claims": 3,
+          "model_unclear": 0,
+          "tentative": 0,
+          "confirmed": 1
+        }
+      },
+      {
+        "op": "gen_ai.execute_tool",
+        "name": "execute_tool simulate_change",
+        "status": "ok",
+        "spanId": "aa4c7866ff73afe9",
+        "parentSpanId": "9db18791a435b3f3",
+        "durationMs": 0
+      },
+      {
+        "op": "gen_ai.execute_tool",
+        "name": "execute_tool calculate_expenses",
+        "status": "ok",
+        "spanId": "8ba6402ce7b20518",
+        "parentSpanId": "9db18791a435b3f3",
+        "durationMs": 2
+      },
+      {
+        "op": "gen_ai.execute_tool",
+        "name": "execute_tool request_approval",
+        "status": "ok",
+        "spanId": "93de00aaa8ea4cbe",
+        "parentSpanId": "9db18791a435b3f3",
+        "durationMs": 0
+      }
+    ]
+  },
+  "usage": {
+    "input": 2539,
+    "output": 501,
+    "cached": 0
+  }
+}

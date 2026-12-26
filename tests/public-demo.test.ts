@@ -5,7 +5,8 @@ import { loadChat } from '../src/runtime.js';
 import { captures } from '../src/server/captures.js';
 import { showcase } from '../src/server/showcase.js';
 import { roomPreview } from '../src/server/room.js';
-import { score } from '../src/score.js';
+import { checkTrace, score } from '../src/score.js';
+import { suite, assess } from '../bench/cases.js';
 import { Access, token } from '../src/server/auth.js';
 import { database, type Store } from '../src/server/db.js';
 import { admit, demoLifetime } from '../src/server/public-demo.js';
@@ -42,6 +43,46 @@ test('zero configuration replay works with no database or API credentials and ma
   }
   expect(showcase('GET', '/api/plans')).toBeUndefined();
 });
+test.each([
+  ['pottery', 'pottery-slot-swap', false, '8149e035', '8214e239'],
+  ['clinic', 'clinic-volunteer-wording', true, '0f2acac8', 'c45f1035'],
+] as const)(
+  'debug %s against the two screenshot traces without rerunning the model',
+  async (key, name, localFix, first, second) => {
+    const home = await json('/');
+    const path = home.examples[key];
+    const data = await json(path);
+    expect(data).toEqual(await json('/api/index?route=replay%2F' + key));
+    const scenario = suite().find((s) => s.name === name)!;
+    expect(data.messages).toEqual(scenario.messages);
+    expect(data.rulesAloneFixOriginal).toBe(localFix);
+    expect(data.compare.originalResult.exact).toBe(false);
+    expect(data.compare.originalProposalWithCurrentRules.exact).toBe(localFix);
+    expect(data.compare.revisedProposalWithCurrentRules).toEqual({ exact: true, ...data.compare.expected });
+    expect(assess(scenario, data.compare.expected).exact).toBe(true);
+    for (const [stage, prefix] of [
+      ['before', first],
+      ['fixed', second],
+    ] as const) {
+      const run = data.recordings[stage];
+      expect(run.traceId.startsWith(prefix)).toBe(true);
+      expect(run.screenshot).toBe('/evidence/' + key + '-' + stage + '.jpg');
+      expect(run.spans).toHaveLength(6);
+      expect(
+        checkTrace({ traceId: run.traceId, spans: run.spans, mode: 'sentry', flushed: true }, run.tokens),
+      ).toBe(true);
+      expect(assess(scenario, run.observed).exact).toBe(stage === 'fixed');
+      expect(run.spans[0].checks).toMatchObject({
+        case: name,
+        stage,
+        result: stage === 'fixed' ? 'pass' : 'mismatch',
+      });
+    }
+    expect((await get(path + '?room=300')).status).toBe(400);
+    expect((await get(path + '?message=abc')).status).toBe(400);
+    expect((await route(new Request(base + path, { method: 'POST' }))).status).toBe(405);
+  },
+);
 test('offer a cheaper room after a cancellation and verify exactly who must approve', async () => {
   const initial = await json('/api/replay/hotel');
   expect(initial.preview.proposed).toEqual({ rahul: 200000, priya: 200000, neha: 200000 });

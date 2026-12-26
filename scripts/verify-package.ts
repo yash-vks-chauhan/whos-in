@@ -64,6 +64,13 @@ try {
   const sample = (path: string) =>
     handler.fetch(new Request(rewritten(new URL(path, 'https://example.invalid'))));
   assert.equal((await sample('/')).status, 200);
+  for (const key of ['pottery', 'clinic']) {
+    const replay = await (await sample('/api/replay/' + key)).json();
+    assert.equal(replay.rulesAloneFixOriginal, key === 'clinic');
+    assert.equal(replay.compare.revisedProposalWithCurrentRules.exact, true);
+    assert.equal(replay.recordings.before.spans.length, 6);
+    assert.equal(replay.recordings.fixed.spans.length, 6);
+  }
   const preview = await sample('/api/replay/hotel?room=4500');
   assert.equal(preview.status, 200);
   assert.deepEqual((await preview.json()).preview.expenseApprovals, ['organizer']);

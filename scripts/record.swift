@@ -1,19 +1,31 @@
-// Render a timed replay of the captured CLI output and untouched Sentry screenshots.
+// Render timestamped CLI output and untouched Sentry screenshots.
 // From the repository root run swift scripts/record.swift, then follow the printed command.
 import AppKit
 let output = ".runs/movie/"
 let evidence = "docs/evidence/"
 try FileManager.default.createDirectory(atPath: output, withIntermediateDirectories: true)
-let agent = try String(contentsOfFile:evidence+"agent.txt",encoding:.utf8).split(separator:"\n").map(String.init)
+struct Event: Decodable { let ms:Int; let line:String }
+struct Span: Decodable { let durationMs:Int }
+struct Usage: Decodable { let input:Int; let output:Int }
+struct Trace: Decodable { let traceId:String; let spans:[Span]; let flushed:Bool }
+struct Recording: Decodable { let lines:[Event]; let usage:Usage; let trace:Trace }
+let record = try JSONDecoder().decode(Recording.self, from:Data(contentsOf:URL(fileURLWithPath:evidence+"agent-recording.json")))
+let agent = record.lines
 let trip = try String(contentsOfFile:evidence+"goa.txt",encoding:.utf8).split(separator:"\n").map(String.init)
-precondition(agent.count==15 && trip.count==8)
+precondition(agent.count==14 && trip.count==8 && record.trace.spans.count==9 && record.trace.flushed)
 let plain=NSColor(white:0.94,alpha:1), dim=NSColor(white:0.74,alpha:1)
 let teal=NSColor(srgbRed:0.39,green:0.93,blue:0.8,alpha:1)
 let amber=NSColor(srgbRed:1,green:0.72,blue:0.37,alpha:1)
 var manifest="ffconcat version 1.0\n", tick=0.0, last=""
 func frame(_ seconds:Double,_ title:String,_ subtitle:String,_ draw:()->Void) {
-  let image=NSImage(size:NSSize(width:1920,height:1080))
-  image.lockFocus()
+  // Render at the same resolution on a laptop display and a headless Mac.
+  let bitmap=NSBitmapImageRep(bitmapDataPlanes:nil,pixelsWide:3840,pixelsHigh:2160,
+    bitsPerSample:8,samplesPerPixel:4,hasAlpha:true,isPlanar:false,colorSpaceName:.deviceRGB,
+    bytesPerRow:0,bitsPerPixel:0)!
+  let context=NSGraphicsContext(bitmapImageRep:bitmap)!
+  NSGraphicsContext.saveGraphicsState()
+  NSGraphicsContext.current=context
+  context.cgContext.scaleBy(x:2,y:2)
   NSColor(srgbRed:0.052,green:0.065,blue:0.103,alpha:1).setFill()
   NSRect(x:0,y:0,width:1920,height:1080).fill()
   text("WHO’S IN?     /     SENTRY AGENT TRACING CHALLENGE",80,38,24,teal,true)
@@ -22,9 +34,8 @@ func frame(_ seconds:Double,_ title:String,_ subtitle:String,_ draw:()->Void) {
   draw()
   teal.setFill()
   NSRect(x:0,y:0,width:1920*(tick+seconds)/100,height:8).fill()
-  let bitmap=NSBitmapImageRep(focusedViewRect:NSRect(x:0,y:0,width:1920,height:1080))!
-  image.unlockFocus()
-  last="shot"+String(Int(tick*100))+".png"
+  NSGraphicsContext.restoreGraphicsState()
+  last="shot"+String(Int((tick*100).rounded()))+".png"
   try! bitmap.representation(using:.png,properties:[:])!.write(to:URL(fileURLWithPath:output+last))
   manifest+="file '"+last+"'\nduration "+String(seconds)+"\n"
   tick+=seconds
@@ -53,11 +64,29 @@ frame(7,"What should a cancellation change?","The agent proposes a change. The o
   text("Aman     Friday nahi, Saturday hi aaunga",80,618,46,amber,true)
   text("Cancel Friday only. Keep Saturday.",80,808,54,teal)
 }
-for n in [2,4,6,7,9,11,13,15]{
-  let seconds:Double=n==2 ? 2 : n==15 ? 8 : n==13 ? 4 : 1.2
-  frame(seconds,"From a Hinglish chat to a cost preview","Timed replay of the live Haiku run. The cloud model received speaker aliases.") {
-    lines(Array(agent.prefix(n)),195,49,31)
+// Group events that share a video frame. Keep the final output on screen to read.
+let starts = Set(agent.map { $0.ms / 40 }).sorted()
+precondition(starts.first == 0 && starts.last! < 275)
+for (i, index) in starts.enumerated() {
+  let next = i+1 < starts.count ? starts[i+1] : 325
+  let rows = agent.filter { $0.ms / 40 <= index }
+  frame(Double(next-index)/25, "Watch the agent read the replies",
+        "Recorded CLI output at actual speed. The final frame is held for reading.") {
+    text("$ node --import tsx scripts/record-agent.ts --allow-cloud",80,175,31,teal,true)
+    for (j,event) in rows.enumerated(){
+      let stamp=String(format:"%5.3f s",Double(event.ms)/1000.0)
+      text(stamp,80,245+CGFloat(j)*49,31,dim,true)
+      text(event.line,280,245+CGFloat(j)*49,31,j >= 11 ? teal : plain,true)
+    }
   }
+}
+frame(7,"What did the trace tell us?","This is the run you just saw. No plan changed and no payment was taken.") {
+  text("Two calls to Claude. Six tool executions.",80,235,53,teal)
+  lines(["First call     \(record.trace.spans[1].durationMs) ms     Ask for evidence",
+         "Second call    \(record.trace.spans[4].durationMs) ms     Read the group chat",
+         "Full agent     \(record.trace.spans[0].durationMs) ms     Includes the cost preview"],360,88,42)
+  text("Usage    \(record.usage.input) input tokens    \(record.usage.output) output tokens",80,715,44,plain,true)
+  text("Sentry trace    \(record.trace.traceId)",80,820,33,dim,true)
 }
 for name in ["pottery-before","pottery-fixed"]{
   let bad=name=="pottery-before"
@@ -72,14 +101,14 @@ for name in ["pottery-before","pottery-fixed"]{
     text(bad ? "Raj still had Saturday." : "Raj kept only Sunday.",1260,836,39,plain)
   }
 }
-frame(10,"What changed across 36 fictional chats?","The same 36 chats were tested twice per version. These are regression results.") {
-  lines(["                         Original           Revised","Exact rosters            11 of 36           36 of 36","Median duration          4.765 s            4.225 s","Tokens                   142,974            133,078"],257,111,47)
-  text("Repeat run               12 of 36           36 of 36",80,750,47,teal,true)
+frame(10,"Did the fixes work on other conversations?","All cases are fictional. Exact scores include the final message behind each decision.") {
+  lines(["                          Before fix     After fix","First 36 chats            11 / 36         36 / 36","Same chats again          12 / 36         36 / 36","Next 100, later fix       95 / 100       100 / 100"],230,103,44)
+  text("50 held back until after the fixes. All 50 matched.",80,750,48,teal)
 }
-frame(10,"Then I tried 1,800 WhatsApp-style messages.","Five synthetic chats matched twice after batching. Actual private groups remain untested."){
+frame(10,"Then I tried 1,800 WhatsApp-style messages.","All five synthetic chats matched after batching. Accuracy on private chats remains unmeasured."){
   text("The running club chat alone had 607 messages.",80,250,52,plain)
   text("One extraction ran out of output tokens at 8,192.",80,370,50,amber)
-  text("I split the chat, preserved context and rechecked ambiguous replies.",80,520,44,plain)
+  text("I split the chat, kept context and rechecked ambiguous replies.",80,520,44,plain)
   lines(["17 bus passengers    19 water volunteers    28 breakfast places"],730,80,42,teal)
 }
 for n in [3,5,6,8] {
