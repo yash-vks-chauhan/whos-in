@@ -1,0 +1,38 @@
+name: Backend checks
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: backend-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  backend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      PUPPETEER_SKIP_DOWNLOAD: "true"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22.24.0
+          package-manager-cache: false
+      - run: npm ci --no-fund --no-audit
+      - run: node --import tsx scripts/check-tracked.ts
+      - run: npm run typecheck
+      - run: npm test -- --maxWorkers=2
+      - run: npm run demo
+      - name: PostgreSQL and serverless handler
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="$(pg_config --bindir):$PATH"
+          pg_ctl --version
+          npm run test:postgres
+          npm run test:serverless
+      - run: npm audit --omit=dev --audit-level=high
