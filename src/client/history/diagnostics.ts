@@ -32,6 +32,7 @@ const metrics = [
   'audit',
   'audit_reductions',
   'paired_changes',
+  'venue_introductions',
   'restored_withdrawals',
   'aggregate_polls',
   'shared_list_updates',

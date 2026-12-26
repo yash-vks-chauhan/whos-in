@@ -83,10 +83,11 @@ async function measure(c: Scenario, stage: string, provider: Provider, dsn?: str
 async function main() {
   const { values: v } = parseArgs({ options: {
     long:{type:'boolean'}, unseen: {type:'boolean'}, live: {type:'boolean'}, run:{type:'string'}, part:{type:'string',default:'1/1'},
-    only:{type:'string'}, split:{type:'string'}, field:{type:'boolean'}, local:{type:'boolean'}, stress:{type:'boolean'},
+    only:{type:'string'}, split:{type:'string'}, field:{type:'boolean'}, local:{type:'boolean'}, cpu:{type:'boolean'}, stress:{type:'boolean'},
   }});
   if ([v.field,v.unseen,v.long,v.stress].filter(Boolean).length>1) throw Error('Choose exactly one suite');
   if (v.local && v.live) throw Error('Use --local for local Ollama and local SDK traces, or --live for Claude and hosted traces');
+  if (v.cpu && !v.local) throw Error('Use --cpu only with --local');
   const cases = v.stress ? stressSuite() : v.field ? fieldSuite() : suite(v.unseen, v.long);
   const [part,total] = v.part!.split('/').map(Number);
   if (!part || !total || !/^[1-4]\/[1-4]$/.test(v.part!) || part > total) throw Error('Use --part 1/2 or similar');
@@ -99,7 +100,7 @@ async function main() {
   if (v.live && existsSync('.env')) process.loadEnvFile('.env');
   const dsn = v.live ? process.env.SENTRY_DSN?.trim() : undefined;
   if (v.live && !dsn) throw Error('Hosted benchmark requires SENTRY_DSN');
-  const model = v.live ? anthropicProvider('claude-haiku-5-5') : ollamaProvider('qwen3.5:4b', true);
+  const model = v.live ? anthropicProvider('claude-haiku-5-5') : ollamaProvider('qwen3.5:4b', true, v.cpu ? 'cpu' : 'auto');
   const dir = '.runs/bench/' + v.run;
   mkdirSync(dir, {recursive:true, mode:0o700});
   let failed = 0;
@@ -107,7 +108,8 @@ async function main() {
     const path = dir + '/' + c.name + '.json';
     if (existsSync(path)) throw Error('Report exists. Use a fresh run name or select only unmeasured cases.');
     const result = await measure(c, v.run, model, dsn);
-    writeFileSync(path, JSON.stringify(result, null, 2)+'\n', {flag:'wx',mode:0o600});
+    const report = v.local ? { ...result, device: v.cpu ? 'cpu' : 'auto' } : result;
+    writeFileSync(path, JSON.stringify(report, null, 2)+'\n', {flag:'wx',mode:0o600});
     const ok = result.score?.exact && result.traced;
     if (!ok) failed++;
     console.log(c.split === 'holdout' ? 'held out' : c.name + ' ' + (result.error || (ok ? 'PASS' : 'FAIL')),

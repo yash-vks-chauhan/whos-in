@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { test, expect } from 'vitest';
 import { assess, fieldSuite, observe, stressSuite, suite, type Scenario } from '../bench/cases.js';
 import { aggregate, percentile } from '../bench/metrics.js';
@@ -13,6 +14,16 @@ const c: Scenario = {
   ],
   expected:{counts:{q:1},people:['q c confirmed'],review:[]},
 };
+
+test('CPU benchmarks require local mode and reject cloud mode before loading credentials', () => {
+  for (const flags of [[], ['--live'], ['--local', '--live'], ['--local']]) {
+    const run = spawnSync(process.execPath, ['--import', 'tsx', 'bench/run.ts', '--cpu', ...flags], {
+      encoding:'utf8', env:{ PATH:process.env.PATH }, timeout:15_000,
+    });
+    expect(run.status).toBe(2);
+    expect(run.stderr).toContain(flags.length === 1 && flags[0] === '--local' ? '--run' : '--local');
+  }
+}, 65_000);
 
 test('stress cases use fixed answer keys and retain speaker and quote IDs under a long interruption', () => {
   const cases=stressSuite();

@@ -72,6 +72,7 @@ export async function runAgent(chat: Chat, model: Provider, trace: Telemetry,
       const withdrawals = new Set(proposal.updates.filter(u=>u.status==='cancelled').map(u=>u.id));
       trace.annotate({
         'plan.paired_changes': paired.size,
+        'plan.venue_introductions': proposal.activities.length - result.activities.length,
         'plan.restored_withdrawals': [...paired].filter(id=>!withdrawals.has(id)).length,
         'plan.aggregate_polls': polls.size,
         'plan.shared_list_updates': proposal.updates.filter(u=>lists.has(u.id)).length,

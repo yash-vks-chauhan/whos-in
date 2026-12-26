@@ -11,6 +11,59 @@ const message = (id: string, author: string, text: string, replyTo?: string) =>
   ({ id, author, text, replyTo });
 const row = (id: string, activityId: string | null, status: Proposal['updates'][number]['status'] = 'confirmed', guests = 0) =>
   ({ id, activityId, status, guests });
+
+function venuePair(info:string, options:{
+  call?: string; host?:string; boundary?:boolean; linked?:boolean; claim?:boolean; separate?:boolean
+}={}) {
+  const messages = [
+    message('info','Juno',info),
+    ...(options.separate ? [message('break','Mia','Photo saved')] : []),
+    message('ask',options.host ?? 'Juno',options.call ?? 'Who wants to join the club dinner?'),
+    message('yes','Tia','One for me','ask'),
+    ...(options.linked ? [message('link','Zen','Is it upstairs?','info')] : []),
+    ...(options.claim ? [message('reserve','Sky','Save my spot')] : []),
+  ];
+  const chat=chatSchema.parse({messages});
+  return detectConflicts(chat, resolveIdentity(chat), {
+    activities:[{id:'ask',label:'Invitation'},{id:'info',label:'Venue'}],
+    updates:[row('yes','ask'),...(options.claim?[row('reserve','info')]:[])],
+  },options.boundary ? new Set(['ask']) : undefined);
+}
+
+test.each([
+  'The noodle place in town has space after we get back. You can come even if you skip the lake.',
+  'The restaurant has room for us.',
+  'Our café can fit us all.',
+])('join a venue introduction to the next explicit meal invitation (%s)', info=>{
+  const result=venuePair(info);
+  expect(result.activities).toMatchObject([{id:'ask',count:1,people:[{evidence:['ask','yes']}]}]);
+  expect(result.questions).toEqual([]);
+});
+
+const available='The restaurant has space.';
+test.each([
+  ['an independent request','The restaurant has space. Reply here for a table.',{}],
+  ['a question','The restaurant has space. Coming?',{}],
+  ['a different time','The restaurant has space on Sunday.',{}],
+  ['another meal','The restaurant has space for brunch.',{}],
+  ['a first stop','The restaurant has space for our first stop.',{}],
+  ['a separate dinner',available,{call:'Separately, who wants tickets for dinner?'}],
+  ['an alternative venue',available,{call:'Who wants to have dinner elsewhere?'}],
+  ['a second meal',available,{call:'Anyone for another dinner?'}],
+  ['an alternative choice',available,{call:'Anyone up for dinner at the hotel instead?'}],
+  ['a simultaneous option',available,{call:'Also, who is going for the club dinner?'}],
+  ['another topic','The skating place has space.',{}],
+  ['an unrelated invitation',available,{call:'Who wants to ride the bus?'}],
+  ['no clear signup',available,{call:'Dinner is served.'}],
+  ['a different speaker',available,{host:'Kim'}],
+  ['a gap',available,{boundary:true}],
+  ['an interruption',available,{separate:true}],
+  ['a direct reply to the introduction',available,{linked:true}],
+  ['a proposal using the first source',available,{claim:true}],
+] as const)('retain both offers with %s',(_,info,options)=>{
+  const result=venuePair(info,options);
+  expect(result.activities.map(a=>a.id).sort()).toEqual(['ask','info']);
+});
 function resolve(messages: Message[], updates: Proposal['updates']) {
   const chat = chatSchema.parse({ messages: [...invites, ...messages] });
   return detectConflicts(chat, resolveIdentity(chat), {

@@ -21,6 +21,65 @@ const invite = {
   text: ['Dinner ', { type: 'bold', text: 'on Friday?' }],
   date: '2027-02-01T19:30:00',
 };
+
+test.each([true, false])(
+  'a missing sender ID cannot create a third namesake (unidentified reply first: %s)',
+  (first) => {
+    const known = [
+      { id: 31, from: 'Sam', from_id: 's1', text: 'One for me' },
+      { id: 32, from: 'Sam', from_id: 's2', text: 'I can make it' },
+    ];
+    const unknown = { id: 33, from: 'ＳＡＭ', text: 'Cancel my seat' };
+    const d = prepare([telegram(first ? [unknown, ...known] : [...known, unknown])]);
+    const row = d.messages.find((r) => r.text === unknown.text)!;
+    expect(row).toMatchObject({ sender: null, status: 'review', reason: 'ambiguous-sender' });
+    expect(d.participants).toHaveLength(2);
+    expect(preview(d).chat).toBeNull();
+    row.status = 'include';
+    expect(preview(d).chat).toBeNull();
+    row.sender = d.participants[0]!.id;
+    const result = preview(d);
+    expect(result.blocked).toEqual([]);
+    expect(new Set(result.chat!.messages.map((m) => m.author)).size).toBe(2);
+  },
+);
+
+test('an unstable label stays separate until review even with a single known matching ID', () => {
+  const d = prepare([
+    telegram([
+      { id: 1, from: 'JosÉ', from_id: 'sender01', text: 'I can help' },
+      { id: 2, from: 'Jose\u0301', text: 'Take my name off' },
+      { id: 3, from: 'Zin', text: 'I can join' },
+    ]),
+  ]);
+  expect(d.messages[1]).toMatchObject({ sender: null, status: 'review' });
+  expect(d.messages[2]).toMatchObject({ status: 'include' });
+  expect(d.participants).toHaveLength(2);
+});
+
+test('a known sender who changes their name stays one speaker and both labels are masked', () => {
+  const d = prepare([
+    telegram([
+      { id: 1, from: 'Coral Birch', from_id: 'stable-key', text: 'Who wants a shuttle?' },
+      { id: 2, from: 'Lilac Stone', from_id: 'stable-key', text: 'Lilac will join too.' },
+      { id: 3, from: 'Jo', from_id: 'another-key', text: 'Coral and Stone are on the list' },
+    ]),
+  ]);
+  expect(d.participants).toHaveLength(2);
+  expect(d.messages[0]!.sender).toBe(d.messages[1]!.sender);
+  const result = preview(d);
+  expect(result.blocked).toEqual([]);
+  expect(JSON.stringify(result.chat)).not.toMatch(/coral|lilac|stone|stable-key/iu);
+});
+
+test('same label in a different source does not block a label-only file', () => {
+  const d = prepare([
+    telegram([{ id: 1, from: 'Rae', from_id: 'known', text: 'My reply' }]),
+    telegram([{ id: 2, from: 'Rae', text: 'Another reply' }], 442),
+  ]);
+  expect(d.messages.every((m) => m.sender && m.status === 'include')).toBe(true);
+  expect(d.participants).toHaveLength(2);
+});
 const answer = {
   id: 22,
   from: 'Ben',

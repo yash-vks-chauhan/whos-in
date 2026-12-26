@@ -233,6 +233,20 @@ function pairedOffers(change: NonNullable<ReturnType<typeof dayChange>>, offers:
   return { from: from.id, to: to.id };
 }
 
+function introducesMeal(context: string, invitation: string) {
+  const text = normalized(context);
+  const venue = /^(?:the|our|that) (?:restaurant|diner|caf[eé]|bistro|eatery|pizzeria|canteen|(?:noodle|pizza|burger|sushi|ramen|taco|pasta) (?:place|shop|joint)) /u;
+  const availability = /\b(?:has (?:room|space|availability|tables)|can fit us)\b/u;
+  const meal = /\b(?:breakfast|brunch|lunch|dinner|supper|meal)\b/iu;
+  // An independent offer can stay empty, even if the next meal fills up.
+  const timedOrOpen = /\d|\b(?:today|tomorrow|tonight|weekend|anyone|who|please|sign up|join us|reserve|reply|count me|let me know|book)\b/u;
+  const separate = /\b(?:first|second|separate(?:ly)?|different|another|other|also|elsewhere|instead|alternative(?:ly)?)\b/iu;
+  return venue.test(text) && availability.test(text) && !timedOrOpen.test(text) &&
+    !separate.test(text) && !separate.test(invitation) &&
+    !text.match(weekdays) && !meal.test(text) && !/[?？\n]/u.test(context) &&
+    /[?？]/u.test(invitation) && /\b(?:who|anyone|anybody)\b/iu.test(invitation) && meal.test(invitation);
+}
+
 /** Rebuild the roster in source order, never model output order. Only an
  * accepted RSVP can act as an anchor for a later nested RSVP. */
 export function detectConflicts(chat: Chat, ids: Identity, proposal: Proposal, breaks?: ReadonlySet<string>) {
@@ -249,6 +263,19 @@ export function detectConflicts(chat: Chat, ids: Identity, proposal: Proposal, b
   const polls = new Set(chat.messages.filter(m => isExportedPoll(m.text)).map(m => m.id));
   const attemptedVotes = new Set(proposal.updates.filter(u => polls.has(u.id)).map(u => u.id));
   const updates = groupUpdates(positions, new Set(activities.keys()), proposal.updates.filter(u => !polls.has(u.id)));
+  // Hosts often split venue context and the actual signup across two
+  // messages. Never remove an invitation used by a reply or decision.
+  const referenced = new Set<string>();
+  for (const m of chat.messages) if (m.replyTo) referenced.add(m.replyTo);
+  for (const u of proposal.updates) if (u.activityId) referenced.add(u.activityId);
+  for (const id of activities.keys()) {
+    const next = chat.messages[positions.get(id)! + 1];
+    if (!next || !activities.has(next.id) || referenced.has(id) || breaks?.has(next.id) ||
+        ids.ambiguous.has(id) || ids.ambiguous.has(next.id) ||
+        ids.speakers.get(id) !== ids.speakers.get(next.id)) continue;
+    const first = byId.get(id)!;
+    if (!first.replyTo && !next.replyTo && introducesMeal(first.text, next.text)) activities.delete(id);
+  }
   const anchors = new Map<string, Anchor>();
   const reservations = reservationReplies(chat.messages);
   const questions: Question[] = [];

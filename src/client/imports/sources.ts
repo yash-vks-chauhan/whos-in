@@ -70,14 +70,27 @@ export function readImport(file: string, options: ImportOptions = {}): Source {
     const stat = statSync(file);
     if (!stat.isFile() || stat.size > 20 * 1024 * 1024) throw Error();
     const script = fileURLToPath(new URL('vision.swift', import.meta.url));
-    const result = execFileSync('/usr/bin/swift', [script, resolve(file)], {
-      encoding: 'utf8',
-      timeout: 90_000,
-      maxBuffer: 5_000_000,
-      stdio: ['ignore', 'pipe', 'pipe'],
-      env: { PATH: '/usr/bin:/bin', HOME: homedir(), TMPDIR: tmpdir() },
-    });
-    return ocrSource(JSON.parse(result));
+    const recognize = (fast: boolean) =>
+      execFileSync('/usr/bin/swift', [script, resolve(file), ...(fast ? ['--fast'] : [])], {
+        encoding: 'utf8',
+        timeout: fast ? 20_000 : 90_000,
+        killSignal: 'SIGKILL',
+        maxBuffer: 5_000_000,
+        stdio: ['ignore', 'pipe', 'pipe'],
+        env: { PATH: '/usr/bin:/bin', HOME: homedir(), TMPDIR: tmpdir() },
+      });
+    // A cold Vision model may miss the deadline. Retry only that case,
+    // locally, with reduced language support and the same review rules.
+    let transcript: string;
+    try {
+      transcript = recognize(false);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException | null)?.code !== 'ETIMEDOUT') throw error;
+      const source = ocrSource(JSON.parse(recognize(true)));
+      source.warnings.push('fast-ocr-after-timeout');
+      return source;
+    }
+    return ocrSource(JSON.parse(transcript));
   } catch {
     return fail(
       'Could not read screenshot locally. Check Swift, the image format and resolution, or paste a transcription.',

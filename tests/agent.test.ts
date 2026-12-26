@@ -146,6 +146,23 @@ test('orders a cancellation and unnamed guest by source chronology, preserving t
   expect(roster.questions).toMatchObject([{ messageId: 'r4', reason: 'guest_name' }]);
 });
 
+test('Sentry explains why an unreferenced dining introduction and a signup became one event', async () => {
+  const chat = chatSchema.parse({ messages: [
+    { id:'intro', author:'Organizer', text:'The restaurant has space.' },
+    { id:'signup', author:'Organizer', text:'Who wants to join for lunch?' },
+    { id:'answer', author:'Rider', text:'Please count me in', replyTo:'signup' },
+  ] });
+  const model = scripted({
+    activities: [{id:'intro',label:'Restaurant'},{id:'signup',label:'Lunch'}],
+    updates: [update('answer','signup')],
+  });
+  const { roster, proposal, trace } = await execute(chat, model.provider);
+  expect(proposal.activities).toHaveLength(2);
+  expect(roster.activities).toMatchObject([{id:'signup',count:1}]);
+  expect(trace.spans.find(s=>s.name==='execute_tool detect_conflicts')?.checks?.venue_introductions).toBe(1);
+  expect(JSON.stringify(trace)).not.toMatch(/restaurant|count me in/iu);
+});
+
 test('Sentry counts a list held for attribution even if the model silently dropped it', async () => {
   const chat = chatSchema.parse({ messages: [
     { id:'ride', author:'Host', text:'Who wants a bicycle?' },

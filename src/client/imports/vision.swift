@@ -1,4 +1,4 @@
-// Invoked locally with a single image path. Only recognized lines go to stdout.
+// Invoked locally with an image path and an optional --fast retry.
 import Foundation
 import Vision
 import ImageIO
@@ -9,7 +9,8 @@ struct Line: Encodable {
     var confidence: Float
     var cropped: Bool
 }
-guard CommandLine.arguments.count == 2,
+let fast = CommandLine.arguments.count == 3 && CommandLine.arguments[2] == "--fast"
+guard CommandLine.arguments.count == 2 || fast,
       let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: CommandLine.arguments[1]) as CFURL, nil),
       CGImageSourceGetCount(source) == 1,
       let info = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
@@ -19,9 +20,9 @@ guard CommandLine.arguments.count == 2,
       let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { exit(1) }
 let orientation = CGImagePropertyOrientation(rawValue: info[kCGImagePropertyOrientation] as? UInt32 ?? 1) ?? .up
 let request = VNRecognizeTextRequest()
-request.recognitionLevel = .accurate
+request.recognitionLevel = fast ? .fast : .accurate
 request.usesLanguageCorrection = false
-if #available(macOS 13, *) { request.automaticallyDetectsLanguage = true }
+if #available(macOS 13, *), !fast { request.automaticallyDetectsLanguage = true }
 
 do {
     // The linked local model can be using the accelerator. For a single

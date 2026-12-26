@@ -53,9 +53,13 @@ npm run import -- prepare local/group.txt local/result.json local/crop.png --out
 
 For ongoing updates from selected WhatsApp groups, use the separate [QR connector](whatsapp-sync.md). For file imports, use UTF-8 text, extracted JSON or image files up to 20 MiB each. A draft can contain up to 30 sources and 20,000 records. A screenshot must be at most 32 megapixels. Unsupported formats may require manual transcription. When mixing platforms, auto-detect files or use the library to pass separate options.
 
+If accurate recognition times out after 90 seconds, the importer makes one faster local attempt with a 20-second limit. Check for `fast-ocr-after-timeout` in the draft. This mode has reduced language support. Compare every line with the original and verify who wrote it. A damaged image or invalid transcript stops the import immediately. Neither path uploads the image.
+
 ## Edit the private review
 
 The review file **contains original messages and participant labels**. Do not upload it as the reviewed chat.
+
+An export can contain two people named Sam and a third message signed Sam with no sender ID. If a label matches any identified speaker in that file, the importer leaves an unidentified row unassigned for review, even when it comes first. Verify its author or leave the row out. If one identified person changes names, the private draft keeps the other names in `otherLabels` so that the preview can mask them too.
 
 1. Review `sources[].warnings` and the message order. Fully dated records sort chronologically. Missing dates preserve input order across files. Timestamps without offsets are treated as UTC. Correct dates in `at` using ISO UTC timestamps such as `2026-12-25T10:30:00.000Z`, then rearrange the message array if necessary.
 2. Confirm `participants`. A name reused across files stays separate. For a verified match, set the second participant’s `aliasOf` to the first participant’s ID, for example `"u1"`. Keep distinct people separate. After checking all matches, set `aliasesReviewed` to `true` for a combined selection or any alias. A repeated display name inside a source without stable IDs may represent multiple people. Add a participant and reassign affected rows if needed.

@@ -6,6 +6,7 @@ export { ImportError, parseSource, readImport, type Source, type OCRLine } from 
 const sourceId = z.string().regex(/^s[1-9]\d*$/);
 const rowId = z.string().regex(/^r[1-9]\d*$/);
 const personId = z.string().regex(/^u[1-9]\d*$/);
+const displayLabel = z.string().trim().min(1).max(256);
 const reason = z.string().regex(/^[a-z-]{1,64}$/);
 const draftSchema = z.strictObject({
   version: z.literal(1),
@@ -25,7 +26,8 @@ const draftSchema = z.strictObject({
       z.strictObject({
         id: personId,
         source: sourceId,
-        label: z.string().trim().min(1).max(256),
+        label: displayLabel,
+        otherLabels: z.array(displayLabel).max(20_000).optional(),
         aliasOf: personId.nullable(),
       }),
     )
@@ -116,6 +118,20 @@ export function prepare(sources: Source[]): Draft {
     draft.sources.push({ id, platform: source.platform, warnings: source.warnings });
     const key = (msg: string) =>
       JSON.stringify([source.platform, source.namespace ?? null, source.namespace ? null : id, msg]);
+    // Scan the entire source first. An anonymous message can precede the
+    // first ID-bearing post by a person with the same display name.
+    const fold = (s: string) => s.normalize('NFKC').toLowerCase().replace(/\s+/gu, ' ').trim();
+    const identified = new Set<string>();
+    const labels = new Map<string, Set<string>>();
+    for (const record of source.records) {
+      const label = record.author?.trim();
+      const speaker = record.speakerId?.trim();
+      if (!label || !speaker) continue;
+      identified.add(fold(label));
+      const names = labels.get(speaker) ?? new Set<string>();
+      names.add(label);
+      labels.set(speaker, names);
+    }
     const speakers = new Map<string, string>();
     for (const [position, entry] of source.records.entries()) {
       if (previous !== undefined) {
@@ -131,13 +147,23 @@ export function prepare(sources: Source[]): Draft {
         continue;
       }
       let sender: string | null = null;
-      if (entry.author?.trim()) {
-        const identity = entry.speakerId ? 'id:' + entry.speakerId : 'label:' + entry.author.trim();
+      const label = entry.author?.trim();
+      const stable = entry.speakerId?.trim();
+      const ambiguous = label && !stable && identified.has(fold(label));
+      if (label && !ambiguous) {
+        const identity = stable ? 'id:' + stable : 'label:' + label;
         sender = speakers.get(identity) ?? null;
         if (!sender) {
           sender = 'u' + (draft.participants.length + 1);
           speakers.set(identity, sender);
-          draft.participants.push({ id: sender, source: id, label: entry.author.trim(), aliasOf: null });
+          const others = stable ? [...labels.get(stable)!].filter((name) => name !== label) : [];
+          draft.participants.push({
+            id: sender,
+            source: id,
+            label,
+            aliasOf: null,
+            ...(others.length ? { otherLabels: others } : {}),
+          });
         }
       }
       const row: Row = {
@@ -147,8 +173,8 @@ export function prepare(sources: Source[]): Draft {
         sender,
         text: entry.text,
         replyTo: null,
-        status: entry.skip ? 'exclude' : entry.check ? 'review' : 'include',
-        reason: entry.skip ?? entry.check,
+        status: entry.skip ? 'exclude' : entry.check || ambiguous ? 'review' : 'include',
+        reason: entry.skip ?? entry.check ?? (ambiguous ? 'ambiguous-sender' : undefined),
         confidence: entry.confidence,
         cropped: entry.cropped,
       };
@@ -188,13 +214,15 @@ export function prepare(sources: Source[]): Draft {
 
 export function redactor(draft: Draft) {
   const names = new Set(
-    draft.participants.flatMap(
-      (p) =>
-        p.label
-          .normalize('NFKC')
-          .toLowerCase()
-          .match(/[\p{L}\p{M}]+/gu) ?? [],
-    ),
+    draft.participants
+      .flatMap((p) => [p.label, ...(p.otherLabels ?? [])])
+      .flatMap(
+        (label) =>
+          label
+            .normalize('NFKC')
+            .toLowerCase()
+            .match(/[\p{L}\p{M}]+/gu) ?? [],
+      ),
   );
   const extra = draft.redact
     .map((s) => s.normalize('NFKC').replace(/[.*+?^$()|[\]\\]/gu, '\\$&'))

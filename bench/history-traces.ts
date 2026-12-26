@@ -83,6 +83,7 @@ const counters = [
   'conflicting_link',
   'invalid_reference',
   'paired_changes',
+  'venue_introductions',
   'restored_withdrawals',
 ] as const;
 
