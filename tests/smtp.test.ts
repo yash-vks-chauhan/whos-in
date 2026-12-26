@@ -80,6 +80,13 @@ test('verified STARTTLS delivers login and expense codes locally, with a separat
       SMTP_FROM: from,
     };
     const secret = token();
+    const pinned = { ...env, API_TEST_INBOX: owner };
+    expect(smtp({ env: pinned })).toBeUndefined();
+    const guarded = smtp({ env: { ...pinned, SMTP_FROM: owner, SMTP_USER: owner } });
+    expect(guarded).toBeDefined();
+    await expect(guarded!(guest, '123456')).rejects.toThrow('delivery_unavailable');
+    await expect(guarded!(owner + ', ' + guest, '123456')).rejects.toThrow('delivery_unavailable');
+    expect(logins).toBe(0);
     const untrusted = createApi(db, { secret, sender: smtp({ env }) });
     expect(await untrusted({ method: 'POST', path: '/api/auth/start', body: { email: owner } })).toEqual({
       status: 503,

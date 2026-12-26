@@ -38,6 +38,7 @@ export function httpServer(api: ReturnType<typeof createApi>) {
           })
         : {};
       const result = await api({
+        address,
         method,
         path,
         body,

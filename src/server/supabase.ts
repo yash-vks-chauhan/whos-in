@@ -11,7 +11,10 @@ export function supabaseLogin(
   url = process.env.SUPABASE_URL,
   key = process.env.SUPABASE_PUBLISHABLE_KEY,
   transport?: typeof fetch,
+  testInbox = process.env.API_TEST_INBOX,
 ): OrganizerLogin | undefined {
+  // Managed auth chooses its own sender. Never use it for a self-mail-only test.
+  if (testInbox !== undefined) return;
   if (!url && !key) return;
   requireThat(url && key && new URL(url).protocol === 'https:', 'login_configuration', 503);
   const client = () =>

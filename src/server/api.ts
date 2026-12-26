@@ -16,8 +16,12 @@ import { analyze, readCrop, type Vision } from './analysis.js';
 import type { Provider } from '../contracts.js';
 
 import type { OrganizerLogin } from './supabase.js';
+import { showcase } from './showcase.js';
+import { admit, demoLifetime, publicOperation, reserveDemo } from './public-demo.js';
 
 type Config = {
+  publicDemo?: boolean;
+  rateLimit?: boolean;
   login?: OrganizerLogin;
   secret: string;
   now?: () => number;
@@ -26,7 +30,14 @@ type Config = {
   vision?: Vision;
   dsn?: string;
 };
-type Input = { method: string; path: string; bearer?: string; operation?: string; body?: unknown };
+type Input = {
+  method: string;
+  path: string;
+  bearer?: string;
+  operation?: string;
+  body?: unknown;
+  address?: string;
+};
 type Result = { status: number; data: unknown };
 const version = z.int().positive();
 const verify = z
@@ -107,6 +118,14 @@ export function createApi(db: Store, config: Config) {
     const body = req.body ?? {},
       bearer = req.bearer ?? '';
     if (get && raw === '/api/health') return success({ ok: true });
+    const example = showcase(req.method, req.path);
+    if (example) return example;
+    if (config.publicDemo) {
+      requireThat(publicOperation(req.method, raw), 'demo_operation_unavailable', 404);
+      requireThat(Buffer.byteLength(JSON.stringify(body)) <= 8192, 'select_less', 413);
+    }
+    if (config.rateLimit || config.publicDemo)
+      requireThat(await admit(db, auth, req.address ?? 'unknown', raw), 'retry_later', 429);
     if (config.login && post && (raw === '/api/auth/start' || raw === '/api/auth/confirm')) {
       const v = z.strictObject({ email, code: digits.optional() }).parse(body);
       if (key === 'start') {
@@ -137,8 +156,10 @@ export function createApi(db: Store, config: Config) {
         empty.parse(body);
         const owner = token(),
           plan = goa(token());
-        await insert(sql, owner, plan);
-        return success({ id: plan.id, token: await auth.issue(sql, owner), demo: true });
+        const ends = config.publicDemo ? await reserveDemo(sql, auth.now()) : undefined;
+        await insert(sql, owner, plan, ends);
+        const session = await auth.issue(sql, owner, null, null, null, ends ? demoLifetime : undefined);
+        return success({ id: plan.id, token: session, demo: true, ...(ends ? { expires: ends } : {}) });
       }
       const session = await auth.identify(sql, bearer);
       const { owner, person, scope, digest } = session;
@@ -168,8 +189,9 @@ export function createApi(db: Store, config: Config) {
         if (get)
           return success(
             await sql.rows(
-              "select id,revision,demo,state->>'title' as title from whos.plans where owner_id=$1",
-              [owner],
+              "select id,revision,demo,state->>'title' as title from whos.plans where owner_id=$1 and " +
+                (config.publicDemo ? 'demo and demo_ends>$2' : 'demo_ends is null'),
+              config.publicDemo ? [owner, auth.now()] : [owner],
             ),
           );
         requireThat(post, 'unknown_operation', 404);
@@ -202,9 +224,11 @@ export function createApi(db: Store, config: Config) {
         const repeated = await replay(owner);
         if (repeated) return success(repeated);
       }
-      const row = await sql.one<{ state: Plan; owner_id: string }>(
-        'select state,owner_id from whos.plans where id=$1' + (get ? '' : ' for update'),
-        [planId],
+      const row = await sql.one<{ state: Plan; owner_id: string; demo_ends: string | null }>(
+        'select state,owner_id,demo_ends from whos.plans where id=$1 and ' +
+          (config.publicDemo ? 'demo and demo_ends>$2' : 'demo_ends is null') +
+          (get ? '' : ' for update'),
+        config.publicDemo ? [planId, auth.now()] : [planId],
       );
       requireThat(row && (!owner || row.owner_id === owner), 'plan_unavailable', 404);
       const plan = row.state;
@@ -374,7 +398,7 @@ export function createApi(db: Store, config: Config) {
           requireThat(revision.parse(body).revision === plan.revision, 'refresh_plan', 409);
           await sql.rows('delete from whos.plans where id=$1', [plan.id]);
           const fresh = goa(token());
-          await insert(sql, owner, fresh);
+          await insert(sql, owner, fresh, row.demo_ends ? Number(row.demo_ends) : undefined);
           const reset = { id: fresh.id, revision: 1 };
           await record(owner, fresh.id, reset);
           return success(reset);
@@ -383,6 +407,12 @@ export function createApi(db: Store, config: Config) {
           data = await organizer(sql, plan, verb, body);
         }
       }
+      if (config.publicDemo)
+        requireThat(
+          plan.revision < 48 && Buffer.byteLength(JSON.stringify(plan)) <= 16384,
+          'reset_demo',
+          409,
+        );
       await save(sql, plan, actor, action);
       if (owner) data.revision = plan.revision;
       await record(principal, plan.id, data);
@@ -419,14 +449,12 @@ export function createApi(db: Store, config: Config) {
     }
   };
 }
-async function insert(sql: SQL, owner: string, plan: Plan) {
+async function insert(sql: SQL, owner: string, plan: Plan, ends?: number) {
   const state = JSON.stringify(plan);
-  await sql.rows('insert into whos.plans(id,owner_id,demo,revision,state) values ($1,$2,$3,1,$4::jsonb)', [
-    plan.id,
-    owner,
-    plan.demo,
-    state,
-  ]);
+  await sql.rows(
+    'insert into whos.plans(id,owner_id,demo,revision,state,demo_ends) values ($1,$2,$3,1,$4::jsonb,$5)',
+    [plan.id, owner, plan.demo, state, ends ?? null],
+  );
   await sql.rows(
     "insert into whos.decisions(plan_id,revision,actor,action,snapshot) values ($1,1,'organizer','create',$2::jsonb)",
     [plan.id, state],

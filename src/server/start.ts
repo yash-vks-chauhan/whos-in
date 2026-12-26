@@ -27,14 +27,20 @@ async function main() {
     migrate: process.env.MIGRATE_DATABASE === 'yes',
   });
   const provider = process.env.API_PROVIDER ?? 'ollama';
-  const api = createApi(db, {
-    secret,
-    sender: smtp(),
-    login: supabaseLogin(),
-    provider: provider === 'off' ? undefined : getProvider(provider, process.env.API_MODEL || undefined),
-    dsn: process.env.API_SENTRY === 'yes' ? process.env.SENTRY_DSN : undefined,
-    vision: process.env.API_CLOUD_VISION === 'yes' ? claudeVision : undefined,
-  });
+  const api = createApi(
+    db,
+    process.env.API_DEMO_ONLY === 'yes'
+      ? { secret, publicDemo: true }
+      : {
+          secret,
+          sender: smtp(),
+          login: supabaseLogin(),
+          provider:
+            provider === 'off' ? undefined : getProvider(provider, process.env.API_MODEL || undefined),
+          dsn: process.env.API_SENTRY === 'yes' ? process.env.SENTRY_DSN : undefined,
+          vision: process.env.API_CLOUD_VISION === 'yes' ? claudeVision : undefined,
+        },
+  );
   const server = httpServer(api);
   const port = Number(process.env.PORT ?? 4317);
   server.listen(port, '127.0.0.1', () =>

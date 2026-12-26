@@ -20,11 +20,27 @@ function adapter(rows: SQL['rows']): SQL {
 export async function database(
   options: { dir?: string; url?: string; migrate?: boolean } = {},
 ): Promise<Store> {
-  const migration = () =>
-    readFile(new URL('../../supabase/migrations/001_workspace.sql', import.meta.url), 'utf8');
+  const migration = async () =>
+    (
+      await Promise.all([
+        readFile(new URL('../../supabase/migrations/001_workspace.sql', import.meta.url), 'utf8'),
+        readFile(new URL('../../supabase/migrations/002_demo_limits.sql', import.meta.url), 'utf8'),
+      ])
+    ).join('\n');
   if (options.url) {
-    const pool = new pg.Pool({ connectionString: options.url, max: 4, connectionTimeoutMillis: 5000 });
-    if (options.migrate) await pool.query(await migration());
+    const url = new URL(options.url);
+    if (url.hostname.endsWith('.neon.tech')) url.searchParams.set('sslmode', 'verify-full');
+    const pool = new pg.Pool({ connectionString: url.href, max: 4, connectionTimeoutMillis: 10000 });
+    // pg removes the failed idle client. Never log its error object or URL.
+    pool.on('error', () => console.error('Database idle connection closed unexpectedly.'));
+    if (options.migrate) {
+      try {
+        await pool.query(await migration());
+      } catch (error) {
+        await pool.end();
+        throw error;
+      }
+    }
     return {
       transaction: async (run) => {
         const client = await pool.connect();

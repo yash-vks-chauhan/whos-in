@@ -25,6 +25,8 @@ test('serverless handler and actual Supabase SDK with injected offline transport
   };
   const db = await database();
   try {
+    expect(supabaseLogin('https://project.example.invalid', 'test-publishable', fake, email)).toBeUndefined();
+    expect(requests).toHaveLength(0);
     const api = createApi(db, {
       secret: token(),
       login: supabaseLogin('https://project.example.invalid', 'test-publishable', fake),

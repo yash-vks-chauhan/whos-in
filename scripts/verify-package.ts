@@ -17,6 +17,7 @@ for (const key of Object.keys(process.env)) {
 }
 process.env.DATABASE_URL = url;
 process.env.ACCESS_SECRET = token();
+process.env.API_DEMO_ONLY = 'yes';
 const db = await database({ url, migrate: true });
 const file = process.env.WHOS_FUNCTION_FILE;
 const handler = file
@@ -41,6 +42,15 @@ await once(server, 'listening');
 const address = server.address();
 assert(address && typeof address !== 'string');
 try {
+  const preview = await handler.fetch(
+    new Request('https://example.invalid/api/index?route=replay/hotel&room=4500'),
+  );
+  assert.equal(preview.status, 200);
+  assert.deepEqual((await preview.json()).preview.expenseApprovals, ['organizer']);
+  const unavailable = await handler.fetch(
+    new Request('https://example.invalid/api/index?route=auth/start', { method: 'POST' }),
+  );
+  assert.equal(unavailable.status, 404);
   await demo('http://127.0.0.1:' + address.port, console.log);
   const { count } = (await db.transaction((s) =>
     s.one<{ count: string }>(

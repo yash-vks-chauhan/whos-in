@@ -4,14 +4,19 @@ import { smtp } from '../src/server/auth.js';
 import { supabaseLogin } from '../src/server/supabase.js';
 import { getProvider } from '../src/runtime.js';
 import { claudeVision } from '../src/server/analysis.js';
+import { showcase } from '../src/server/showcase.js';
+import { isIP } from 'node:net';
 
 type Api = ReturnType<typeof createApi>;
 let app: Promise<Api> | undefined;
 async function boot() {
   const { DATABASE_URL: url, ACCESS_SECRET: secret, API_PROVIDER: provider } = process.env;
   if (!url || !secret || secret.length < 32) throw Error();
+  if (process.env.API_DEMO_ONLY === 'yes')
+    return createApi(await database({ url }), { secret, publicDemo: true });
   return createApi(await database({ url }), {
     secret,
+    rateLimit: true,
     login: supabaseLogin(),
     sender: smtp(),
     provider:
@@ -25,31 +30,75 @@ async function boot() {
 const response = (status: number, data: unknown) =>
   Response.json(data, {
     status,
-    headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' },
+    headers: {
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': 'no-referrer',
+      'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'",
+      ...(status === 429 ? { 'Retry-After': '60' } : {}),
+    },
   });
-export async function route(request: Request, api: Api) {
+async function readBody(request: Request, limit: number) {
+  const reader = request.body?.getReader();
+  if (!reader) return Buffer.alloc(0);
+  let length = 0;
+  const parts: Uint8Array[] = [];
+  try {
+    for (;;) {
+      const next = await reader.read();
+      if (next.done) return Buffer.concat(parts, length);
+      length += next.value.byteLength;
+      if (length > limit) {
+        void reader.cancel().catch(() => undefined);
+        return;
+      }
+      parts.push(next.value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+export async function route(request: Request, api?: Api) {
   const url = new URL(request.url);
+  if (url.pathname.length + url.search.length > 2048) return response(414, { error: 'shorten_path' });
   const rewrite = url.searchParams.get('route');
-  if (url.pathname === '/api/index' && rewrite) url.pathname = '/api/' + rewrite;
+  if (url.searchParams.getAll('route').length > 1) return response(400, { error: 'invalid_path' });
+  if (url.pathname === '/') url.pathname = '/api/replay';
+  if (url.pathname === '/api/index' && rewrite) {
+    if (!/^[\w-]+(?:\/[\w-]+){0,3}$/.test(rewrite)) return response(400, { error: 'invalid_path' });
+    url.pathname = '/api/' + rewrite;
+  }
   url.searchParams.delete('route');
-  const limit = url.pathname === '/api/vision' ? 1450000 : 350000;
+  const path = url.pathname + url.search;
+  const example = showcase(request.method, path);
+  if (example) return response(example.status, example.data);
+  const limit =
+    process.env.API_DEMO_ONLY === 'yes' ? 8192 : url.pathname === '/api/vision' ? 1450000 : 350000;
   if (Number(request.headers.get('content-length')) > limit) return response(413, { error: 'select_less' });
-  const bytes = await request.arrayBuffer();
-  if (bytes.byteLength > limit) return response(413, { error: 'select_less' });
+  const bytes = await readBody(request, limit);
+  if (!bytes) return response(413, { error: 'select_less' });
   if (bytes.byteLength && !/^application\/json(?:;|$)/i.test(request.headers.get('content-type') ?? ''))
     return response(415, { error: 'expected_json' });
   let body: unknown = {};
   try {
     if (bytes.byteLength)
-      body = JSON.parse(new TextDecoder().decode(bytes), (key, value) => {
+      body = JSON.parse(new TextDecoder('utf8', { fatal: true }).decode(bytes), (key, value) => {
         if (['__proto__', 'constructor', 'prototype'].includes(key)) throw Error();
         return value;
       });
   } catch {
     return response(400, { error: 'invalid_input' });
   }
-  const result = await api({
-    path: url.pathname + url.search,
+  const address = request.headers.get('x-vercel-forwarded-for')?.split(',')[0]?.trim();
+  const handler =
+    api ??
+    (await (app ??= boot().catch((error) => {
+      app = undefined;
+      throw error;
+    })));
+  const result = await handler({
+    path,
+    address: address && isIP(address) ? address : 'unknown',
     method: request.method,
     body,
     bearer: request.headers.get('authorization')?.match(/^Bearer ([\w-]+)$/)?.[1],
@@ -60,9 +109,8 @@ export async function route(request: Request, api: Api) {
 export default {
   async fetch(request: Request) {
     try {
-      return await route(request, await (app ??= boot()));
+      return await route(request);
     } catch {
-      app = undefined;
       return response(503, { error: 'service_unavailable' });
     }
   },

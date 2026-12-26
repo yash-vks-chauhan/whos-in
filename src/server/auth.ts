@@ -12,6 +12,8 @@ type SmtpOptions = { env?: NodeJS.ProcessEnv; ca?: Buffer };
 export function smtp({ env = process.env, ca }: SmtpOptions = {}): Sender | undefined {
   if (!env.SMTP_HOST || !env.SMTP_USER || !env.SMTP_PASSWORD || !env.SMTP_FROM) return;
   const from = email.parse(env.SMTP_FROM);
+  const only = env.API_TEST_INBOX === undefined ? undefined : email.parse(env.API_TEST_INBOX);
+  if (only && (from !== only || env.SMTP_USER.trim().toLowerCase() !== only)) return;
   const port = Number(env.SMTP_PORT ?? 465);
   const transport = createTransport({
     host: env.SMTP_HOST,
@@ -26,6 +28,7 @@ export function smtp({ env = process.env, ca }: SmtpOptions = {}): Sender | unde
     disableUrlAccess: true,
   });
   return async (to, code) => {
+    if (only) requireThat(to === only, 'delivery_unavailable', 503);
     const info = await transport.sendMail({
       from,
       to,
