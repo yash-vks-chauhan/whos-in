@@ -27,6 +27,19 @@ The worker partitions targets by size and time. Every eligible source is a targe
 
 A count of processed sources does not measure decision accuracy. Use independent organizer labels for that. The supplied synthetic benchmark covers errors that can be checked without sharing a real group.
 
+## See whether background conversation changes the answer
+
+Run the five [fictional control conversations](../bench/history-controls.ts) on their own first. The second command needs a reviewed local draft and its own approval hash. Both commands use the same local Ollama model and local Sentry transport as full-history analysis. Add `--cpu` if needed.
+
+```sh
+node --import tsx scripts/history-controls.ts --synthetic
+node --import tsx scripts/history-controls.ts local/chat.json --group trip --approve REVIEW_HASH
+```
+
+The second command chooses the same bounded excerpt for all five tests. Each test appends a fictional exchange in memory with separate speakers and no timestamps. Changing only two reply links must swap the people. Removing the links must prompt clarification. The other cases check a revised booking, a guest, a cancellation, a tentative response and a copied roster. The source transcript, saved history and plan stay unchanged.
+
+`missed` and `extra` list the invitation row, decisive response row, status and extra guest count. Row numbers start at 1 in the fictional exchange. `reviews` lists fictional rows flagged for a person to check. `crossed` counts decisions that combined a real and fictional thread. A mismatch exits with status 2. An incomplete run exits with 1. No personal labels, background IDs, message text or model output are printed. A pass measures the controlled examples only. It cannot establish that the real messages in the background were understood.
+
 ## Check accuracy without seeing the predictions
 
 Before opening a report, have an authorized reader make a sheet for the same approved export. It draws up to ten rows uniformly per group and up to eight additional rows with conversation cues such as replies, questions or sign-ups. Rows cannot appear twice. The private sheet has no chat text, names or model output.
