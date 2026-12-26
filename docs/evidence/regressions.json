@@ -1,0 +1,833 @@
+[
+  {
+    "name": "stress-copy-list",
+    "fingerprint": "1d903bb3d4c8b528435b4a1a8a921be97ad931b87f91233491e66b9ce9dba5fb",
+    "trace": "b29c6bc0a6ed4861be15101d5a84d0b2",
+    "observed": {
+      "counts": {
+        "m001": 0
+      },
+      "people": [],
+      "review": []
+    },
+    "proposal": {
+      "activities": [
+        {
+          "id": "m001",
+          "label": "Bike reservation for Sunday"
+        }
+      ],
+      "updates": []
+    }
+  },
+  {
+    "name": "stress-two-days-long",
+    "fingerprint": "f8abc4496d79852d8b63b93fae043129f738a4cb015ff70b6cc774a69dc5b899",
+    "trace": "460c843f0a2d4562a1f946ed79daaf92",
+    "observed": {
+      "counts": {
+        "m001": 2,
+        "m002": 0
+      },
+      "people": [
+        "m001 m003 confirmed",
+        "m001 m004 confirmed"
+      ],
+      "review": [
+        "m005 missing_link"
+      ]
+    },
+    "proposal": {
+      "activities": [
+        {
+          "id": "m001",
+          "label": "Friday dorm bed sign-up"
+        },
+        {
+          "id": "m002",
+          "label": "Saturday dorm bed sign-up"
+        }
+      ],
+      "updates": [
+        {
+          "id": "m003",
+          "activityId": "m001",
+          "status": "confirmed",
+          "guests": 0
+        },
+        {
+          "id": "m004",
+          "activityId": "m001",
+          "status": "confirmed",
+          "guests": 0
+        },
+        {
+          "id": "m005",
+          "activityId": "m002",
+          "status": "confirmed",
+          "guests": 0
+        }
+      ]
+    }
+  },
+  {
+    "name": "parents",
+    "fingerprint": "1795b99be49fbf29295c237687b4d36e44e726c86434945b62616b72b73d5d52",
+    "trace": "eade3eb6de9c417a89be3ce16740b61c",
+    "observed": {
+      "counts": {
+        "m031": 5,
+        "m107": 6,
+        "m180": 10
+      },
+      "people": [
+        "m031 m040 confirmed",
+        "m031 m162 confirmed",
+        "m031 m165 cancelled",
+        "m031 m236 cancelled",
+        "m031 m237 cancelled",
+        "m031 m239 confirmed",
+        "m031 m240 confirmed",
+        "m031 m256 cancelled",
+        "m031 m305 confirmed",
+        "m107 m110 confirmed",
+        "m107 m114 confirmed",
+        "m107 m167 confirmed",
+        "m107 m255 confirmed",
+        "m107 m314 cancelled",
+        "m107 m315 confirmed",
+        "m107 m316 tentative",
+        "m107 m317 cancelled",
+        "m107 m318 confirmed",
+        "m180 m186 cancelled",
+        "m180 m268 confirmed",
+        "m180 m269 confirmed +1",
+        "m180 m270 cancelled",
+        "m180 m271 confirmed",
+        "m180 m272 cancelled",
+        "m180 m326 confirmed",
+        "m180 m327 confirmed +2",
+        "m180 m328 tentative",
+        "m180 m329 confirmed",
+        "m180 m330 confirmed"
+      ],
+      "review": [
+        "m138 missing_link",
+        "m269 guest_name",
+        "m324 missing_link",
+        "m327 guest_name"
+      ]
+    },
+    "proposal": {
+      "activities": [
+        {
+          "id": "m031",
+          "label": "Saturday library book wrapping, 9 to 10am"
+        },
+        {
+          "id": "m107",
+          "label": "Saturday 11am to 1pm book bazaar payment desk (parents only)"
+        },
+        {
+          "id": "m180",
+          "label": "Sunday 10am recycled paper workshop in the art room"
+        }
+      ],
+      "updates": [
+        {
+          "id": "m032",
+          "activityId": "m031",
+          "status": "confirmed",
+          "guests": 0
+        },
+        {
+          "id": "m033",
+          "activityId": "m031",
+          "status": "confirmed",
+          "guests": 0
+        },
+        {
+          "id": "m034",
+          "activityId": "m031",
+          "status": "confirmed",
+          "guests": 0
+        },
+        {
+          "id": "m035",
+          "activityId": "m031",
+          "status": "tentative",
+          "guests": 0
+        },
+        {
+          "id": "m036",
+          "activityId": "m031",
+          "status": "confirmed",
+          "guests": 0
+        },
+        {
+          "id": "m040",
+          "activityId": "m031",
+          "status": "confirmed",
+          "guests": 0
+        },
+        {
+          "id": "m041",
+          "activityId": "m031",
+          "status": "cancelled",
+          "guests": 0
+        },
+        {
+          "id": "m088",
+          "activityId": "m031",
+          "status": "confirmed",
+          "guests": 0
+        },
+        {
+          "id": "m108",
+          "activityId": "m107",
+          "status": "confirmed",
+          "guests": 0
+        },
+        {
+          "id": "m109",
+          "activityId": "m107",
+          "status": "confirmed",
+          "guests": 0
+        },
+        {
+          "id": "m110",
+          "activityId": "m107",
+          "status": "confirmed",
+          "guests": 0
+        },
+        {
+          "id": "m111",
+          "activityId": "m107",
+          "status": "tentative",
+          "guests": 0
+        },
+        {
+          "id": "m112",
+          "activityId": "m107",
+          "status": "confirmed",
+          "guests": 0
+        },
+        {
+          "id": "m113",
+          "activityId": "m107",
+          "status": "cancelled",
+          "guests": 0
+        },
+        {
+          "id": "m114",
+          "activityId": "m107",
+          "status": "confirmed",
+          "guests": 0
+        },
+        {
+          "id": "m162",
+          "activityId": "m031",
+          "status": "confirmed",
+          "guests": 0
+        },
+        {
+          "id": "m163",
+          "activityId": "m031",
+          "status": "cancelled",
+          "guests": 0
+        },
+        {
+          "id": "m165",
+          "activityId": "m031",
+          "status": "cancelled",
+          "guests": 0
+        },
+        {
+          "id": "m166",
+          "activityId": "m107",
+          "status": "cancelled",
+          "guests": 0
+        },
+        {
+          "id": "m167",
+          "activityId": "m107",
+          "status": "confirmed",
+          "guests": 0
+        },
+        {
+          "id": "m181",
+          "activityId": "m180",
+          "status": "confirmed",
+          "guests": 1
+        },
+        {
+          "id": "m182",
+          "activityId": "m180",
+          "status": "confirmed",
+          "guests": 0
+        },
+        {
+          "id": "m183",
+          "activityId": "m180",
+          "status": "confirmed",
+          "guests": 0
+        },
+        {
+          "id": "m184",
+          "activityId": "m180",
+          "status": "confirmed",
+          "guests": 2
+        },
+        {
+          "id": "m185",
+          "activityId": "m180",
+          "status": "tentative",
+          "guests": 0
+        },
+        {
+          "id": "m186",
+          "activityId": "m180",
+          "status": "cancelled",
+          "guests": 0
+        },
+        {
+          "id": "m193",
+          "activityId": "m180",
+          "status": "confirmed",
+          "guests": 1
+        },
+        {
+          "id": "m194",
+          "activityId": "m180",
+          "status": "confirmed",
+          "guests": 0
+        },
+        {
+          "id": "m195",
+          "activityId": "m180",
+          "status": "tentative",
+          "guests": 0
+        },
+        {
+          "id": "m236",
+          "activityId": "m031",
+          "status": "cancelled",
+          "guests": 0
+        },
+        {
+          "id": "m237",
+          "activityId": "m031",
+          "status": "cancelled",
+          "guests": 0
+        },
+        {
+          "id": "m238",
+          "activityId": "m031",
+          "status": "tentative",
+          "guests": 0
+        },
+        {
+          "id": "m239",
+          "activityId": "m031",
+          "status": "confirmed",
+          "guests": 0
+        },
+        {
+          "id": "m240",
+          "activityId": "m031",
+          "status": "confirmed",
+          "guests": 0
+        },
+        {
+          "id": "m254",
+          "activityId": "m107",
+          "status": "cancelled",
+          "guests": 0
+        },
+        {
+          "id": "m255",
+          "activityId": "m107",
+          "status": "confirmed",
+          "guests": 0
+        },
+        {
+          "id": "m256",
+          "activityId": "m031",
+          "status": "cancelled",
+          "guests": 0
+        },
+        {
+          "id": "m257",
+          "activityId": "m107",
+          "status": "confirmed",
+          "guests": 0
+        },
+        {
+          "id": "m268",
+          "activityId": "m180",
+          "status": "confirmed",
+          "guests": 0
+        },
+        {
+          "id": "m269",
+          "activityId": "m180",
+          "status": "confirmed",
+          "guests": 1
+        },
+        {
+          "id": "m270",
+          "activityId": "m180",
+          "status": "cancelled",
+          "guests": 0
+        },
+        {
+          "id": "m271",
+          "activityId": "m180",
+          "status": "confirmed",
+          "guests": 0
+        },
+        {
+          "id": "m272",
+          "activityId": "m180",
+          "status": "cancelled",
+          "guests": 0
+        },
+        {
+          "id": "m305",
+          "activityId": "m031",
+          "status": "confirmed",
+          "guests": 0
+        },
+        {
+          "id": "m314",
+          "activityId": "m107",
+          "status": "cancelled",
+          "guests": 0
+        },
+        {
+          "id": "m315",
+          "activityId": "m107",
+          "status": "confirmed",
+          "guests": 0
+        },
+        {
+          "id": "m316",
+          "activityId": "m107",
+          "status": "tentative",
+          "guests": 0
+        },
+        {
+          "id": "m317",
+          "activityId": "m107",
+          "status": "cancelled",
+          "guests": 0
+        },
+        {
+          "id": "m318",
+          "activityId": "m107",
+          "status": "confirmed",
+          "guests": 0
+        },
+        {
+          "id": "m324",
+          "activityId": null,
+          "status": "unclear",
+          "guests": 0
+        },
+        {
+          "id": "m326",
+          "activityId": "m180",
+          "status": "confirmed",
+          "guests": 0
+        },
+        {
+          "id": "m327",
+          "activityId": "m180",
+          "status": "confirmed",
+          "guests": 2
+        },
+        {
+          "id": "m328",
+          "activityId": "m180",
+          "status": "tentative",
+          "guests": 0
+        },
+        {
+          "id": "m329",
+          "activityId": "m180",
+          "status": "confirmed",
+          "guests": 0
+        },
+        {
+          "id": "m330",
+          "activityId": "m180",
+          "status": "confirmed",
+          "guests": 0
+        }
+      ]
+    }
+  },
+  {
+    "name": "outing",
+    "fingerprint": "fd58fbd70e2de83d1fdbd7b67e202fd73e61c573fc53dfb0a89cf2ce30bf6a02",
+    "trace": "fb6d18a450d746009956537399e19593",
+    "observed": {
+      "counts": {
+        "m011": 5,
+        "m041": 3,
+        "m114": 0,
+        "m115": 7
+      },
+      "people": [
+        "m011 m019 confirmed",
+        "m011 m021 confirmed",
+        "m011 m027 confirmed",
+        "m011 m060 cancelled",
+        "m011 m105 confirmed",
+        "m011 m112 confirmed",
+        "m011 m150 cancelled",
+        "m011 m198 cancelled",
+        "m011 m223 cancelled",
+        "m011 m253 cancelled",
+        "m041 m042 confirmed",
+        "m041 m044 cancelled",
+        "m041 m046 confirmed",
+        "m041 m106 confirmed",
+        "m041 m151 cancelled",
+        "m041 m177 cancelled",
+        "m041 m194 cancelled",
+        "m041 m199 cancelled",
+        "m041 m251 cancelled",
+        "m115 m121 confirmed",
+        "m115 m157 confirmed",
+        "m115 m210 confirmed",
+        "m115 m228 cancelled",
+        "m115 m241 confirmed",
+        "m115 m242 confirmed +1",
+        "m115 m255 cancelled",
+        "m115 m259 confirmed",
+        "m115 m267 cancelled",
+        "m115 m268 tentative"
+      ],
+      "review": [
+        "m242 guest_name"
+      ]
+    },
+    "proposal": {
+      "activities": [
+        {
+          "id": "m011",
+          "label": "Kayak at North Mere, Saturday morning"
+        },
+        {
+          "id": "m041",
+          "label": "Minibus campus to lake, Saturday 7am one way"
+        },
+        {
+          "id": "m114",
+          "label": "Noodle place in town after lake trip, Saturday"
+        },
+        {
+          "id": "m115",
+          "label": "Club dinner at Nori House, Saturday 6pm"
+        }
+      ],
+      "updates": [
+        {
+          "id": "m012",
+          "activityId": "m011",
+          "status": "confirmed",
+          "guests": 0
+        },
+        {
+          "id": "m016",
+          "activityId": "m011",
+          "status": "confirmed",
+          "guests": 0
+        },
+        {
+          "id": "m018",
+          "activityId": "m011",
+          "status": "cancelled",
+          "guests": 0
+        },
+        {
+          "id": "m019",
+          "activityId": "m011",
+          "status": "confirmed",
+          "guests": 0
+        },
+        {
+          "id": "m020",
+          "activityId": "m011",
+          "status": "tentative",
+          "guests": 0
+        },
+        {
+          "id": "m021",
+          "activityId": "m011",
+          "status": "confirmed",
+          "guests": 0
+        },
+        {
+          "id": "m027",
+          "activityId": "m011",
+          "status": "confirmed",
+          "guests": 0
+        },
+        {
+          "id": "m036",
+          "activityId": "m011",
+          "status": "confirmed",
+          "guests": 0
+        },
+        {
+          "id": "m038",
+          "activityId": "m011",
+          "status": "confirmed",
+          "guests": 0
+        },
+        {
+          "id": "m042",
+          "activityId": "m041",
+          "status": "confirmed",
+          "guests": 0
+        },
+        {
+          "id": "m043",
+          "activityId": "m041",
+          "status": "confirmed",
+          "guests": 0
+        },
+        {
+          "id": "m044",
+          "activityId": "m041",
+          "status": "cancelled",
+          "guests": 0
+        },
+        {
+          "id": "m045",
+          "activityId": "m041",
+          "status": "confirmed",
+          "guests": 0
+        },
+        {
+          "id": "m046",
+          "activityId": "m041",
+          "status": "confirmed",
+          "guests": 0
+        },
+        {
+          "id": "m047",
+          "activityId": "m041",
+          "status": "tentative",
+          "guests": 0
+        },
+        {
+          "id": "m054",
+          "activityId": "m041",
+          "status": "confirmed",
+          "guests": 0
+        },
+        {
+          "id": "m055",
+          "activityId": "m041",
+          "status": "confirmed",
+          "guests": 0
+        },
+        {
+          "id": "m060",
+          "activityId": "m011",
+          "status": "cancelled",
+          "guests": 0
+        },
+        {
+          "id": "m071",
+          "activityId": "m041",
+          "status": "confirmed",
+          "guests": 0
+        },
+        {
+          "id": "m105",
+          "activityId": "m011",
+          "status": "confirmed",
+          "guests": 0
+        },
+        {
+          "id": "m106",
+          "activityId": "m041",
+          "status": "confirmed",
+          "guests": 0
+        },
+        {
+          "id": "m112",
+          "activityId": "m011",
+          "status": "confirmed",
+          "guests": 0
+        },
+        {
+          "id": "m116",
+          "activityId": "m115",
+          "status": "confirmed",
+          "guests": 1
+        },
+        {
+          "id": "m117",
+          "activityId": "m115",
+          "status": "confirmed",
+          "guests": 0
+        },
+        {
+          "id": "m118",
+          "activityId": "m115",
+          "status": "tentative",
+          "guests": 0
+        },
+        {
+          "id": "m119",
+          "activityId": "m115",
+          "status": "confirmed",
+          "guests": 2
+        },
+        {
+          "id": "m120",
+          "activityId": "m115",
+          "status": "cancelled",
+          "guests": 0
+        },
+        {
+          "id": "m121",
+          "activityId": "m115",
+          "status": "confirmed",
+          "guests": 0
+        },
+        {
+          "id": "m125",
+          "activityId": "m115",
+          "status": "cancelled",
+          "guests": 0
+        },
+        {
+          "id": "m126",
+          "activityId": "m115",
+          "status": "confirmed",
+          "guests": 0
+        },
+        {
+          "id": "m130",
+          "activityId": "m115",
+          "status": "confirmed",
+          "guests": 1
+        },
+        {
+          "id": "m150",
+          "activityId": "m011",
+          "status": "cancelled",
+          "guests": 0
+        },
+        {
+          "id": "m151",
+          "activityId": "m041",
+          "status": "cancelled",
+          "guests": 0
+        },
+        {
+          "id": "m157",
+          "activityId": "m115",
+          "status": "confirmed",
+          "guests": 0
+        },
+        {
+          "id": "m177",
+          "activityId": "m041",
+          "status": "cancelled",
+          "guests": 0
+        },
+        {
+          "id": "m194",
+          "activityId": "m041",
+          "status": "cancelled",
+          "guests": 0
+        },
+        {
+          "id": "m198",
+          "activityId": "m011",
+          "status": "cancelled",
+          "guests": 0
+        },
+        {
+          "id": "m199",
+          "activityId": "m041",
+          "status": "cancelled",
+          "guests": 0
+        },
+        {
+          "id": "m210",
+          "activityId": "m115",
+          "status": "confirmed",
+          "guests": 0
+        },
+        {
+          "id": "m223",
+          "activityId": "m011",
+          "status": "cancelled",
+          "guests": 0
+        },
+        {
+          "id": "m228",
+          "activityId": "m115",
+          "status": "cancelled",
+          "guests": 0
+        },
+        {
+          "id": "m241",
+          "activityId": "m115",
+          "status": "confirmed",
+          "guests": 0
+        },
+        {
+          "id": "m242",
+          "activityId": "m115",
+          "status": "confirmed",
+          "guests": 1
+        },
+        {
+          "id": "m251",
+          "activityId": "m041",
+          "status": "cancelled",
+          "guests": 0
+        },
+        {
+          "id": "m253",
+          "activityId": "m011",
+          "status": "cancelled",
+          "guests": 0
+        },
+        {
+          "id": "m255",
+          "activityId": "m115",
+          "status": "cancelled",
+          "guests": 0
+        },
+        {
+          "id": "m259",
+          "activityId": "m115",
+          "status": "confirmed",
+          "guests": 0
+        },
+        {
+          "id": "m267",
+          "activityId": "m115",
+          "status": "cancelled",
+          "guests": 0
+        },
+        {
+          "id": "m268",
+          "activityId": "m115",
+          "status": "tentative",
+          "guests": 0
+        }
+      ]
+    }
+  }
+]

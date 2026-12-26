@@ -4,6 +4,8 @@ On 26 December 2026, two live Claude Haiku 5.5 evaluations each matched all **19
 
 [Download the run ledger](evidence/accuracy.csv) · [See the original pottery and clinic investigation](benchmark.md) · [See the 607-message failure](whatsapp.md)
 
+Later repetitions exposed mistakes in a citation and an empty activity. The [follow-up](resilience.md) keeps these results separate, adds 36 difficult conversations and shows how to replay four saved failures without API credentials.
+
 ## One wrong booking can hide in a correct total
 
 For each invitation we check the exact responding person through the decisive message ID, final status, additional guests, total seats, and the source and reason behind each request for clarification. We also check that the activity actually exists. Getting the total right does not earn a pass if a different person took the seat. Wording and invitation labels are outside this metric. A score of one in the CSV means the whole conversation matched.

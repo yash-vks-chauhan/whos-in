@@ -34,7 +34,9 @@ The fictional [five-message hotel chat](examples/hinglish.json) exercises all si
 
 ## What the traces caught
 
-The [latest evaluation](docs/accuracy.md) covers 197 fictional conversations. Claude Haiku 5.5 matched all 197 on two passes. Five mismatches in a preceding 100-case run had each left the total seat count unchanged. The [494-trace ledger](docs/evidence/accuracy.csv) includes both complete runs and that earlier baseline. Private history coverage is measured separately and does not establish accuracy.
+Try `npm test -- tests/regressions.test.ts --reporter=verbose` after installation. It replays [four archived agent failures](docs/resilience.md) locally. One dorm booking moved to a different day after 640 unrelated messages. The total was still two beds, but the original roster had both people on Friday. The test checks the corrected night for each person. It needs no credentials.
+
+The [original release evaluation](docs/accuracy.md) covers 197 fictional conversations. Claude Haiku 5.5 matched all 197 on two passes. Five mismatches in a preceding 100-case run had each left the total seat count unchanged. The [494-trace ledger](docs/evidence/accuracy.csv) includes both complete runs and that earlier baseline. The [follow-up ledger](docs/evidence/resilience.csv) adds 36 stress cases and includes the failures that led to further changes. Private history coverage is measured separately and does not establish accuracy.
 
 The [long WhatsApp benchmark](docs/whatsapp.md) adds 1,800 synthetic messages in five group conversations. The original app rejected them at import. Lifting only the size limits yielded two exact matches and one failed extraction. The revised agent passed all five chats twice in live runs, including a 607-message relay group.
 
