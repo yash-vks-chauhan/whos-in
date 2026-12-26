@@ -185,6 +185,35 @@ test.each([
   expect(r.activities[0]?.count).toBe(total);
 });
 
+test.each([
+  ['Yep same time, just got the mail', 'cancelled', '2'],
+  ['Thanks for asking about it.', 'cancelled', '2'],
+  ['Yes, I found out this morning.', 'cancelled', '2'],
+  ['Sorry, I am still out.', 'cancelled', '4'],
+  ['Yep, please cancel my seat.', 'cancelled', '4'],
+  ['Yes, I can join after all!', 'confirmed', '4'],
+] as const)('a reply to a withdrawal after a side question cites the actual decision (%s)', (text,status,source)=>{
+  const result = resolve([
+    message('1','Teri','Book my seat','a'),
+    message('2','Teri','I have to cancel my shift','1'),
+    message('3','Oli','Is that because of the exam?'),
+    message('4','Teri',text,'2'),
+  ], [row('1','a'),row('2','a','cancelled'),row('4','a',status)]);
+  const history = result.activities[0]!.people[0]!;
+  expect(history.status).toBe(status);
+  expect(history.evidence).toEqual(source === '2' ? ['a','1','2'] : ['a','1','2','4']);
+  expect(result.questions).toEqual([]);
+});
+
+test('a quote of an older withdrawal cannot conceal a new decision after rejoining',()=>{
+  const result=resolve([
+    message('1','Eli','Take me off the list','a'),
+    message('2','Eli','Actually I can make it','a'),
+    message('3','Eli','Sorry, the conflict is back.','1'),
+  ],[row('1','a','cancelled'),row('2','a'),row('3','a','cancelled')]);
+  expect(result.activities[0]!.people[0]).toMatchObject({status:'cancelled',evidence:['a','1','2','3']});
+});
+
 test('a sign-off after a withdrawal preserves the decisive source, an actual revision replaces it',()=>{
   const messages=[message('1','Ari','Keep my spot','a'), message('2','Ari','Please remove me','a')];
   const updates=[row('1','a'), row('2','a','cancelled')];

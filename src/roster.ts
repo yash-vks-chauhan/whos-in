@@ -82,6 +82,14 @@ function closesDecision(text: string, previous: Status) {
   return /^(?:thanks|thank you)(?: anyway| again)?$/u.test(clean);
 }
 
+function withdrawalSignoff(text: string) {
+  const closing = /^(?:sorry\b|thanks?\b|yep\b|yes\b|(?:i['’]ll |i will |maybe )?(?:catch |join |see you )?(?:the )?next (?:one|time)\b)/iu;
+  const change = /\b(?:cancel(?:led|ed|ling|ing)?|drop|withdraw|remove|take me off|can['’]t|cannot|skip|unable|won['’]t|no longer|not (?:joining|coming|attending))\b/iu;
+  // "I'm out" is a decision. "I found out" explains the previous one.
+  const out = /\b(?:i(?:['’]m| am)|we(?:['’]re| are)|still|count me|count us|mark me|both) out\b/iu;
+  return closing.test(text) && !change.test(text) && !out.test(text);
+}
+
 export function bareReply(text: string): boolean {
   return /^(in|out|me( too)?|i[’']?m in|count me in|yes|yep|sure|no|maybe|haan( main)?|main( bhi)?|mein( bhi)?|\+1|👍)$/u
     .test(normalized(text));
@@ -431,12 +439,12 @@ export function detectConflicts(chat: Chat, ids: Identity, proposal: Proposal, b
           continue;
         }
       }
-      // Keep the actual withdrawal as the citation when a consecutive
-      // sign-off repeats it without giving a new cancellation instruction.
+      // Acknowledging a scheduling conflict doesn't replace the withdrawal.
+      // A reply can quote the author's latest cancellation even with a
+      // question from someone else in between. Keep actual changes of mind.
       if (status === 'cancelled' && last?.status === 'cancelled' &&
-          previous?.id === last.evidence.at(-1) &&
-          /^(?:sorry\b|thanks?\b|yep\b|(?:i['’]ll |i will |maybe )?(?:catch |join |see you )?(?:the )?next (?:one|time)\b)/iu.test(m.text) &&
-          !/\b(?:cancel|drop|withdraw|remove|take me off|can't|cannot)\b/iu.test(m.text)) continue;
+          (previous?.id === last.evidence.at(-1) || m.replyTo === last.evidence.at(-1)) &&
+          withdrawalSignoff(m.text)) continue;
       const guests = status === 'confirmed'
         ? (rows.length === 1 ? guestCount(m.text, u.guests, byId.get(target)!.text, last?.guests ?? 0) : u.guests) : 0;
       if (guests > (last?.guests ?? 0) && !m.replyTo && !mentionsParty(m.text, byId.get(target)!.text)) {

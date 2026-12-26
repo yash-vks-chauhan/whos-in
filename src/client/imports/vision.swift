@@ -2,6 +2,7 @@
 import Foundation
 import Vision
 import ImageIO
+import CoreML
 
 struct Line: Encodable {
     var text: String
@@ -23,6 +24,20 @@ request.usesLanguageCorrection = false
 if #available(macOS 13, *) { request.automaticallyDetectsLanguage = true }
 
 do {
+    // The linked local model can be using the accelerator. For a single
+    // screenshot prefer an available CPU on each supported Vision stage.
+    if #available(macOS 14, *) {
+        for (stage, devices) in try request.supportedComputeStageDevices {
+            for device in devices {
+                if case .cpu = device {
+                    request.setComputeDevice(device, for: stage)
+                    break
+                }
+            }
+        }
+    } else {
+        request.usesCPUOnly = true
+    }
     try VNImageRequestHandler(cgImage: image, orientation: orientation).perform([request])
     let regions = (request.results ?? []).sorted { $0.boundingBox.midY > $1.boundingBox.midY }
     let lines = regions.map { region in
