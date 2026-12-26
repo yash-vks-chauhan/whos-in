@@ -5,6 +5,7 @@ import { digest, retryModel, retryWindow, windowFor, type Window } from '../../h
 import { ollamaProvider } from '../../providers.js';
 import { signupRuns } from '../../signup-runs.js';
 import { completed, type Cache, type Completed } from './checkpoints.js';
+import { historyDiagnostic, type HistoryDiagnostic } from './diagnostics.js';
 import { requireApproval, segment, stageHistory, type HistorySource } from './input.js';
 import { reconcile, type Extraction } from './reconcile.js';
 import { startLocalAnalysis } from './lock.js';
@@ -32,6 +33,7 @@ export type HistoryOptions = {
   cache?: Cache;
   current?: () => boolean;
   progress?: (p: Progress) => void;
+  diagnostic?: (attempt: HistoryDiagnostic) => void;
 };
 type Segment = ReturnType<typeof segment>;
 
@@ -143,6 +145,15 @@ async function collect(src: HistorySource, options: HistoryOptions, model: Provi
         progress.attempts++;
         outcome = await attempt(part.chat, widened || i ? retryModel(safe) : safe, size, part.breaks);
         assertFresh();
+        options.diagnostic?.(
+          historyDiagnostic(outcome.trace, outcome.ok ? undefined : outcome.issue, {
+            size,
+            depth,
+            narrow,
+            widened,
+            retry: i > 0,
+          }),
+        );
         progress.spans += outcome.trace.spans.length;
         for (const span of outcome.trace.spans) {
           progress.input += span.usage?.input ?? 0;

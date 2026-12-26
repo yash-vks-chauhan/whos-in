@@ -64,4 +64,6 @@ The caller verifies membership, who reported or confirmed the receipt, approval 
 
 ## Verification
 
+The [ledger tests](../tests/ledger-invariants.test.ts) exercise 10,000 reproducible allocations and 3,000 hotel quote scenarios. They compare fractional remainders, total minor units and the set of people paying more, then check vote order, refusal, stale proposals and the final balance. No real payments, contacts or email are involved.
+
 Run `npm test -- tests/money.test.ts` for offline examples covering rounding, invalid records, approvals, pending transfers, reversals, refunds after roster changes, currency isolation and safe integer boundaries.

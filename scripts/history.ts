@@ -3,6 +3,7 @@ import { join, resolve, dirname } from 'node:path';
 import { parseArgs } from 'node:util';
 import { lockProfile, privateDir } from '../src/client/wa-sync/account.js';
 import { checkpoints, privateWrite, safeRead } from '../src/client/history/checkpoints.js';
+import { diagnosticWriter } from '../src/client/history/diagnostics.js';
 import { groupKey, previewHistory, stageHistory } from '../src/client/history/input.js';
 import { analyzeHistory } from '../src/client/history/run.js';
 import { ollamaProvider } from '../src/providers.js';
@@ -11,7 +12,7 @@ import { historyPlan, historyProposal } from '../src/client/history/plan.js';
 process.umask(0o077);
 const usage = [
   'npm run history -- preview DRAFT --group G --out local/review.json',
-  'npm run history -- analyze DRAFT --group G --approve REVIEW_HASH --out local/report.json [--cpu]',
+  'npm run history -- analyze DRAFT --group G --approve REVIEW_HASH --out local/report.json [--cpu] [--diagnostics]',
   'npm run history -- plan DRAFT --report REPORT --choice MAPPING --out local/plan.json',
   'npm run history -- propose DRAFT --report REPORT --choice DECISION --plan SNAPSHOT --out local/change.json',
   'Inputs must be owner-only regular JSON files. Output is a new file under local/. No networked writes.',
@@ -23,6 +24,7 @@ async function main() {
     options: {
       help: { type: 'boolean', short: 'h' },
       cpu: { type: 'boolean' },
+      diagnostics: { type: 'boolean' },
       group: { type: 'string' },
       approve: { type: 'string' },
       out: { type: 'string' },
@@ -33,7 +35,7 @@ async function main() {
   });
   if (v.help) return console.log(usage);
   const [mode, file] = args;
-  if (v.cpu && mode !== 'analyze') throw Error();
+  if ((v.cpu || v.diagnostics) && mode !== 'analyze') throw Error();
   if (args.length !== 2 || !mode || !file || !v.out) throw Error();
   const out = resolve(v.out);
   const root = resolve(privateDir('local'));
@@ -88,6 +90,7 @@ async function main() {
         approval: v.approve,
         provider: v.cpu ? ollamaProvider('qwen3.5:4b', true, 'cpu') : undefined,
         cache: checkpoints(cacheDir),
+        diagnostic: v.diagnostics ? diagnosticWriter(cacheDir) : undefined,
         current,
         progress: (p) =>
           console.error(

@@ -13,6 +13,11 @@ import { test, expect } from 'vitest';
 import { prepare, parseSource, preview, type Draft } from '../src/client/imports/index.js';
 import { analyzeHistory } from '../src/client/history/run.js';
 import { checkpoints, memoryCheckpoints, safeRead } from '../src/client/history/checkpoints.js';
+import {
+  diagnosticWriter,
+  historyDiagnostic,
+  type HistoryDiagnostic,
+} from '../src/client/history/diagnostics.js';
 import { previewHistory, segment, stageHistory } from '../src/client/history/input.js';
 import { reconcile } from '../src/client/history/reconcile.js';
 import type { ModelRequest, Provider } from '../src/contracts.js';
@@ -204,30 +209,131 @@ test('appending a message preserves whole earlier chunks while refreshing the ta
 });
 
 test('clipped results are split, fully rechecked and reused with no duplicate coverage', async () => {
+  const log: HistoryDiagnostic[] = [];
+  const diagnostic = (attempt: HistoryDiagnostic) => log.push(attempt);
   const d = lines(150),
     cache = memoryCheckpoints(),
     runner = model((rows) => {
       if (rows.length > 48) throw new LocalModelLimit('context');
       return;
     });
-  const out = await analyzeHistory(d, { ...approve(d), provider: runner.provider, cache });
+  const out = await analyzeHistory(d, { ...approve(d), provider: runner.provider, cache, diagnostic });
   expect(out.progress).toMatchObject({ processed: 150, failures: 3, batches: 4, issues: { context: 3 } });
   expect(out.activities[0]?.people[0]?.status).toBe('cancelled');
-  const repeat = await analyzeHistory(d, { ...approve(d), provider: runner.provider, cache });
+  expect(log.map((r) => r.outcome)).toEqual(['context', 'context', 'ok', 'ok', 'context', 'ok', 'ok']);
+  expect(log.filter((r) => r.outcome === 'ok').map((r) => r.trace)).toEqual(out.traces);
+  expect(log.filter((r) => r.pass === 'split')).toHaveLength(6);
+  const repeat = await analyzeHistory(d, { ...approve(d), provider: runner.provider, cache, diagnostic });
   expect(repeat.progress).toMatchObject({ attempts: 0, reused: 4, processed: 150 });
+  expect(log).toHaveLength(7);
+});
+
+test('private diagnostics retain failure and recovery timings without storing a prompt or an error string', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'history-diagnostics-'));
+  try {
+    const path = join(dir, 'diagnostics');
+    const d = lines(6);
+    const diagnostic = diagnosticWriter(dir);
+    const failing = model(() => {
+      throw Error('Ollama request failed. PRIVATE-CANARY');
+    });
+    await expect(
+      analyzeHistory(d, { ...approve(d), provider: failing.provider, diagnostic }),
+    ).rejects.toThrow(/incomplete/);
+    const result = await analyzeHistory(d, { ...approve(d), provider: model().provider, diagnostic });
+    expect(statSync(path).mode & 0o777).toBe(0o700);
+    const files = readdirSync(path).map((f) => join(path, f));
+    expect(files).toHaveLength(3);
+    const records = files.map((file) => {
+      expect(statSync(file).mode & 0o777).toBe(0o600);
+      return safeRead(file) as HistoryDiagnostic;
+    });
+    expect(JSON.stringify(records)).not.toMatch(
+      /PRIVATE-CANARY|Nothing to report|sensitive title|needs a van|Speaker|Ollama|fixture/,
+    );
+    expect(new Set(records.map((d) => d.trace)).size).toBe(3);
+    const failures = records.filter((d) => d.outcome === 'provider');
+    expect(failures.map((d) => d.retry).sort()).toEqual([false, true]);
+    expect(failures.every((d) => d.spans.some((s) => s.operation === 'model' && s.status === 'error'))).toBe(
+      true,
+    );
+    const record = records.find((d) => d.trace === result.traces[0]);
+    expect(record).toMatchObject({ pass: 'initial', outcome: 'ok', targets: 6, flushed: true });
+    expect(record?.spans).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          operation: 'agent',
+          directChild: false,
+          counts: expect.objectContaining({ coverage_input: 6, coverage_targets: 6 }),
+        }),
+        expect.objectContaining({
+          operation: 'model',
+          directChild: true,
+          input: 10,
+          output: 5,
+          durationMs: expect.any(Number),
+        }),
+        expect.objectContaining({
+          operation: 'retrieve_evidence',
+          directChild: true,
+          counts: { messages: 6, linked: 2 },
+        }),
+      ]),
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('diagnostic serialization drops even unexpected free-form attributes, tools and trace identifiers', () => {
+  const secret = 'PRIVATE-CANARY';
+  const trace = {
+    mode: 'local' as const,
+    flushed: false,
+    traceId: secret,
+    spans: [
+      {
+        op: 'gen_ai.execute_tool',
+        name: 'execute_tool ' + secret,
+        status: 'ok' as const,
+        durationMs: 12,
+        spanId: 's',
+        checks: { messages: secret, [secret]: 17, model_guests: 3, linked: -1, attempted: 5 },
+      },
+    ],
+  };
+  const options = { size: 6, depth: 0, retry: false, narrow: true, widened: false };
+  const record = historyDiagnostic(trace, secret, options);
+  expect(record).toMatchObject({
+    pass: 'focused',
+    trace: null,
+    outcome: 'unknown',
+    spans: [{ operation: 'other' }],
+  });
+  expect(record.spans[0]?.counts).toEqual({ model_guests: 3 });
+  expect(JSON.stringify(record)).not.toContain(secret);
+  expect(() => historyDiagnostic({ ...trace, mode: 'sentry' }, secret, options)).toThrow(/local/);
 });
 
 test('a stale grant aborts after inference, before saving the result or sending another batch', async () => {
   const d = lines(400),
     cache = memoryCheckpoints();
   let valid = true;
+  const log: HistoryDiagnostic[] = [];
   const runner = model(() => {
     valid = false;
     return empty;
   });
   await expect(
-    analyzeHistory(d, { ...approve(d), provider: runner.provider, cache, current: () => valid }),
+    analyzeHistory(d, {
+      ...approve(d),
+      provider: runner.provider,
+      cache,
+      current: () => valid,
+      diagnostic: (r) => log.push(r),
+    }),
   ).rejects.toThrow(/expired/);
+  expect(log).toHaveLength(0);
   expect(runner.calls).toHaveLength(1);
   const again = await analyzeHistory(d, { ...approve(d), provider: model().provider, cache });
   expect(again.progress.reused).toBe(0);
