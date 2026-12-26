@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { id, label, requireThat, sources, status, type Plan, type Item, type Proposal } from './plan.js';
 import { expenseSchema, split, increases, validateShares } from './money.js';
 import type { Telemetry } from '../telemetry.js';
+import { sameSubject } from './subject.js';
 
 const changes = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('attendance'), activity: id, person: id, after: status }),
@@ -184,15 +185,7 @@ export function prepare(plan: Plan, input: z.infer<typeof selection>, key: () =>
   const created: Proposal[] = [];
   for (const { item, index, dependsOn } of items) {
     if (!chosen.has(index)) continue;
-    const matches = plan.proposals.filter(
-      ({ item: x }) =>
-        x.kind === item.kind &&
-        (x.kind === 'attendance' && item.kind === 'attendance'
-          ? x.activity === item.activity && x.person === item.person
-          : x.kind === 'task' && item.kind === 'task'
-            ? x.task === item.task
-            : x.kind === 'split' && item.kind === 'split' && x.expense === item.expense),
-    );
+    const matches = plan.proposals.filter(({item:x})=>sameSubject(x,item));
     for (const p of matches) if (p.state === 'pending') p.state = 'stale';
     const entry: Proposal = {
       id: keys[index]!,

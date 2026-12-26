@@ -45,18 +45,23 @@ export function changeOfStay(plan: Plan, chat: Chat, people: Record<string, stri
       a.attendance[person]?.status === 'confirmed' &&
       /\b(?:stay|hotel|accommodation|hostel|room|lodging)\b/i.test(a.title),
   );
-  const dated = stays.map((a) => ({
-    a,
-    days: new Set(
+  const dated = stays.map((a) => {
+    const days=new Set<string>(
       (a.title + ' ' + (a.date ?? '')).toLowerCase().match(new RegExp('\\b' + day + '\\b', 'g')) ?? [],
-    ),
-  }));
+    );
+    if(a.date&&/^\d{4}-\d{2}-\d{2}$/.test(a.date)){
+      const date=new Date(a.date+'T00:00:00Z');
+      if(!Number.isFinite(date.getTime())||date.toISOString().slice(0,10)!==a.date)days.clear();
+      else days.add(date.toLocaleDateString('en-US',{weekday:'long',timeZone:'UTC'}).toLowerCase());
+    }
+    return {a,days};
+  });
   const keep = pair?.[2] ?? only?.[1];
   const remaining = dated.filter((x) => x.days.has(keep!));
   const departed = dated.filter((x) => !x.days.has(keep!));
   if (
     stays.length !== 2 ||
-    dated.some((x) => x.days.size !== 1 || x.a.attendance[person]?.disputed) ||
+    dated.some((x) => x.days.size !== 1 || x.a.attendance[person]?.disputed || x.a.attendance[person]?.reconfirm) ||
     remaining.length !== 1 ||
     departed.length !== 1 ||
     (pair && !departed[0]!.days.has(pair[1]!))

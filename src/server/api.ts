@@ -12,7 +12,7 @@ import {
   simulation,
 } from '../domain/proposals.js';
 import { ask, ledger, organizer, personal, reply } from './workspace.js';
-import { analyze, readCrop, type Vision } from './analysis.js';
+import { analyze, AnalysisFailure, readCrop, runReceipt, type Vision } from './analysis.js';
 import type { Provider } from '../contracts.js';
 
 import type { OrganizerLogin } from './supabase.js';
@@ -21,6 +21,9 @@ import { admit, demoLifetime, publicOperation, reserveDemo } from './public-demo
 
 type Config = {
   publicDemo?: boolean;
+  /** Isolated loopback sandbox with simulated verification and no email or cloud provider. */
+  localSandbox?: boolean;
+  localOcr?: (body: unknown) => Promise<unknown>;
   rateLimit?: boolean;
   login?: OrganizerLogin;
   secret: string;
@@ -98,6 +101,11 @@ async function read(sql: SQL, plan: Plan, query: URLSearchParams) {
 }
 
 export function createApi(db: Store, config: Config) {
+  if (config.localOcr && !config.localSandbox) throw Error('Local OCR is restricted to the sandbox.');
+  if (config.localSandbox && (config.publicDemo || config.login || config.sender || config.dsn ||
+    config.vision || (config.provider && config.provider.name !== 'ollama'))) {
+    throw Error('Local sandbox cannot use external services.');
+  }
   const auth = new Access(config.secret, config.now ?? Date.now, config.sender);
   const run = async (req: Input): Promise<Result> => {
     const [raw = '', args] = req.path.split('?'),
@@ -121,7 +129,7 @@ export function createApi(db: Store, config: Config) {
     const example = showcase(req.method, req.path);
     if (example) return example;
     if (config.publicDemo) {
-      requireThat(publicOperation(req.method, raw), 'demo_operation_unavailable', 404);
+      requireThat(publicOperation(req.method, raw) && !Object.hasOwn(body,'excerpts'), 'demo_operation_unavailable', 404);
       requireThat(Buffer.byteLength(JSON.stringify(body)) <= 8192, 'select_less', 413);
     }
     if (config.rateLimit || config.publicDemo)
@@ -196,18 +204,22 @@ export function createApi(db: Store, config: Config) {
           );
         requireThat(post, 'unknown_operation', 404);
         requireThat(
-          !(await sql.one('select id from whos.plans where owner_id=$1 and demo', [owner])),
+          config.localSandbox || !(await sql.one('select id from whos.plans where owner_id=$1 and demo', [owner])),
           'sign_in_required',
           403,
         );
         await sql.rows('select pg_advisory_xact_lock(hashtext($1))', [owner]);
         const old = await replay(owner);
         if (old) return success(old);
-        const plan = makePlan(auth.digest('plan', owner, operation()), body);
+        const plan = makePlan(auth.digest('plan', owner, operation()), body, config.localSandbox);
         await insert(sql, owner, plan);
         const data = { id: plan.id, revision: 1 };
         await record(owner, plan.id, data);
         return success(data);
+      }
+      if (raw === '/api/local-ocr' && post && owner && config.localOcr && config.localSandbox) {
+        background = () => config.localOcr!(body);
+        return success({});
       }
       if (raw === '/api/vision' && post && owner) {
         requireThat(
@@ -286,17 +298,16 @@ export function createApi(db: Store, config: Config) {
             try {
               const out = await analyze(plan, body, provider, config.dsn);
               await persist({
-                trace: out.trace.traceId,
+                ...runReceipt(out.trace),
                 usage: out.usage,
                 model: out.model,
                 elapsed: auth.now() - start,
                 status: 'review',
-                calls: out.trace.spans.filter((s) => s.op === 'gen_ai.chat').length,
               });
               return { run, ...out };
             } catch (error) {
-              if (error instanceof Problem && error.status === 502)
-                await persist({ status: 'failed', elapsed: auth.now() - start });
+              if (error instanceof AnalysisFailure)
+                await persist({ ...error.report, status: 'failed', elapsed: auth.now() - start });
               throw error;
             }
           };

@@ -213,6 +213,11 @@ test('isolate two public visitors, reset one, expire all its links and remove on
     ...['analyze', 'excerpts', 'contacts', 'evidence', 'participants'].map((v) => page + '/' + v),
   ])
     expect((await send('POST', path, a.token)).status).toBe(404);
+  expect((await send('POST',page+'/proposals',a.token,{
+    revision:2,changes:[{kind:'attendance',person:'aman',activity:'fri',after:'cancelled'}],
+    select:[0],reason:'Reviewed',proof:[{ref:'r1',app:'whatsapp'}],
+    excerpts:[{ref:'r1',text:'Private',approved:true}],
+  })).status).toBe(404);
   expect((await send('POST', page + '/ask', a.token, { question: 'a'.repeat(8192) })).status).toBe(413);
   const op = randomUUID();
   const reset = await send('POST', page + '/reset', a.token, { revision: 2 }, op);

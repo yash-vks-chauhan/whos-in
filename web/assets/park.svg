@@ -1,0 +1,87 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 240" fill="none">
+<defs>
+  <linearGradient id="sky" x1=".6" x2=".65" y2="1">
+    <stop stop-color="#bbded7"/><stop offset=".63" stop-color="#f9ebbc"/><stop offset="1" stop-color="#fece94"/>
+  </linearGradient>
+  <linearGradient id="fade">
+    <stop stop-color="#d9ede4"/><stop offset=".3" stop-color="#d9ede4"/><stop offset=".55" stop-color="#d9ede4" stop-opacity=".06"/><stop offset=".72" stop-color="#d9ede4" stop-opacity="0"/>
+  </linearGradient>
+  <filter id="noise" width="100%" height="100%" x="0" y="0">
+    <feTurbulence type="fractalNoise" baseFrequency=".65" numOctaves="3" stitchTiles="stitch"/>
+  </filter>
+  <g id="bush">
+    <path d="M-51 0Q-50-13-37-16Q-36-27-24-26Q-15-46 0-40Q15-42 20-26Q36-31 40-10Q47-9 52 0" fill="currentColor"/>
+    <path d="M-17-25l7-4-4 6m28 11 5-6-1 7M-31-9l-5-7 8 5" fill="#ffe193" opacity=".35"/>
+  </g>
+  <g id="twig" fill="currentColor">
+    <path d="M0 0q21 14 38 8L4-2zM11 3Q18-5 31-3Q23 5 11 3M20 6q13 2 13 12Q22 15 20 6M35 8q12-7 21 0Q45 12 35 8"/>
+  </g>
+  <path id="cloud" d="M0 15q6-5 22-5q4-11 25-7q12-9 29 0q8-1 12 6q15-4 26 6" fill="#fff9e4"/>
+  <g id="window" stroke="#ffe1a6" stroke-width="3">
+    <path d="M0 0v5m6-5v5m6-5v5M0 10v5m6-5v5m6-5v5M0 20v5m6-5v5m6-5v5"/>
+  </g>
+</defs>
+<path fill="url(#sky)" d="M0 0h1200v240H0z"/>
+<circle cx="868" cy="91" r="53" fill="#ffe79c"/>
+<circle cx="868" cy="91" r="42" fill="#fff5cb"/>
+<use href="#cloud" transform="translate(537 71) scale(1.1 .75)" opacity=".7"/>
+<use href="#cloud" transform="translate(717 27) scale(.62 .56)" opacity=".72"/>
+<use href="#cloud" transform="translate(885 54) scale(.86 .85)" opacity=".7"/>
+<path d="M824 105l63-2-44 3m-14-13 41-2 11 3" fill="#ffd097"/>
+<path d="M492 154q154-84 261-32q66-40 169-10q115-37 237 22v29" fill="#f7ca92"/>
+<!-- Distant city along the river -->
+<path fill="#bdbea0" d="M494 156v-21h59v-23h24v12h22V98h22v12h13V95h23v-9h8V70h20v54h12v-24h13v-8h14v29h32V76h13v-7h15v34h19v26h18v-18h25v18h15v-6h46v3h22V93h42v13h25V88h22v68"/>
+<path d="M660 71h28l-5-5h-16zM770 67l6-23 2 23" fill="#909f86"/>
+<path fill="#82a698" d="M528 158v-23h51v-18h20v12h31v-22h19v40h19v-19h25v-7h17V81h11v-7h13v52h17v-16h9v-6h21v35h17v-13h12v-17h24v26h32v-5h14v-13h31v-17h20v48h11V91h22v28h36v41"/>
+<use href="#window" x="715" y="88"/><use href="#window" x="765" y="111"/><use href="#window" x="816" y="117"/><use href="#window" x="886" y="120"/><use href="#window" x="947" y="97"/>
+<path d="M562 156l50-5 65 4 22-10 84 7 47-5 83 5 86-12 64 13v32H562z" fill="#49897c"/>
+<path d="M380 157h775v83H380z" fill="#79b7aa"/>
+<path fill="#ffdc9e" d="M829 158h93l-19 3 12 4-63 1-17-4m-29 9h81l-43 4h-19zm-5 11h85l-14 6-44-1-4-3"/>
+<path stroke="#d4e1bd" stroke-width="2" stroke-linecap="round" d="M645 166h55m-16 33h46m-5-29h35m8 36h34m-29-12h18m-94-11h62m-85-4h-55m200-13h38"/>
+<g fill="#336c62">
+  <path d="M472 158q50-18 134-16t139 13v12l-10-2q-28-21-63-4v26h-13v-26q-45-22-89 6v35h-16v-32q-43-16-82 7z"/>
+  <path d="M462 144q119-37 290 4v4q-161-37-290-4"/>
+  <path d="M660 139h3v12h-3zM718 143h3v12h-3zM590 134h3v12h-3zM623 136h3v13h-3zM688 141h3v12h-3z"/>
+</g>
+<use href="#bush" x="974" y="165" color="#6b9b5b"/><use href="#bush" transform="translate(922 172) scale(.82 .73)" color="#91ae55"/>
+<use href="#bush" transform="translate(985 176) scale(1.65 1)" color="#427b56"/><use href="#bush" transform="translate(1112 174) scale(2 1.6)" color="#235f51"/>
+<path d="M429 240q89-45 236-31t239-37q75-23 296 3v65" fill="#a0b859"/>
+<path d="M673 240q134-6 218-43c46-22 127-11 142-30l35 3q-1 16-111 32t-146 38" fill="#f2ca82"/>
+<path d="M817 240q77-39 231-49t152-19v68" fill="#5b954f"/>
+<path d="M921 224q45-29 142-19l65-17 70-2v48" fill="#36764c"/>
+<path d="M876 207h158l33 10H904z" fill="#3d7249"/>
+<!-- Park bench -->
+<g transform="translate(916 154) skewX(-6)">
+  <path d="M8 13v43m89-43v43M-5 26v29m88-29v30M6 35H-6v-7H6m90 4h-9v-5h9" stroke="#194c43" stroke-width="5"/>
+  <path d="M-7 39h93l16-6H8z" fill="#ffbd5f"/><path d="M-8 39h96v5h-96zm96 0 14-6v5l-14 6" fill="#b64d30"/>
+  <path d="M4 6h100v10H4zm0 13h100v8H4z" fill="#df6640"/>
+  <path d="M4 6h100M4 19h100" stroke="#ffae67" stroke-width="2"/>
+</g>
+<!-- Shade tree and bicycle -->
+<path fill="#253f38" d="M1085 201q37-32 28-92l-31-35-97-22 104 11 23 22-21-85h41l-3 100 71-74v22l-63 69q-18 48 33 85l-43-8-12 9z"/>
+<use href="#bush" transform="translate(1080 52) scale(2.24 2.76)" color="#568847"/>
+<use href="#bush" transform="translate(1010 45) scale(1.4 1.36)" color="#58924f"/>
+<use href="#bush" transform="translate(1145 72) scale(3.2 3.15)" color="#2f7051"/>
+<use href="#bush" transform="translate(1121 63) scale(2.3 1.67)" color="#1f5648"/>
+<use href="#bush" transform="translate(1202 91) scale(1.47 1.79)" color="#17463f"/>
+<use href="#twig" color="#14453c" transform="translate(1117 80) rotate(188) scale(1.9)"/>
+<use href="#twig" color="#14453c" transform="translate(1067 66) rotate(146) scale(1.07)"/>
+<use href="#twig" color="#2e7150" transform="translate(1028 48) rotate(144)"/>
+<use href="#twig" color="#14453c" transform="translate(1164 86) rotate(72)"/>
+<path fill="#18443a" d="M1022 214q76-8 148-3l-10 4-80 2"/>
+<g stroke-linecap="round" stroke-linejoin="round">
+  <g stroke="#193c38" stroke-width="3.8"><circle cx="1052" cy="193" r="20"/><circle cx="1119" cy="193" r="20"/></g>
+  <g stroke="#f8ba57" stroke-width="3.5">
+    <path d="M1052 193l17-25 10 25h-27l18-25 34-2-25 27-15-35m55 35-22-44h-9"/>
+    <path stroke="#235349" d="M1057 158h14m16-8h16m-24 43 8 5h5"/>
+  </g>
+  <path fill="#e48b47" d="M1107 155h20l-2 14h-12z"/>
+  <path d="M1117 154q-12-8-2-10m3 13q10-12 13-9" stroke="#ffd883" stroke-width="4"/>
+  <path d="M806 57q6-2 11 4q1-6 9-8m72-21q5-5 9 1q3-4 8-5m-28-8q-6 0-7 5q-3-5-8-3" stroke="#4b7666" stroke-width="1.7"/>
+</g>
+<use href="#bush" transform="translate(1190 240) scale(1.7 1.8)" color="#17493e"/>
+<use href="#twig" color="#193f35" transform="translate(1017 246) rotate(-127) scale(1.24)"/>
+<use href="#twig" color="#1d5145" transform="translate(1024 244) rotate(-65) scale(.99)"/>
+<path fill="url(#fade)" d="M0 0h1200v240H0z"/>
+<path filter="url(#noise)" opacity=".115" d="M0 0h1200v240H0z"/>
+</svg>

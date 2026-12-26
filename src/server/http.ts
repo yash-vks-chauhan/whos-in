@@ -1,7 +1,8 @@
 import { createServer } from 'node:http';
 import type { createApi } from './api.js';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 
-export function httpServer(api: ReturnType<typeof createApi>) {
+export function httpServer(api: ReturnType<typeof createApi>, site?: (req: IncomingMessage, res: ServerResponse) => boolean) {
   const buckets = new Map<string, { until: number; count: number }>();
   return createServer({ requestTimeout: 30000, headersTimeout: 10000 }, async (req, res) => {
     const path = req.url ?? '',
@@ -14,10 +15,11 @@ export function httpServer(api: ReturnType<typeof createApi>) {
       res.end(JSON.stringify(data));
     };
     try {
+      if (site?.(req, res)) return;
       const address = req.socket.remoteAddress ?? 'unknown',
         now = Date.now();
       for (const [key, b] of buckets) if (b.until <= now) buckets.delete(key);
-      const expensive = /\/(auth\/start|verification\/start|analyze|vision|demos)(?:\?|$)/.test(path);
+      const expensive = /\/(auth\/start|verification\/start|analyze|vision|local-ocr|demos)(?:\?|$)/.test(path);
       const bucketKey = address + (expensive ? ':limited' : '');
       const bucket = buckets.get(bucketKey) ?? { until: now + 60000, count: 0 };
       buckets.set(bucketKey, bucket);
@@ -26,7 +28,8 @@ export function httpServer(api: ReturnType<typeof createApi>) {
       let size = 0;
       for await (const part of req) {
         size += part.length;
-        if (size > (path === '/api/vision' ? 1450000 : 350000)) return send(413, { error: 'select_less' });
+        const limit = path === '/api/local-ocr' ? 8_400_000 : path === '/api/vision' ? 1450000 : 350000;
+        if (size > limit) return send(413, { error: 'select_less' });
         chunks.push(part);
       }
       if (size && !/^application\/json(?:;|$)/i.test(req.headers['content-type'] ?? ''))

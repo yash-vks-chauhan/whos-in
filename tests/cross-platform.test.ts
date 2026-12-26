@@ -52,6 +52,52 @@ test('a standalone correction must identify two existing stays and no other acti
   expect(check('Only staying Saturday night now')).toMatchObject({ changes: [], review: ['a'] });
 });
 
+test('a single self-reply is discarded, then the verified booking rule independently proposes one change',async()=>{
+  const plan=goa('trip');
+  const original=structuredClone(plan);
+  const fixture=offline();
+  // Reproduces the observed local model error. Even a conflicting
+  // confirmation or an extra guest in that answer must have no effect.
+  const known='m001';
+  let anchor=known;
+  const model:Provider={...fixture,async complete(req){
+    const answer=await fixture.complete(req);
+    if(req.history.length)answer.text=JSON.stringify({
+      activities:[{id:anchor,label:'Friday'}],
+      updates:[{id:known,activityId:anchor,status:'confirmed',guests:3}],
+    });
+    return answer;
+  }};
+  const input={revision:1,reviewed:true,people:{P1:'aman'},chat:{messages:[{id:known,author:'P1',text:'Friday nahi, Saturday hi aaunga'}]}};
+  const out=await analyze(plan,input,model);
+  expect(out.rejectedSelfReply).toBe(true);
+  expect(out.roster.activities).toEqual([]);
+  expect(out.changes).toEqual([{kind:'attendance',activity:'fri',person:'aman',after:'cancelled'}]);
+  expect(out.preview?.items[1]?.item.required.slice().sort()).toEqual(['neha','priya','rahul']);
+  expect(out.trace.spans.some(s=>s.checks?.rejected_self_reply===1)).toBe(true);
+  expect(out.trace.spans.filter(s=>s.op==='gen_ai.chat')).toHaveLength(2);
+  for(const body of [{...input,people:{}},{...input,chat:{messages:[{id:known,author:'P1',text:'If it works I can come'}]}}]){
+    const unknown=await analyze(plan,body,model);
+    expect(unknown.review).toContain(known);
+    expect(unknown.changes).toEqual([]);
+    expect(unknown.roster.activities).toEqual([]);
+  }
+  anchor='unseen';
+  await expect(analyze(plan,input,model)).rejects.toThrow('analysis_failed_retry');
+  expect(plan).toEqual(original);
+});
+test('standalone changes stop on a calendar conflict, invalid date or unconfirmed reschedule',()=>{
+  const plan=goa('trip');
+  const check=()=>changeOfStay(plan,{messages:[{id:'m1',author:'P1',text:'Friday nahi, Saturday hi aaunga'}]},{P1:'aman'});
+  for(const date of ['2027-01-16','2027-02-31']){
+    plan.activities.fri!.date=date;
+    expect(check()).toMatchObject({review:['m1'],changes:[]});
+  }
+  plan.activities.fri!.date='2027-01-15';
+  plan.activities.sat!.attendance.aman!.reconfirm=true;
+  expect(check()).toMatchObject({review:['m1'],changes:[]});
+});
+
 test('the analysis request carries only selected source data, never a sender label or private mapping', async () => {
   const plan = goa('trip'),
     model = offline();

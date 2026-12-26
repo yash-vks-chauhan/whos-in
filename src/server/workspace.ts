@@ -225,6 +225,11 @@ export function reply(plan: Plan, person: string, body: unknown) {
 }
 
 const revision = z.int().positive();
+const approvedExcerpt = z.strictObject({
+  ref: id,
+  text: z.string().trim().min(1).max(1200),
+  approved: z.literal(true),
+});
 const organizerCommands = {
   participants: z.strictObject({ revision, participant }),
   identify: z.strictObject({ revision, guest: id, name: label }),
@@ -246,13 +251,11 @@ const organizerCommands = {
   tasks: z.strictObject({ revision, id, title: label, activity: id, due: label.optional(), sources }),
   questions: z.strictObject({ revision, id, person: id, question: label }),
   evidence: evidence.extend({ revision }),
-  excerpts: z.strictObject({
-    revision,
-    ref: id,
-    text: z.string().trim().min(1).max(1200),
-    approved: z.literal(true),
+  excerpts: approvedExcerpt.extend({ revision }),
+  proposals: selection.extend({
+    proof: references.optional(),
+    excerpts: z.array(approvedExcerpt).min(1).max(30).optional(),
   }),
-  proposals: selection.extend({ proof: references.optional() }),
   'import-payment': z.strictObject({
     revision,
     id,
@@ -364,12 +367,28 @@ export async function organizer(sql: SQL, plan: Plan, verb: string, body: unknow
       break;
     }
     case 'proposals': {
-      const { proof, ...input } = parse(verb);
+      const { proof, excerpts, ...input } = parse(verb);
+      if (excerpts) {
+        const available = new Set(proof?.map(s => s.ref));
+        // Consent is per new reference. Never replace a previous excerpt by
+        // resubmitting its reference with an unrelated proposal.
+        for (const row of excerpts) {
+          requireThat(!plan.evidence[row.ref] && available.delete(row.ref),'review_excerpts');
+        }
+      }
       if (proof) {
         const attached = register(plan, proof);
         input.sources = sources.parse([...new Set([...input.sources, ...attached])]);
       }
       const created = prepare(plan, input, token);
+      // The proposal, references and opted-in text share one transaction.
+      // Body text stays out of the plan snapshots and operation receipts.
+      for(const row of excerpts ?? []) {
+        await sql.rows(
+          'insert into whos.excerpts(plan_id,ref,body,saved_revision) values($1,$2,$3,$4)',
+          [plan.id,row.ref,row.text,plan.revision+1],
+        );
+      }
       return { proposals: created.map(({ id, version, state }) => ({ id, version, state })) };
     }
     case 'import-payment': {

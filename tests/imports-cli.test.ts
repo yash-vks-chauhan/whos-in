@@ -14,6 +14,7 @@ import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { chatSchema } from '../src/chat.js';
 import { prepare, preview, readImport } from '../src/client/imports/index.js';
+import { readScreenshot } from '../scripts/local-ocr.js';
 
 function workspace(run: (dir: string) => void) {
   const dir = mkdtempSync(join(tmpdir(), 'whos-in-import-test-'));
@@ -83,7 +84,8 @@ test('errors omit paths, message content, author values, and raw parse errors', 
 // Optional integration test because the platform SDK is not available on all hosts.
 test.runIf(process.platform === 'darwin' && process.env.RUN_VISION_TEST === '1')(
   'offline Vision recognizes generated screenshot text, still requiring speaker review',
-  () => {
+  async () => {
+    let image='';
     workspace((dir) => {
       const png = join(dir, 'example.png');
       execFileSync('/usr/bin/swift', ['-', png], {
@@ -99,11 +101,21 @@ canvas.unlockFocus()
 try NSBitmapImageRep(data:canvas.tiffRepresentation!)!.representation(using:.png,properties:[:])!.write(to:URL(fileURLWithPath:CommandLine.arguments[1]))`,
       });
       const d = prepare([readImport(png)]);
+      image=readFileSync(png,'base64');
       expect(d.messages.map((m) => m.text)).toEqual(['Sunday picnic at noon?', 'Count me in!']);
       expect(preview(d).blocked).toEqual(['r1 needs review', 'r2 needs review']);
     });
+    // The browser sends an opt-in PNG to loopback. Neither the input path
+    // nor the generated file exists when the stdin OCR path runs.
+    await expect(readScreenshot({png:image,reviewed:false})).rejects.toThrow();
+    await expect(readScreenshot({png:Buffer.from('not a PNG image').toString('base64'),reviewed:true})).rejects.toThrow(/expected_png/);
+    const reading=readScreenshot({png:image,reviewed:true});
+    await expect(readScreenshot({png:image,reviewed:true})).rejects.toThrow(/agent_busy/);
+    const draft=prepare([await reading]);
+    expect(draft.messages.map(m=>m.text)).toEqual(['Sunday picnic at noon?', 'Count me in!']);
+    expect(preview(draft).blocked).toEqual(['r1 needs review','r2 needs review']);
   },
-  120_000,
+  240_000,
 );
 
 test('match keeps identity decisions local and requires approval for a separate anonymized request', () => {

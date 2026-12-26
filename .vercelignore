@@ -13,3 +13,6 @@ bench/
 examples/
 scenarios/
 scripts/
+output/
+.playwright-cli/
+dist/

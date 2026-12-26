@@ -10,7 +10,29 @@ import { id, requireThat, type Plan, Problem } from '../domain/plan.js';
 import { paymentClaims } from '../domain/payment-claims.js';
 import { changeOfStay } from '../domain/changes.js';
 import { references } from '../domain/evidence.js';
+import { reasonFor } from '../model-failure.js';
 import { simulate, type Preview } from '../domain/proposals.js';
+
+// Run history stores only an allowlisted timeline. Never persist provider
+// errors, proposal text, original messages, tool arguments or arbitrary tags.
+export function runReceipt(trace:TraceSummary){
+  const tools=new Set(['resolve_identity','retrieve_evidence','detect_conflicts','simulate_change','calculate_expenses','request_approval']);
+  const spans=trace.spans.filter(s=>['gen_ai.invoke_agent','gen_ai.chat','gen_ai.execute_tool'].includes(s.op)).map(s=>{
+    const tool=s.name.replace(/^execute_tool /,'');
+    const name=s.op==='gen_ai.invoke_agent'?'Planning agent':s.op==='gen_ai.chat'?'Model call':tools.has(tool)?tool:'Planning tool';
+    return {op:s.op,name,status:s.status,durationMs:s.durationMs,
+      ...(s.usage?{usage:{input:s.usage.input,output:s.usage.output}}:{})};
+  });
+  return {trace:trace.traceId,mode:trace.mode,flushed:trace.flushed,spans,calls:spans.filter(s=>s.op==='gen_ai.chat').length};
+}
+export class AnalysisFailure extends Problem{
+  readonly report;
+  constructor(error:unknown,trace:TraceSummary){
+    const limited=error instanceof Problem&&error.code==='select_shorter_excerpt';
+    super(limited?422:502,limited?'select_shorter_excerpt':'analysis_failed_retry');
+    this.report={...runReceipt(trace),reason:limited?'budget':reasonFor(error)};
+  }
+}
 
 const analysis = z.strictObject({
   chat: chatSchema,
@@ -90,6 +112,7 @@ export function analyze(plan: Plan, body: unknown, provider: Provider, dsn?: str
       return { ...c, review: needsReview, from, to, proof: provenance(c.sources) };
     });
     const citations: string[][] = [];
+    let rejectedSelfReply=false;
     const stay = changeOfStay(plan, v.chat, v.people);
     review.push(...stay.review);
     try {
@@ -128,11 +151,15 @@ export function analyze(plan: Plan, body: unknown, provider: Provider, dsn?: str
           }
         }
         t.annotate({
+          'plan.stay_updates':stay.changes.length,
           'plan.matches_to_review': review.length,
           'plan.payment_reports': claims.length,
           'plan.payment_sources': claims.reduce((n, c) => n + c.proof.length, 0),
           'plan.preview_items': preview?.items.length ?? 0,
         });
+      },undefined,source=>{
+        rejectedSelfReply=true;
+        if(!stay.sources.includes(source)&&!review.includes(source))review.push(source);
       });
       summary = await trace.finish();
       return {
@@ -141,6 +168,7 @@ export function analyze(plan: Plan, body: unknown, provider: Provider, dsn?: str
         model,
         facts,
         claims,
+        rejectedSelfReply,
         review,
         changes,
         citations: citations.map((sources) => ({ sources, proof: provenance(sources) })),
@@ -149,9 +177,9 @@ export function analyze(plan: Plan, body: unknown, provider: Provider, dsn?: str
         revision: v.revision,
       };
     } catch (err) {
-      await trace.finish();
-      if (err instanceof Problem) throw err;
-      throw new Problem(502, 'analysis_failed_retry');
+      const stopped=await trace.finish();
+      if (err instanceof Problem&&err.code!=='select_shorter_excerpt') throw err;
+      throw new AnalysisFailure(err,stopped);
     }
   });
 }

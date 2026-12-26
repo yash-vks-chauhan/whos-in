@@ -9,7 +9,7 @@ import { reservationReplies } from './signup-runs.js';
 
 export async function runAgent(chat: Chat, model: Provider, trace: Telemetry,
   review?: (roster: ReturnType<typeof detectConflicts>, trace: Telemetry) => void,
-  breaks?: ReadonlySet<string>) {
+  breaks?: ReadonlySet<string>, onRejectedSelfReply?: (source: string) => void) {
   return trace.run(async () => {
     const request = modelRequest();
     const replies: Pick<ModelReply,'usage'|'model'>[] = [];
@@ -51,6 +51,8 @@ export async function runAgent(chat: Chat, model: Provider, trace: Telemetry,
     } else {
       request.history.push({ reply:first, outputs:[JSON.stringify(evidence)] });
       request.instructions = interpretation;
+      if (onRejectedSelfReply && evidence.length === 1)
+        request.instructions += '\nThere is only one message. It cannot reply to itself. Report no attendance updates. If it is a follow-up to an earlier booking, report no new invitation either. The planner checks existing bookings separately.';
       proposal = parseProposal(await ask(request));
       if (!proposal.activities.length && !proposal.updates.length && reservationReplies(chat.messages).size) {
         const audit = { ...request, instructions: interpretation +
@@ -60,7 +62,20 @@ export async function runAgent(chat: Chat, model: Provider, trace: Telemetry,
       }
     }
     const roster = trace.tool('detect_conflicts', () => {
-      const result = detectConflicts(chat, ids, proposal, breaks);
+      // A single message cannot be both an invitation and its own reply.
+      // Only the plan-aware importer can route this case for independent
+      // review. Keep the original proposal for diagnosis, discard every
+      // model claim in this case, and never relax general evidence checks.
+      const only=chat.messages.length===1?chat.messages[0]:undefined;
+      const selfReply=only && !only.replyTo && proposal.activities.length===1 &&
+        proposal.activities[0]?.id===only.id && proposal.updates.length===1 &&
+        proposal.updates[0]?.id===only.id && proposal.updates[0].activityId===only.id;
+      if(selfReply&&onRejectedSelfReply){
+        onRejectedSelfReply(only.id);
+        trace.annotate({'plan.rejected_self_reply':1});
+      }
+      const grounded=selfReply&&onRejectedSelfReply?{activities:[],updates:[]}:proposal;
+      const result = detectConflicts(chat, ids, grounded, breaks);
       const polls = new Set(chat.messages.filter(m => isExportedPoll(m.text)).map(m => m.id));
       const lists = new Set(chat.messages.filter(m => isSharedList(m.text)).map(m=>m.id));
       // Count final decisions sharing one source, including a withdrawal
@@ -72,7 +87,7 @@ export async function runAgent(chat: Chat, model: Provider, trace: Telemetry,
       const withdrawals = new Set(proposal.updates.filter(u=>u.status==='cancelled').map(u=>u.id));
       trace.annotate({
         'plan.paired_changes': paired.size,
-        'plan.venue_introductions': proposal.activities.length - result.activities.length,
+        'plan.venue_introductions': grounded.activities.length - result.activities.length,
         'plan.restored_withdrawals': [...paired].filter(id=>!withdrawals.has(id)).length,
         'plan.aggregate_polls': polls.size,
         'plan.shared_list_updates': proposal.updates.filter(u=>lists.has(u.id)).length,

@@ -6,6 +6,7 @@ import { httpServer } from './http.js';
 import { database } from './db.js';
 import { smtp, token } from './auth.js';
 import { claudeVision } from './analysis.js';
+import { webSite } from './site.js';
 
 async function main() {
   if (existsSync('.env')) process.loadEnvFile();
@@ -41,10 +42,15 @@ async function main() {
           vision: process.env.API_CLOUD_VISION === 'yes' ? claudeVision : undefined,
         },
   );
-  const server = httpServer(api);
+  const web = process.argv.includes('--web');
+  const server = httpServer(api, web ? webSite(process.env.API_DEMO_ONLY === 'yes' ? { mode: 'public' } : {
+    mode: 'connected',
+    analysis: provider === 'off' ? undefined : provider === 'ollama' ? 'device' : 'cloud',
+    email: Boolean(smtp() || supabaseLogin()),
+  }) : undefined);
   const port = Number(process.env.PORT ?? 4317);
   server.listen(port, '127.0.0.1', () =>
-    console.log('Who’s In? API listening on http://127.0.0.1:' + port + '/api/health'),
+    console.log('Who’s In? listening on http://127.0.0.1:' + port + (web ? '/' : '/api/health')),
   );
   for (const signal of ['SIGTERM', 'SIGINT']) process.once(signal, () => server.close(() => void db.close()));
 }

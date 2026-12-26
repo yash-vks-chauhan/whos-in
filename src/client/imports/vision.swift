@@ -10,8 +10,11 @@ struct Line: Encodable {
     var cropped: Bool
 }
 let fast = CommandLine.arguments.count == 3 && CommandLine.arguments[2] == "--fast"
-guard CommandLine.arguments.count == 2 || fast,
-      let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: CommandLine.arguments[1]) as CFURL, nil),
+guard CommandLine.arguments.count == 2 || fast else { exit(1) }
+let input = CommandLine.arguments[1]
+let sourceRef = input == "-" ? CGImageSourceCreateWithData(FileHandle.standardInput.readDataToEndOfFile() as CFData, nil)
+    : CGImageSourceCreateWithURL(URL(fileURLWithPath: input) as CFURL, nil)
+guard let source = sourceRef,
       CGImageSourceGetCount(source) == 1,
       let info = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
       let width = info[kCGImagePropertyPixelWidth] as? Int,

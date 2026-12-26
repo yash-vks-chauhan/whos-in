@@ -2,20 +2,32 @@
 
 Who needs a cab and who’s coming to dinner? Neha and Aman each reply “Me”. Change only the reply links and the headcounts stay the same, but the **people switch places**. Remove the links and neither answer is enough to book a seat.
 
-Who’s In? is a command-line planning agent that reconstructs attendance from a selected conversation. It returns a **preview for human review** with source message IDs, changes of mind, unnamed guests and clarification questions. The headless API saves decisions and approved excerpts, scopes participant replies and keeps a shared expense unchanged until everyone paying more approves. There is no frontend.
+Who’s In? turns a selected conversation into a **plan for human review**. The organizer can check who changed their mind, inspect a reply, ask a follow-up or try a different split. Participants get individual links. The bill stays unchanged until everyone paying more approves their own increase.
 
-**[Read the published Sentry entry](https://dev.to/yash_chauhan_777/sentry-showed-zero-issues-why-did-my-agent-count-raj-twice-5ach)** · **[Watch the 100-second video](https://whos-in-seven.vercel.app/evidence/whos-in.mp4)** · **[Try the public API](https://whos-in-seven.vercel.app/api/replay)**
+**Publication on hold.** The original DEV article was deleted. [Watch the 100-second backend video](https://whos-in-seven.vercel.app/evidence/whos-in.mp4) · [Try the public API](https://whos-in-seven.vercel.app/api/replay)
 
 Open the [pottery case](https://whos-in-seven.vercel.app/api/replay/pottery) and the [clinic case](https://whos-in-seven.vercel.app/api/replay/clinic) in a browser. Look at `compare` in each JSON response. Replaying the old model proposal through today's rules fixes the clinic booking. Pottery needs a corrected proposal too. The public demo uses recorded model responses and reruns the planning rules on fictional data. It cannot send mail or process a personal chat.
 
 ## Start with the Goa trip
 
-For a full group export, follow the [private history workflow](docs/history.md). It covers up to 20,000 records per draft, reuses verified local model results across retries, and prepares reviewed proposals for the backend.
-
-Use Node.js 22.14+ and npm. These commands work without a cloud model, a mail sender or an external database.
+Use Node.js 22.14 or later. Open the [local planner](http://127.0.0.1:4321/) after running these commands.
 
 ```sh
 npm ci
+npm run app
+```
+
+Click **Review changes** on the fictional Goa trip. Aman's Friday cancellation raises the other guests' proposed shares from ₹1,500 to ₹2,000. Review the source message, change the room total and check who needs to approve. Use **Invite** to try the experience from a participant's phone-sized view. Open [Trace lab](http://127.0.0.1:4321/trace) for the recorded Sentry examples and interactive comparisons.
+
+The default app binds to this computer, uses a disposable database and simulates verification. It ignores the project's `.env`. The sample needs no API key. Analyzing your own selection separately requires local Ollama with `qwen3.5:4b`. Read the [browser guide](docs/web.md) before importing messages, enabling accounts or using persistent storage. The hosted API linked above runs separately and does not serve this frontend.
+
+## Run the backend checks
+
+For a full group export, follow the [private history workflow](docs/history.md). It covers up to 20,000 records per draft, reuses verified local model results across retries, and prepares reviewed proposals for the backend.
+
+After installing dependencies, run these commands from the repository root. The last command reads local server settings.
+
+```sh
 npm run check
 npm run demo
 npm run serve
@@ -23,7 +35,7 @@ npm run serve
 
 The demo asks “What if Aman comes Saturday and Priya checks us in on Friday?” It compares the answer with a structured preview and checks that the plan stays unchanged. It then tests a cancellation, an accepted task, a decline, fresh verification, concurrent final votes and an identical retry. The demo uses disposable PGlite and a simulated inbox. No messages are sent. The separate server listens on the loopback interface and keeps its own database across restarts.
 
-- Local copies of the [video](docs/evidence/whos-in.mp4), [text transcript](docs/evidence/demo-transcript.txt) and [published article](docs/submission.md) are included.
+- Local copies of the [video](docs/evidence/whos-in.mp4), [text transcript](docs/evidence/demo-transcript.txt) and [archived draft](docs/submission.md) are included.
 - [Sync selected WhatsApp groups](docs/whatsapp-sync.md) with `npm run whatsapp:sync` or `WhatsApp Sync.command` on Mac. Pair a test account locally and type `select CODE` for each group. New text is collected while the command runs. Review the account access and unofficial client risks before pairing.
 - [Add selected WhatsApp messages on a Mac](docs/imports.md#add-whatsapp-messages-without-re-exporting). Copy a block with sender names and timestamps, open `Import WhatsApp.command` and reuse a group code for later replies.
 - [Prepare and anonymize a chat locally](docs/imports.md) from WhatsApp, Telegram, Instagram, Messenger, pasted messages or a screenshot.

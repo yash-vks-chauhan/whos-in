@@ -12,3 +12,5 @@ local/
 .wwebjs_auth/
 .wwebjs_cache/
 .whos-in/
+output/
+.playwright-cli/

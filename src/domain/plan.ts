@@ -159,9 +159,9 @@ export function goa(key: string) {
       title: 'Goa weekend',
       participants: people.map((id) => ({ id, name: id[0]!.toUpperCase() + id.slice(1) })),
       activities: [
-        { id: 'fri', title: 'Friday hotel', destination: 'Goa' },
-        { id: 'sat', title: 'Saturday hotel' },
-        { id: 'ride', title: 'Airport cab' },
+        { id: 'fri', title: 'Friday hotel', destination: 'Goa', date: '2027-01-15', time: '14:00', venue: 'Palolem Beach' },
+        { id: 'sat', title: 'Saturday hotel', date: '2027-01-16', time: '14:00', venue: 'Palolem Beach' },
+        { id: 'ride', title: 'Airport cab', date: '2027-01-17', time: '09:30', venue: 'Hotel lobby' },
       ],
     },
     true,

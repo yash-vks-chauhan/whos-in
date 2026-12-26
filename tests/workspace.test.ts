@@ -102,6 +102,50 @@ test('Goa full HTTP journey including simultaneous votes, retries and isolated r
   }
 }, 20000);
 
+test('only explicitly approved proposal excerpts reach organizer history, atomically and once', async () => {
+  const host = await login('organizer@example.invalid');
+  const created = await call('plans', host, {
+    title:'Supper',participants:[{id:'n',name:'Nia'}],activities:[{id:'a',title:'Dinner'}],
+  });
+  const path='plans/'+created.id;
+  const input={
+    revision:1,changes:[{kind:'attendance',person:'n',activity:'a',after:'confirmed'}],
+    select:[0],reason:'Reviewed response',
+    proof:[{ref:'anchor',app:'whatsapp'},{ref:'response',app:'whatsapp',parent:'anchor'}],
+  };
+  const excerpt={ref:'response',text:'Example only · private excerpt marker',approved:true};
+  for(const excerpts of [[{...excerpt,approved:false}],[{...excerpt,approved:undefined}],[{...excerpt,text:'a'.repeat(1201)}]]){
+    await call(path+'/proposals',host,{...input,excerpts},400);
+  }
+  for(const excerpts of [[{...excerpt,ref:'other'}],[excerpt,excerpt]]){
+    await call(path+'/proposals',host,{...input,excerpts},422);
+  }
+  await call(path+'/proposals',host,{...input,excerpts:[excerpt],select:[9]},422);
+  const before=await call(path,host);
+  expect(before.plan).toMatchObject({revision:1,proposals:[],evidence:{}});
+  expect(before.excerpts).toEqual({});
+  const body={...input,excerpts:[excerpt]};
+  const op=token();
+  const first=await call(path+'/proposals',host,body,200,'POST',op);
+  expect(await call(path+'/proposals',host,body,200,'POST',op)).toEqual(first);
+  expect(JSON.stringify(first)).not.toContain(excerpt.text);
+  const second=await login('organizer@example.invalid');
+  const view=await call(path,second);
+  expect(view.excerpts).toEqual({anchor:null,response:excerpt.text});
+  expect(JSON.stringify(view.plan)).not.toContain(excerpt.text);
+  expect(view.plan.proposals).toHaveLength(1);
+  expect((await call(path+'?revision=1',second)).excerpts).toEqual({});
+  await call(path+'/proposals',host,{...body,revision:2},422);
+  const guest=await call(path+'/links',host,{person:'n'});
+  expect(JSON.stringify(await call('participant',guest.token))).not.toContain(excerpt.text);
+  await call(path+'/excerpts/response',host,{revision:3},200,'DELETE');
+  for(const endpoint of [path,path+'?revision=2']){
+    const erased=await call(endpoint,second);
+    expect(erased.excerpts).toEqual({anchor:null,response:null});
+    expect(erased.plan.proposals[0].sources).toEqual(['anchor','response']);
+  }
+});
+
 test('second session can resume after a database restart. Erasure also covers historical reads', async () => {
   const host = await login(),
     op = token();
@@ -166,7 +210,11 @@ test('approved import gives an alias-only preview with all six tools and no auto
   expect(out.trace.spans.filter((x: any) => x.op === 'gen_ai.execute_tool')).toHaveLength(6);
   expect(calls).toBe(2);
   expect((await call(path, owner)).plan.revision).toBe(1);
-  expect(JSON.stringify(await call(path + '/runs', owner))).not.toContain('coming to dinner');
+  const runs=await call(path+'/runs',owner);
+  expect(JSON.stringify(runs)).not.toContain('coming to dinner');
+  expect(runs[0].summary).toMatchObject({mode:'local',trace:out.trace.traceId,calls:2,status:'review'});
+  expect(runs[0].summary.spans).toHaveLength(out.trace.spans.length);
+  expect(JSON.stringify(runs)).not.toContain('P2');
   await call(path + '/proposals', owner, { revision: 1, changes: out.changes, select: [0], reason: 'RSVP' });
   const prop = (await call(path, owner)).plan.proposals[0];
   await call('proposals/' + prop.id + '/decisions?plan=' + id, owner, { version: 1, accept: true });

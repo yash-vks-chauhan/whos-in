@@ -1,6 +1,6 @@
 # Who’s In? Backend release record
 
-**26 December 2026** · [Public DEV entry](https://dev.to/yash_chauhan_777/sentry-showed-zero-issues-why-did-my-agent-count-raj-twice-5ach) · [Judge API](https://whos-in-seven.vercel.app/api/replay) · [Video](https://whos-in-seven.vercel.app/evidence/whos-in.mp4) · [Transcript](evidence/demo-transcript.txt)
+**26 December 2026** · [Archived draft](submission.md) · [Demo API](https://whos-in-seven.vercel.app/api/replay) · [Video](https://whos-in-seven.vercel.app/evidence/whos-in.mp4) · [Transcript](evidence/demo-transcript.txt)
 
 This is a headless challenge release. The repository is private. The public API only supports fictional examples. Real messaging accounts, production email, private uploads and a user interface are outside the deployment.
 
@@ -14,7 +14,7 @@ These links recalculate results using recorded Claude proposals. They perform no
 
 ## What was verified
 
-The [post-release investigation](resilience.md) documents four additional failures found in fresh synthetic runs. Run `npm test -- tests/regressions.test.ts --reporter=verbose` in the private checkout to replay all four saved proposals against the current code. The public demo continues to replay the examples shown in the submitted entry.
+The [post-release investigation](resilience.md) documents four additional failures found in fresh synthetic runs. Run `npm test -- tests/regressions.test.ts --reporter=verbose` in the private checkout to replay all four saved proposals against the current code. The public API continues to replay the examples shown in the backend video.
 
 | Area | Evidence | Limit |
 | --- | --- | --- |
@@ -32,10 +32,10 @@ The [WhatsApp connector](whatsapp-sync.md) starts with an empty selection. The i
 
 A disposable browser reached a real QR and was closed without pairing. The terminal tests used a simulated transport. Live event reception, reconnect and phone unlinking remain unverified. An unofficial linked browser can access the whole account even though the app filters groups before storage. No personal account was linked.
 
-## Published deployment
+## Deployment and article history
 
-- The [single DEV entry](https://dev.to/yash_chauhan_777/sentry-showed-zero-issues-why-did-my-agent-count-raj-twice-5ach) uses the [challenge template](https://dev.to/challenges/sentry-2026-12-02), both tags and the Fully Autonomous disclosure. The [archived article](submission.md) is a copy. Check the [contest rules](https://dev.to/page/sentry-2026-12-02-contest-rules) before considering any changes. Public visibility is separate from organizer review.
-- The signed-out check confirmed the author, headline, both tags, seven template sections, two tables, four loaded screenshots and links to the evidence. The public replay links and 100-second video were exercised in a signed-out browser. A separate signed-in check found one listing on the [official tag page](https://dev.to/t/sentrychallenge) pointing to the same public article.
+- The original post was unpublished, verified inaccessible publicly, then permanently deleted from DEV. The dashboard showed zero posts. The [archived draft](submission.md) is for local review only. The organizer’s treatment of a removed first entry is unconfirmed. Review the [contest rules](https://dev.to/page/sentry-2026-12-02-contest-rules) and obtain fresh approval before any publication.
+- The public replay links and 100-second video were exercised in a signed-out browser.
 - The challenge release uses Vercel Hobby with [demo-only settings](backend.md#public-challenge-mode) and Neon Free PostgreSQL in Singapore. Deployment `c9e63ab` was built from 55 reviewed files including eight evidence files. The application keeps model credentials, real mail, private histories, personal contacts and WhatsApp sessions off this deployment. Only the editable fictional trip needs the database.
 - Local release checks on `c9e63ab` used a clean clone without project secrets. TypeScript, 542 tests across 41 files including native Vision, the Goa client and both PostgreSQL handlers passed. Both dependency audits reported zero known vulnerabilities at check time. The [Linux workflow](../.github/workflows/backend.yml) also passed and skips the Mac-specific Vision test.
 - The private backend subsequently changed. A local comparison against the original 55 staged files checked the replay handlers at `8f71c48`. All 625 valid examples and price combinations, 19 invalid queries and 2,500 unsupported method checks gave the same results. These 3,144 comparisons used local code and did not send test traffic to Vercel.

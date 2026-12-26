@@ -2,7 +2,7 @@ import { test, expect, vi } from 'vitest';
 import * as Sentry from '@sentry/node';
 import { crc32 } from 'node:zlib';
 import { PNG } from 'pngjs';
-import { analyze, readCrop } from '../src/server/analysis.js';
+import { analyze, readCrop, runReceipt, AnalysisFailure } from '../src/server/analysis.js';
 import { goa } from '../src/domain/plan.js';
 import type { Provider } from '../src/contracts.js';
 
@@ -40,10 +40,28 @@ test('failure releases the runner, redacts error text and never changes the plan
       throw Error('private text');
     }),
   };
-  for (let i = 0; i < 2; i++)
-    await expect(analyze(plan, make(), model)).rejects.toThrow('analysis_failed_retry');
+  for (let i = 0; i < 2; i++){
+    const failure=await analyze(plan,make(),model).catch(e=>e);
+    expect(failure).toBeInstanceOf(AnalysisFailure);
+    expect(failure.message).toBe('analysis_failed_retry');
+    expect(failure.report).toMatchObject({calls:1,reason:'unknown',mode:'local',trace:expect.stringMatching(/^[0-9a-f]{32}$/)});
+    expect(failure.report.spans).toEqual(expect.arrayContaining([expect.objectContaining({op:'gen_ai.chat',status:'error'})]));
+    expect(JSON.stringify(failure)).not.toMatch(/private text|dinner/);
+  }
   expect(plan).toEqual(snapshot);
   expect(model.complete).toHaveBeenCalledTimes(2);
+});
+test('stored trace summaries exclude provider details, unreviewed names, checks and other operations',()=>{
+  const span={durationMs:21,status:'error' as const,spanId:'123',name:'Private marker',checks:{why:'Private marker'}};
+  const receipt=runReceipt({mode:'local',traceId:'t',flushed:true,spans:[
+    {...span,op:'gen_ai.chat',usage:{input:14,output:10}},
+    {...span,op:'gen_ai.execute_tool',name:'execute_tool Private marker'},
+    {...span,op:'gen_ai.execute_tool',name:'execute_tool retrieve_evidence'},
+    {...span,op:'private'},
+  ]});
+  expect(JSON.stringify(receipt)).not.toMatch(/private|marker|checks/i);
+  expect(receipt.spans.map(s=>s.name)).toEqual(['Model call','Planning tool','retrieve_evidence']);
+  expect(receipt.calls).toBe(1);
 });
 test('only an approved crop reaches vision. No image, OCR content or metadata appears in spans', async () => {
   const bytes = PNG.sync.write(new PNG({ width: 2, height: 2 }));
