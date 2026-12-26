@@ -73,6 +73,7 @@ The local server creates `local/postgres` and an owner-only `local/api-secret`. 
 
 SMTP uses configured credentials and TLS. The app issues its own email codes. It stores keyed verifiers and verification timestamps separately from plan data. Ensure the sender is authorized for the From address, and test delivery only to an approved mailbox. For a single-inbox test, set `API_TEST_INBOX` to the authorized address in the ignored environment. Both SMTP user and sender must match it, managed login is disabled and every other destination fails before the SMTP connection. Without SMTP, real financial approvals remain unavailable. Organizer login can alternatively use Supabase Auth. The local service binds only to loopback. A hosted installation would also need HTTPS, private server settings, appropriate rate limits and an approved deployment target.
 
+Run `npm test -- tests/inbox-pin.test.ts` to verify this restriction without any email account. The [test](../tests/inbox-pin.test.ts) replaces the mail adapter in memory and checks aliases, multiple recipients, header injection, missing or invalid address text and independent sender mismatches. The separate [TLS integration test](../tests/smtp.test.ts) uses a disposable server bound to `127.0.0.1`. Neither check delivers mail to a real inbox.
 
 ## Hosted entry point
 
