@@ -409,3 +409,89 @@ test('higher guest counts are pending and cannot become automatic seats or a sha
   ).toThrow(/unverified/);
   expect(state.proposals).toEqual([]);
 });
+
+test('an old unrelated question does not veto a new thread, while open evidence and bad timestamps still block it', () => {
+  function build(gap: number, parent: boolean, sameSpeaker: boolean, reversed = false) {
+    const old = Date.UTC(2026, 6, 1);
+    const draft = prepare([
+      {
+        platform: 'whatsapp',
+        warnings: [],
+        records: [
+          {
+            nativeId: '1',
+            author: sameSpeaker ? 'Guest' : 'Third',
+            text: 'Please review this',
+            at: new Date(old).toISOString(),
+          },
+          {
+            nativeId: '2',
+            author: 'Host',
+            text: 'Off topic',
+            at: new Date(old + 2 * 60000).toISOString(),
+          },
+          {
+            nativeId: '3',
+            author: 'Host',
+            text: 'Who needs a ride?',
+            at: new Date(old + gap * 60000).toISOString(),
+            ...(parent ? { parent: '1' } : {}),
+          },
+          {
+            nativeId: '4',
+            author: 'Guest',
+            text: 'Yes',
+            at: new Date(old + (gap + 1) * 60000).toISOString(),
+            parent: '3',
+          },
+        ],
+      },
+    ]);
+    // prepare sorts fully dated sources. Simulate a correction after import.
+    if (reversed) draft.messages[1]!.at = new Date(old - 60000).toISOString();
+    const src = stageHistory(draft, group);
+    if (reversed) expect(src.rows[1]!.gap).toBe(-1);
+    const raw = reconcile(
+      src,
+      [
+        {
+          targets: src.rows.map((m) => m.id),
+          uncertain: ['r1'],
+          activities: ['r3'],
+          trace: 'a'.repeat(32),
+          updates: [{ id: 'r4', activityId: 'r3', status: 'confirmed', guests: 0 }],
+        },
+      ],
+      [],
+    );
+    expect(raw.questions).toContainEqual(expect.objectContaining({ row: 'r1' }));
+    const report = {
+      ...raw,
+      mode: 'local',
+      progress: { selected: 4, processed: 4 },
+    };
+    const state = makePlan('trip', {
+      title: 'Test',
+      participants: [{ id: 'guest', name: 'G' }],
+      activities: [{ id: 'ride', title: 'Ride' }],
+    });
+    return historyProposal(draft, report, state, {
+      group,
+      report: report.fingerprint,
+      planId: 'trip',
+      revision: 1,
+      invitation: 'r3',
+      speaker: src.rows[3]!.speaker,
+      last: 'r4',
+      after: 'confirmed',
+      activity: 'ride',
+      person: 'guest',
+      approve: true,
+    });
+  }
+  expect(build(300, false, true).request.proof).toHaveLength(2);
+  expect(() => build(40, false, true)).toThrow(/question/);
+  expect(() => build(300, true, true)).toThrow(/question/);
+  expect(() => build(300, true, false)).toThrow(/question/);
+  expect(() => build(300, false, true, true)).toThrow(/question/);
+});

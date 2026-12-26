@@ -19,6 +19,7 @@
     "replay": "tsx bench/replay.ts",
     "import": "tsx src/client/imports/cli.ts",
     "history": "tsx scripts/history.ts",
+    "review:history": "tsx scripts/review-history.ts",
     "serve": "tsx src/server/start.ts",
     "demo": "tsx scripts/demo.ts",
     "verify": "RUN_VISION_TEST=1 npm run check",

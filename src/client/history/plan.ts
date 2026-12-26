@@ -30,13 +30,22 @@ const reportSchema = z.object({
       ),
     }),
   ),
-  questions: z.array(z.strictObject({ row, speaker: person, reason: z.string().regex(/^[a-z_]+$/) })),
+  questions: z.array(
+    z.strictObject({
+      row,
+      speaker: person,
+      reason: z.string().regex(/^[a-z_]+$/),
+    }),
+  ),
   traces: z.array(z.string().regex(/^[a-f0-9]{32}$/)).min(1),
   fingerprint: hash,
   mode: z.literal('local'),
-  progress: z.object({ processed: z.int().positive(), selected: z.int().positive() }),
+  progress: z.object({
+    processed: z.int().positive(),
+    selected: z.int().positive(),
+  }),
 });
-function verify(value: unknown, report: unknown, group: string) {
+export function verifyHistory(value: unknown, report: unknown, group: string) {
   const src = stageHistory(value, group);
   const { fingerprint, mode: _, progress, ...body } = reportSchema.parse(report);
   requireApproval(src, body.review);
@@ -47,10 +56,18 @@ function verify(value: unknown, report: unknown, group: string) {
     body.selected !== progress.selected ||
     progress.processed !== body.selected ||
     body.platform !== src.platform ||
-    new Set(body.activities.map((a) => a.id)).size !== body.activities.length
+    new Set(body.activities.map((a) => a.id)).size !== body.activities.length ||
+    new Set(body.traces).size !== body.traces.length
   )
     throw Error('The run changed or is incomplete. Reanalyze the approved source.');
   const rows = new Map(src.rows.map((r) => [r.id, r]));
+  const questions = new Set<string>();
+  for (const q of body.questions) {
+    const key = q.row + ':' + q.reason;
+    if (rows.get(q.row)?.speaker !== q.speaker || questions.has(key))
+      throw Error('Review question must reference its original speaker and message.');
+    questions.add(key);
+  }
   for (const a of body.activities) {
     if (
       !rows.has(a.id) ||
@@ -60,6 +77,7 @@ function verify(value: unknown, report: unknown, group: string) {
     )
       throw Error('Invalid invitation.');
     for (const p of a.people) {
+      if (p.status !== 'confirmed' && p.pendingGuests) throw Error('Invalid guest attribution.');
       let last = src.positions.get(a.id)!;
       if (p.evidence[0] !== a.id) throw Error('Missing original invitation.');
       for (const ref of p.evidence.slice(1)) {
@@ -87,7 +105,7 @@ const unique = (ids: string[]) => new Set(ids).size === ids.length;
 // Only organizer-supplied titles and display names can be shared.
 export function historyPlan(value: unknown, report: unknown, choice: unknown) {
   const c = planChoice.parse(choice);
-  const { body, src, fingerprint } = verify(value, report, c.group);
+  const { body, src, fingerprint } = verifyHistory(value, report, c.group);
   const speakers = new Set(src.rows.map((r) => r.speaker));
   if (
     fingerprint !== c.report ||
@@ -125,7 +143,10 @@ const snapshot = z.object({
   participants: z.record(id, z.object({ id })),
   activities: z.record(
     id,
-    z.object({ id, attendance: z.record(id, z.object({ status, disputed: status.optional() })) }),
+    z.object({
+      id,
+      attendance: z.record(id, z.object({ status, disputed: status.optional() })),
+    }),
   ),
 });
 
@@ -134,7 +155,7 @@ const snapshot = z.object({
 // No code here can write the plan, allocate an expense or accept a proposal.
 export function historyProposal(value: unknown, report: unknown, state: unknown, choice: unknown) {
   const c = decision.parse(choice);
-  const { body, rows, src, fingerprint } = verify(value, report, c.group);
+  const { body, rows, src, fingerprint } = verifyHistory(value, report, c.group);
   const wrapper = z.object({ plan: z.unknown() }).safeParse(state);
   const plan = snapshot.parse(wrapper.success && wrapper.data.plan ? wrapper.data.plan : state);
   if (c.report !== fingerprint || c.planId !== plan.id || c.revision !== plan.revision)
@@ -148,8 +169,7 @@ export function historyProposal(value: unknown, report: unknown, state: unknown,
     !suggestion ||
     suggestion.evidence.at(-1) !== c.last ||
     suggestion.status !== c.after ||
-    suggestion.pendingGuests ||
-    body.questions.some((q) => q.speaker === c.speaker || suggestion.evidence.includes(q.row))
+    suggestion.pendingGuests
   )
     throw Error('Resolve questions, unverified guests and missing evidence before proposing.');
   const prior = plan.activities[c.activity]!.attendance[c.person];
@@ -165,6 +185,27 @@ export function historyProposal(value: unknown, report: unknown, state: unknown,
     if (parent) selected.add(parent);
     if (selected.size > 30) throw Error('Review a shorter evidence chain.');
   }
+  // Earlier unresolved replies stop being relevant only after a reliable
+  // thread boundary. Never drop a linked parent or an identity/order issue.
+  let start = 0;
+  const invitation = src.positions.get(c.invitation)!;
+  for (let i = 1; i <= invitation; i++) {
+    const gap = src.rows[i]!.gap;
+    if (gap < 0) {
+      start = 0;
+      break;
+    }
+    if (gap > 180) start = i;
+  }
+  if (
+    body.questions.some(
+      (q) =>
+        selected.has(q.row) ||
+        (q.speaker === c.speaker &&
+          (q.reason === 'identity' || q.reason === 'uncertain_order' || src.positions.get(q.row)! >= start)),
+    )
+  )
+    throw Error('Resolve questions about this person or thread before proposing.');
   const batch = 'hist_' + src.review.slice(0, 24);
   const key = (r: string) => batch + '_' + r;
   const proof = references.parse(
@@ -188,7 +229,14 @@ export function historyProposal(value: unknown, report: unknown, state: unknown,
       select: [0],
       sources: [],
       reason: 'Organizer reviewed an imported attendance change',
-      changes: [{ kind: 'attendance', person: c.person, activity: c.activity, after: c.after }],
+      changes: [
+        {
+          kind: 'attendance',
+          person: c.person,
+          activity: c.activity,
+          after: c.after,
+        },
+      ],
     }),
     proof,
   };

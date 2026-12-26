@@ -1,3 +1,4 @@
+import http from 'node:http';
 import OpenAI from 'openai';
 import type { ResponseInput } from 'openai/resources/responses/responses.js';
 import { z } from 'zod';
@@ -118,7 +119,41 @@ function ollamaMessages({ instructions, input, history }: ModelRequest) {
   ];
 }
 
-export function ollamaProvider(model = 'qwen3.5:4b', bounded = false): Provider {
+// On a memory-constrained Mac a complete response can take over five
+// minutes. The built-in fetch client may stop waiting for headers first.
+// A fixed loopback connection never follows redirects or inherits a proxy.
+async function cpuRequest(body: string) {
+  const signal = AbortSignal.timeout(900_000);
+  try {
+    const response = await new Promise<http.IncomingMessage>((resolve, reject) => {
+      const request = http.request({
+        host: '127.0.0.1', port: 11434, path: '/api/chat', method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) },
+        signal, agent: false,
+      }, resolve);
+      request.once('error', reject);
+      request.end(body);
+    });
+    if (response.statusCode !== 200) {
+      response.destroy();
+      throw Error('Ollama request failed.');
+    }
+    const chunks: Buffer[] = [];
+    let size = 0;
+    for await (const chunk of response) {
+      size += chunk.length;
+      if (size > 2 * 1024 * 1024) throw Error('Local response too large.');
+      chunks.push(chunk);
+    }
+    return JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown;
+  } catch (error) {
+    if (signal.aborted) throw signal.reason;
+    throw error;
+  }
+}
+
+export function ollamaProvider(model = 'qwen3.5:4b', bounded = false, device: 'auto' | 'cpu' = 'auto'): Provider {
+  const cpu = device === 'cpu';
   return {
     name: 'ollama',
     model,
@@ -127,18 +162,29 @@ export function ollamaProvider(model = 'qwen3.5:4b', bounded = false): Provider 
       const stage = req.history.length
         ? { format: req.outputSchema }
         : { tools: req.tools.map(tool => ({ type: 'function', function: tool })) };
-      const response = await fetch('http://127.0.0.1:11434/api/chat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: AbortSignal.timeout(bounded ? 180_000 : timeout),
-        redirect: 'error',
-        body: JSON.stringify({
-          model, stream: false, think: false, messages: ollamaMessages(req),
-          options: { temperature: 0, ...(bounded ? { num_ctx: 8192, num_predict: 1536 } : {}) }, ...stage,
-        }),
+      const body = JSON.stringify({
+        model, stream: false, think: false, messages: ollamaMessages(req),
+        ...(cpu ? { keep_alive: '1m' } : {}),
+        options: {
+          temperature: 0,
+          ...(bounded ? { num_ctx: 8192, num_predict: 1536 } : {}),
+          ...(cpu ? { num_gpu: 0, num_thread: 3 } : {}),
+        }, ...stage,
       });
-      if (!response.ok) throw new Error('Ollama request failed.');
-      const data = ollamaResponse.parse(await response.json());
+      let raw: unknown;
+      if (cpu) raw = await cpuRequest(body);
+      else {
+        const response = await fetch('http://127.0.0.1:11434/api/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: AbortSignal.timeout(bounded ? 180_000 : timeout),
+          redirect: 'error',
+          body,
+        });
+        if (!response.ok) throw new Error('Ollama request failed.');
+        raw = await response.json();
+      }
+      const data = ollamaResponse.parse(raw);
       if (data.done_reason === 'length' || (bounded && data.eval_count >= 1536))
         throw new LocalModelLimit('generation');
       if (bounded && (data.prompt_eval_count <= 0 || data.eval_count <= 0 ||

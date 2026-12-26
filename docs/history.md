@@ -13,6 +13,8 @@ npm run history -- preview local/chat.json --group trip --out local/review.json
 npm run history -- analyze local/chat.json --group trip --approve REVIEW_HASH --out local/report.json
 ```
 
+On machines with limited graphics memory, append `--cpu` to the analyze command. This requests three CPU threads, no GPU layers and a 15-minute timeout per model turn. It keeps the 8,192-token context, output cap and evidence checks. A resumed job can reuse successful windows for the same model and inputs.
+
 Only the confirmed review is eligible. Changing the source, redactions, group or sender mapping invalidates approval. The worker stops if the file changes during inference. Retry the same approved command after an interruption. Checkpoints under `local/history/trip/` are private. They retain identifiers from the local inference windows, status proposals, usage and digests. They never store message text, prompts, names, invitation titles or the model's raw response. Access depends on operating-system permissions and disk encryption. Remove the job directory and separately saved reviews and reports when finished. Independent snapshots do not track later edits or deletions.
 
 For WhatsApp sync, `preview-all CODE` and then `analyze-all CODE` reuse complete windows in memory. These commands work only on one currently selected group. Pausing, editing or receiving a new message invalidates an outstanding approval. The connector has access to stored history only. Missed messages cannot be reconstructed. A truncated snapshot blocks full-history analysis.
@@ -25,7 +27,34 @@ The worker partitions targets by size and time. Every eligible source is a targe
 
 A count of processed sources does not measure decision accuracy. Use independent organizer labels for that. The supplied synthetic benchmark covers errors that can be checked without sharing a real group.
 
+## Check accuracy without seeing the predictions
+
+Before opening a report, have an authorized reader make a sheet for the same approved export. It draws up to ten rows uniformly per group and up to eight additional rows with conversation cues such as replies, questions or sign-ups. Rows cannot appear twice. The private sheet has no chat text, names or model output.
+
+```sh
+npm run review:history -- sample local/chat.json --group trip --approve REVIEW_HASH --out local/labels.json
+npm run review:history -- inspect local/chat.json --labels local/labels.json --row r4 --show-local-context
+```
+
+Use an actual sampled row ID. Only inspect in a private terminal. Inspection shows a bounded excerpt with nearby rows, parent references and subsequent messages that may revise the decision. Review the full original locally when needed. Masking can leave private details in the text.
+
+Replace only each `answer` in the owner-only file. Mark an invitation if the row opens an activity. Set `review` if human clarification is necessary. A decision belongs on the row that supplies that speaker’s **final** answer to an earlier invitation. Superseded answers get an empty decisions array. Status is `confirmed`, `tentative` or `cancelled`. Count additional guests only for a confirmation. A final cancellation of an invitation from row 1 looks like this.
+
+```json
+{"invitation":false,"review":false,"decisions":[{"invitation":"r1","status":"cancelled","extraGuests":0}]}
+```
+
+For ordinary chatter use `{"invitation":false,"review":false,"decisions":[]}`. Use the string `"insufficient_context"` when the evidence cannot be judged independently. A blank answer prevents scoring. Do not use predictions as labels.
+
+```sh
+npm run review:history -- grade local/chat.json --labels local/labels.json --report local/report.json
+```
+
+The scorer checks the source, sample order, report and evidence before comparing. It counts abstentions separately. Keep uniform and cue results separate because the latter deliberately overrepresent possible decisions. A per-group sample cannot estimate accuracy across all messages without accounting for the group sizes. Exit status 2 means one or more disagreements or no scorable rows. Exit status 1 indicates invalid input.
+
 ## Creating an empty plan or proposing a change
+
+Unresolved evidence, including a quoted parent, blocks a proposal. A question about the same speaker from a separate conversation before a gap of more than three hours can be left for later if the timeline is reliable. Identity and ordering doubts still block the proposal.
 
 The following choices are local examples. Use the report fingerprint, group alias, selected invitation row and actual sender ID from your own review. Keep the choice files owner-only. You choose the display names and titles that may be shared.
 
