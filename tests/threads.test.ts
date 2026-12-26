@@ -194,3 +194,33 @@ test('a sign-off after a withdrawal preserves the decisive source, an actual rev
   expect(run("I'll catch the next one",'cancelled')?.evidence).toEqual(['a','1','2']);
   expect(run("Sorry, actually I can join!",'confirmed')).toMatchObject({status:'confirmed',evidence:['a','1','2','3']});
 });
+
+test.each([
+  ['confirmed', 'See you there!'], ['cancelled', 'Maybe next time.'], ['cancelled', 'Thanks anyway'],
+] as const)('a %s decision survives a closing message (%s) mistaken for an unclear update', (status, text) => {
+  const first = message('1','Kim',status === 'confirmed' ? 'I will be there' : 'I cannot make it','a');
+  const result = resolve([first, message('2','Kim',text)], [row('1','a',status), row('2',null,'unclear')]);
+  expect(result.activities[0]?.people[0]).toMatchObject({status,evidence:['a','1']});
+  expect(result.questions).toEqual([]);
+});
+
+test.each(['See you there if the train runs', 'Maybe next time, or Friday?', 'I need to check again'])(
+  'a caveat or second decision is not suppressed as a sign-off (%s)', text => {
+    const result = resolve([message('1','Kim','I am out','a'), message('2','Kim',text)],
+      [row('1','a','cancelled'),row('2',null,'unclear')]);
+    expect(result.questions).toMatchObject([{messageId:'2', reason:'unclear'}]);
+  });
+
+test.each(['Confirmed\n• Ren\n• Neo\n• Sam', 'Participants\n[name]\n[name]\n[name]\n[name]', '1) Jo\n2) Vic\n3) Hu'])(
+  'an overlooked shared roster near an invitation still needs attribution (%s)', text => {
+    const result = resolve([message('1','Ari',text)], []);
+    expect(result.questions).toMatchObject([{messageId:'1', reason:'unclear'}]);
+    expect(result.activities.every(a => a.count === 0)).toBe(true);
+  });
+
+test('a shopping list or a stale roster cannot create a new review in an unrelated conversation', () => {
+  const result = resolve([message('1','Kim','Shopping\n1. Apples\n2. Oranges\n3. Nuts'),
+    ...Array.from({length:6},(_,i)=>message('s'+i,'Kim','Thanks')),
+    message('2','Kim','Team\n1. Ann\n2. Anne\n3. Annie')], []);
+  expect(result.questions).toEqual([]);
+});

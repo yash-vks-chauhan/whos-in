@@ -41,6 +41,49 @@ function scripted(final: Proposal | string, toolName = 'retrieve_evidence') {
   return { provider, envelopes, outputs };
 }
 
+test('empty output on linked reservations triggers a bounded second read with a distinct audit span', async () => {
+  const chat = chatSchema.parse({ messages:[
+    {id:'q',author:'A',text:'Who needs a sleeping bag for the trip?'},
+    {id:'r',author:'B',text:'Me',replyTo:'q'},
+    {id:'s',author:'B',text:'I found my own, release mine please',replyTo:'q'},
+  ]});
+  const model = scripted({ activities:[], updates:[] });
+  const complete = model.provider.complete.bind(model.provider);
+  model.provider.complete = async request => {
+    const reply = await complete(request);
+    if (model.outputs.length !== 2) return reply;
+    return { ...reply, text:JSON.stringify({activities:[{id:'q',label:'Camping gear'}],
+      updates:[update('r','q'),update('s','q','cancelled')]}) };
+  };
+  const result = await execute(chat,model.provider);
+  expect(result.roster.activities).toMatchObject([{count:0,people:[{status:'cancelled'}]}]);
+  expect(model.outputs).toHaveLength(2);
+  expect(checkTrace(result.trace,result.usage)).toBe(true);
+  expect(result.trace.spans[0]?.checks?.audits).toBe(1);
+});
+
+test('an omitted reservation cannot silently resolve or fabricate a decision after the last read', async () => {
+  const model = scripted({activities:[],updates:[]});
+  const result = await execute({messages:[
+    {id:'q',author:'A',text:'Who wants to reserve a bicycle?'},
+    {id:'r',author:'B',text:'Count me in',replyTo:'q'},
+  ]},model.provider);
+  expect(model.outputs).toHaveLength(2);
+  expect(result.roster.activities).toEqual([]);
+  expect(result.roster.questions).toHaveLength(1);
+  expect(checkTrace(result.trace,result.usage)).toBe(true);
+});
+
+test('quiet questions and unrelated replies do not prompt a reservation audit', async () => {
+  const model = scripted({activities:[],updates:[]});
+  const result = await execute({messages:[
+    {id:'q',author:'A',text:'Who has the notes from last class?'},
+    {id:'r',author:'B',text:'Me',replyTo:'q'},
+  ]},model.provider);
+  expect(model.outputs).toHaveLength(1);
+  expect(result.roster.questions).toEqual([]);
+});
+
 test.each([
   ['original', 'q1', 'q2', 'Neha', 'Aman'],
   ['swapped', 'q2', 'q1', 'Aman', 'Neha'],

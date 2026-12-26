@@ -5,6 +5,7 @@ import { extractLong, parseProposal, type Batch } from './long-chat.js';
 import { detectConflicts, isSharedList } from './roster.js';
 import { createTelemetry, type Telemetry } from './telemetry.js';
 import { isExportedPoll } from './whatsapp.js';
+import { reservationReplies } from './signup-runs.js';
 
 export async function runAgent(chat: Chat, model: Provider, trace: Telemetry,
   review?: (roster: ReturnType<typeof detectConflicts>, trace: Telemetry) => void,
@@ -51,6 +52,12 @@ export async function runAgent(chat: Chat, model: Provider, trace: Telemetry,
       request.history.push({ reply:first, outputs:[JSON.stringify(evidence)] });
       request.instructions = interpretation;
       proposal = parseProposal(await ask(request));
+      if (!proposal.activities.length && !proposal.updates.length && reservationReplies(chat.messages).size) {
+        const audit = { ...request, instructions: interpretation +
+          '\nCheck the quoted allocation requests and whether each person kept or released their reservation. A zero final count is valid. Only include grounded decisions.' };
+        trace.annotate({ 'plan.audits': 1, 'plan.empty_reservation_audit': 1 });
+        proposal = parseProposal(await ask(audit, {offset:0, length:evidence.length, recheck:false, audit:true}));
+      }
     }
     const roster = trace.tool('detect_conflicts', () => {
       const result = detectConflicts(chat, ids, proposal, breaks);

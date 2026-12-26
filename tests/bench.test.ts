@@ -1,5 +1,6 @@
 import { test, expect } from 'vitest';
-import { assess, observe, suite, type Scenario } from '../bench/cases.js';
+import { assess, fieldSuite, observe, suite, type Scenario } from '../bench/cases.js';
+import { aggregate, percentile } from '../bench/metrics.js';
 import type { Roster } from '../src/roster.js';
 
 const c: Scenario = {
@@ -12,6 +13,38 @@ const c: Scenario = {
   ],
   expected:{counts:{q:1},people:['q c confirmed'],review:[]},
 };
+
+test('field labels are complete and metric denominators include all cases', () => {
+  const cases = fieldSuite();
+  expect(cases.filter(x => x.split === 'development')).toHaveLength(100);
+  expect(cases.filter(x => x.split === 'holdout')).toHaveLength(50);
+  const score = aggregate(cases.map(scenario => ({ scenario, observed: scenario.expected })));
+  expect(score).toMatchObject({ total: 150, exact: 150, counts: 150, errors: 0, falseStarts: 0 });
+  for (const key of ['invitations','confirmed','cancelled','tentative','guests','reviews','evidence'] as const)
+    expect(score[key]).toMatchObject({ precision: 1, recall: 1, missed: 0, extra: 0 });
+  expect(percentile([8,7,6,5,4,3,2,1], .5)).toBe(4);
+  expect(percentile([], .95)).toBeNull();
+});
+
+test('a correct total can hide a speaker swap, a missing run or stale evidence', () => {
+  const swap = { ...c.expected, people: ['q b confirmed'] };
+  const stale = { ...c.expected, people: ['q a confirmed'] };
+  const score = aggregate([{ scenario:c, observed:swap }, { scenario:c, observed:stale }, {scenario:c}]);
+  expect(score).toMatchObject({ total:3, errors:1, exact:0, counts:2, evidence:{hits:0},
+    confirmed:{hits:1,predicted:2,reference:3},extraSeats:1,lostSeats:2 });
+  expect(aggregate([{scenario:c}]).confirmed.precision).toBeNull();
+  const quiet = { ...c, expected: { counts: {}, people: [], review: [] } };
+  expect(aggregate([{scenario:quiet},{scenario:quiet,observed:c.expected}]))
+    .toMatchObject({ exact:0, errors:1, chatter:2, falseStarts:1 });
+});
+
+test('guest precision is calculated per speaker with multiplicity, not per group', () => {
+  const scenario = { ...c, expected: {counts:{q:4},people:['q c confirmed +2','q b confirmed'], review:['c guest_name']} };
+  const observed = {counts:{q:4},people:['q c confirmed +1','q b confirmed +1'], review:['c guest_name','b guest_name']};
+  expect(aggregate([{scenario, observed}])).toMatchObject({
+    counts:1, exact:0, guests:{ hits:1, predicted:2, reference:2, precision:.5, recall:.5 }, extraSeats:1, lostSeats:1,
+  });
+});
 
 test('all reference rosters reconcile to source messages and attendance totals', () => {
   const cases=suite();

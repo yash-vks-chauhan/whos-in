@@ -1,7 +1,7 @@
 import type { Chat, Identity, Message } from './chat.js';
 import type { Proposal } from './interpret.js';
 import { isExportedPoll } from './whatsapp.js';
-import { signupRuns } from './signup-runs.js';
+import { reservationReplies, signupRuns } from './signup-runs.js';
 
 type Status = 'confirmed' | 'cancelled' | 'tentative';
 type Update = Proposal['updates'][number];
@@ -61,6 +61,19 @@ export function isSharedList(text: string) {
   const numbered = lines.filter(line => /^(?:[*_~]*\d{1,3}\s*[.):\-]|[-•*]\s+)\s*\S/u.test(line));
   const masked = lines.filter(line => /\[(?:name|contact|handle|number)\]/iu.test(line));
   return numbered.length >= 3 || masked.length >= 4;
+}
+
+function looksLikeRoster(text: string) {
+  const header = text.trim().split('\n', 1)[0]!;
+  return /^(?:[*_~]*\d{1,3}\s*[.):\-]|[-•*]\s+|\[(?:name|contact|handle)\])|\b(?:roster|people|members?|team|names?|attendees|participants?|confirmed|sign.?ups?|table|joining|going|coming|players?|passengers?)\b/iu.test(header);
+}
+
+function closesDecision(text: string, previous: Status) {
+  if (previous === 'tentative') return false;
+  const clean = normalized(text);
+  if (previous === 'cancelled' && /^(?:maybe |catch you |see you )?next (?:one|time)$/u.test(clean)) return true;
+  if (previous === 'confirmed' && /^(?:see you|see ya|c u) there$/u.test(clean)) return true;
+  return /^(?:thanks|thank you)(?: anyway| again)?$/u.test(clean);
 }
 
 export function bareReply(text: string): boolean {
@@ -178,6 +191,7 @@ export function detectConflicts(chat: Chat, ids: Identity, proposal: Proposal, b
   const attemptedVotes = new Set(proposal.updates.filter(u => polls.has(u.id)).map(u => u.id));
   const updates = groupUpdates(positions, new Set(activities.keys()), proposal.updates.filter(u => !polls.has(u.id)));
   const anchors = new Map<string, Anchor>();
+  const reservations = reservationReplies(chat.messages);
   const questions: Question[] = [];
   const adjacent = new Map<string,string>();
   for (const run of signupRuns(chat.messages)) {
@@ -193,6 +207,7 @@ export function detectConflicts(chat: Chat, ids: Identity, proposal: Proposal, b
     multiLine.set(m.text,participants);
   }
   let hasInvitation = false;
+  let lastInvite = -1;
   let segmentStart = 0;
   for (const [index, m] of chat.messages.entries()) {
     if (breaks?.has(m.id)) segmentStart = index;
@@ -206,7 +221,7 @@ export function detectConflicts(chat: Chat, ids: Identity, proposal: Proposal, b
       continue;
     }
     if (activities.has(m.id) || (!m.replyTo && /[?？]/u.test(m.text))) possibleInvites.add(m.id);
-    if (activities.has(m.id)) { hasInvitation = true; continue; }
+    if (activities.has(m.id)) { hasInvitation = true; lastInvite = index; continue; }
     let rows = updates.get(m.id) ?? [];
     const bare = bareReply(m.text);
     const direct = m.replyTo && activities.has(m.replyTo) ? m.replyTo : undefined;
@@ -234,16 +249,28 @@ export function detectConflicts(chat: Chat, ids: Identity, proposal: Proposal, b
     // A reply link alone is not an RSVP. Skip chatter omitted by extraction
     // and short acknowledgements in side threads (e.g. "Got the keys?" / "Yes").
     const nearby = adjacent.get(m.id);
+    if (reservations.has(m.id) && !linked && !rows.length) {
+      clarify('unclear', 'This looks like a reservation reply. Which allocation does it change?');
+      continue;
+    }
     if (nearby && (!activities.has(nearby) || !rows.length || rows.some(u=>u.activityId!==nearby))) {
       clarify('missing_link');
       continue;
     }
-    if (!rows.length && !bare) continue;
-    if (isSharedList(m.text) || (!m.replyTo && (multiLine.get(m.text)?.size ?? 0) >= 3)) {
+    const shared = m.text.includes('\n') && isSharedList(m.text);
+    const recent = lastInvite >= segmentStart && index - lastInvite <= 4;
+    const needsAttribution = shared && (direct || (!m.replyTo && recent)) && looksLikeRoster(m.text);
+    if (!rows.length && !bare && !needsAttribution) continue;
+    if (shared || (!m.replyTo && (multiLine.get(m.text)?.size ?? 0) >= 3)) {
       clarify('unclear', 'This looks like a shared list or repeated announcement. Who signed up personally?');
       continue;
     }
     const previous = chat.messages[index - 1];
+    const priorDecision = previous && anchors.get(previous.id);
+    if (!m.replyTo && previous && priorDecision && ids.speakers.get(previous.id) === participant &&
+        !breaks?.has(m.id) && !/[?？]/u.test(m.text) && closesDecision(m.text, priorDecision.status) &&
+        rows.every(r => (!r.activityId || r.activityId === priorDecision.id) &&
+          (r.status === 'unclear' || r.status === priorDecision.status))) continue;
     if (previous && !activities.has(previous.id) && sideAcknowledgement(m, previous)) {
       if (rows.length) clarify('missing_link');
       continue;

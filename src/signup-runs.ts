@@ -1,6 +1,25 @@
 import type { Message } from './chat.js';
 import { isExportedPoll } from './whatsapp.js';
 
+// A short reply to a request for shared resources is easy to lose when the
+// sender subsequently returns the item. Only identify evidence for rereading.
+// Never infer the kind of resource or assign it to anybody here.
+export function reservationReplies(messages: Message[]) {
+  const requests = new Set<string>();
+  const replies = new Set<string>();
+  for (const m of messages) {
+    if (m.replyTo && requests.has(m.replyTo) &&
+        /^(?:me|me too|i[’']?m in|count me in|one for me|yes please|main bhi)[.!\s]*$|\b(?:release mine|book me|keep my place|take me off|cancel mine|reserve (?:one|a seat) for me)\b/iu.test(m.text.trim())) {
+      replies.add(m.id);
+    }
+    if (!m.replyTo && m.text.length <= 400 &&
+        /\b(?:who|anyone|anybody)\b.{0,32}\b(?:needs?|wants?|book|reserve|joining|attending)\b/iu.test(m.text) &&
+        /\b(?:reserve|book|seats?|spots?|places?|tickets?|tents?|bags?|beds?|bicycles?|bikes?|rooms?|tables?|rides?|cabs?|lifts?|rentals?|equipment|gear|trip|tour|camp|dinner|breakfast|lunch|training|workshop|session)\b/iu.test(m.text))
+      requests.add(m.id);
+  }
+  return replies;
+}
+
 // Find a small, independently reviewable excerpt when a long conversation
 // may have hidden an entire invitation. Neither proximity nor a model's
 // silence is sufficient evidence to write an RSVP.
