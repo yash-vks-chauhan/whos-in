@@ -4,6 +4,10 @@ Who needs a cab and who’s coming to dinner? Neha and Aman each reply “Me”.
 
 Who’s In? is a command-line planning agent that reconstructs attendance from a selected conversation. It returns a **preview for human review** with source message IDs, changes of mind, unnamed guests and clarification questions. The headless API saves decisions and approved excerpts, scopes participant replies and keeps a shared expense unchanged until everyone paying more approves. There is no frontend.
 
+**[Read the published Sentry entry](https://dev.to/yash_chauhan_777/sentry-showed-zero-issues-why-did-my-agent-count-raj-twice-5ach)** · **[Watch the 100-second video](https://whos-in-seven.vercel.app/evidence/whos-in.mp4)** · **[Try the public API](https://whos-in-seven.vercel.app/api/replay)**
+
+Open the [pottery case](https://whos-in-seven.vercel.app/api/replay/pottery) and the [clinic case](https://whos-in-seven.vercel.app/api/replay/clinic) in a browser. Look at `compare` in each JSON response. Replaying the old model proposal through today's rules fixes the clinic booking. Pottery needs a corrected proposal too. The public demo uses recorded model responses and reruns the planning rules on fictional data. It cannot send mail or process a personal chat.
+
 ## Start with the Goa trip
 
 For a full group export, follow the [private history workflow](docs/history.md). It covers up to 20,000 records per draft, reuses verified local model results across retries, and prepares reviewed proposals for the backend.
@@ -19,7 +23,7 @@ npm run serve
 
 The demo asks “What if Aman comes Saturday and Priya checks us in on Friday?” It compares the answer with a structured preview and checks that the plan stays unchanged. It then tests a cancellation, an accepted task, a decline, fresh verification, concurrent final votes and an identical retry. The demo uses disposable PGlite and a simulated inbox. No messages are sent. The separate server listens on the loopback interface and keeps its own database across restarts.
 
-- [Watch the 100-second demo](docs/evidence/whos-in.mp4) or read the [unpublished DEV draft](docs/submission.md).
+- Local copies of the [video](docs/evidence/whos-in.mp4), [text transcript](docs/evidence/demo-transcript.txt) and [published article](docs/submission.md) are included.
 - [Sync selected WhatsApp groups](docs/whatsapp-sync.md) with `npm run whatsapp:sync` or `WhatsApp Sync.command` on Mac. Pair a test account locally and type `select CODE` for each group. New text is collected while the command runs. Review the account access and unofficial client risks before pairing.
 - [Add selected WhatsApp messages on a Mac](docs/imports.md#add-whatsapp-messages-without-re-exporting). Copy a block with sender names and timestamps, open `Import WhatsApp.command` and reuse a group code for later replies.
 - [Prepare and anonymize a chat locally](docs/imports.md) from WhatsApp, Telegram, Instagram, Messenger, pasted messages or a screenshot.
@@ -29,6 +33,8 @@ The demo asks “What if Aman comes Saturday and Priya checks us in on Friday?�
 The fictional [five-message hotel chat](examples/hinglish.json) exercises all six tools when mapped to the Goa plan. With Ollama installed, use `npm run smoke -- --provider ollama --model qwen3.5:4b --local-trace`. This checks the proposed split without writing to the plan.
 
 ## What the traces caught
+
+The [latest evaluation](docs/accuracy.md) covers 197 fictional conversations. Claude Haiku 5.5 matched all 197 on two passes. Five mismatches in a preceding 100-case run had each left the total seat count unchanged. The [494-trace ledger](docs/evidence/accuracy.csv) includes both complete runs and that earlier baseline. Private history coverage is measured separately and does not establish accuracy.
 
 The [long WhatsApp benchmark](docs/whatsapp.md) adds 1,800 synthetic messages in five group conversations. The original app rejected them at import. Lifting only the size limits yielded two exact matches and one failed extraction. The revised agent passed all five chats twice in live runs, including a 607-message relay group.
 

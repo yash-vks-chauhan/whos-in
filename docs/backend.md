@@ -74,13 +74,15 @@ The local server creates `local/postgres` and an owner-only `local/api-secret`. 
 SMTP uses configured credentials and TLS. The app issues its own email codes. It stores keyed verifiers and verification timestamps separately from plan data. Ensure the sender is authorized for the From address, and test delivery only to an approved mailbox. For a single-inbox test, set `API_TEST_INBOX` to the authorized address in the ignored environment. Both SMTP user and sender must match it, managed login is disabled and every other destination fails before the SMTP connection. Without SMTP, real financial approvals remain unavailable. Organizer login can alternatively use Supabase Auth. The local service binds only to loopback. A hosted installation would also need HTTPS, private server settings, appropriate rate limits and an approved deployment target.
 
 
-## Optional hosted entry point
+## Hosted entry point
 
 [The serverless function](../api/index.ts) uses the [Vercel Node runtime](https://vercel.com/docs/functions/runtimes/node-js) and a routing rewrite in `vercel.json`. It requires a dedicated PostgreSQL connection URL, both migrations and a stable access secret. Apply the migrations separately before enabling the endpoint. No local file database or local model is used there. Check the provider model ID, function timeout and protected preview settings before any remote test. Configure upstream request and spending limits before exposing this function. The function uses a shared PostgreSQL rate limit. Each keyed address digest changes every minute and old counters are cleared when the next window opens. The standalone server also has a process-local limit.
 
 For [Supabase passwordless organizer login](https://supabase.com/docs/guides/auth/auth-email-passwordless), set both `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`. Configure email OTP with a six-digit code template and an authorized sender. The organizer SDK verifies the email address before a separate app session is issued. The participant expense and receipt codes use SMTP separately so they can be tied to an exact action. When neither Supabase setting is supplied, the standalone email code flow also handles organizers. The [offline contract test](../tests/hosted.test.ts) runs the SDK against injected fixture responses and invokes the serverless handler with Web Requests. It does not establish remote routing or mail delivery.
 
 ## Public challenge mode
+
+The [deployed demo](https://whos-in-seven.vercel.app/api/replay) runs on Vercel Hobby with a separate Neon Free PostgreSQL database for fictional, editable trips. The [release record](release.md) distinguishes public browser checks from the database integration tests. Use the private server for reviewed imports. Do not put real data into demo requests.
 
 Set `API_DEMO_ONLY=yes` on the challenge deployment. Keep model keys, SMTP credentials, managed login and personal data off that project. For an isolated local test use `API_DEMO_ONLY=yes npm run serve`.
 

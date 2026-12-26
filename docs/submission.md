@@ -1,6 +1,6 @@
 ---
-title: "Six spans, zero issues and one double booking. Debugging Who’s In? with Sentry"
-published: false
+title: "Sentry showed zero issues. Why did my agent count Raj twice?"
+published: true
 tags: devchallenge, sentrychallenge
 ---
 
@@ -8,129 +8,117 @@ tags: devchallenge, sentrychallenge
 
 ## What I Built
 
-Raj had already signed up for Saturday pottery when he sent this message.
+Raj was on the Saturday pottery list. Then he wrote this.
 
 > Messed up the dates. Take me off Saturday pottery and put me down for Sunday pottery instead.
 
-My agent gave him a seat on **both days**. Sentry showed six completed spans, zero issues and a response in 4.44 seconds. The agent had no questions for the organizer.
+My agent put him on **both lists**. Sentry showed six successful spans, zero issues and a response in 4.44 seconds. The agent had no questions for the organizer.
 
-That's a bad time to tell someone it's safe to book.
+Which step lost half a sentence?
 
-**Who’s In?** helps the person who ends up scrolling back through a group chat to work out who’s actually coming. It makes a separate list for each invitation, tracks guests and changes of mind, and points back to the messages behind each decision. When it can't tell which invitation “me too” belongs to, the organizer gets a question.
+**Who’s In?** is for the person scrolling back through a group chat before booking a room, a cab or a class. It builds a roster for each invitation, links decisions to messages and asks for clarification when evidence is missing. It can preview a shared bill, but everyone paying more must approve their own increase.
 
-I built the agent in TypeScript on Node.js with a custom tool loop and Claude Haiku 5.5. It can also preview how a cancellation would change a shared bill. Anyone whose share increases has to approve the new amount.
+One TypeScript agent runs a custom tool loop with Claude Haiku 5.5. It works through a CLI and a Node.js API. It can’t make bookings or move money.
 
 ## Demo
 
-[Watch the 100-second demo](evidence/whos-in.mp4)
+[Watch the 100-second demo](https://whos-in-seven.vercel.app/evidence/whos-in.mp4) · [Read the transcript](https://whos-in-seven.vercel.app/evidence/demo-transcript.txt)
 
-Here's the entire fictional Hinglish chat from the Goa test. Aman’s first two replies both mean “yes, me.” Only their reply links tell us which night he meant.
+At 0:15, the agent reads a fictional Goa chat. Aman initially agrees to two hotel nights, then says “Friday nahi, Saturday hi aaunga” (“I’ll only come on Saturday”). The agent drops Friday, keeps Saturday and previews a ₹6,000 room going from four shares of ₹1,500 to three of ₹2,000.
 
-| Speaker | Message | In reply to |
-| --- | --- | --- |
-| Neha | Friday ko hotel mein kaun rukega? | |
-| Neha | Saturday night hotel stay? | |
-| Aman | Haan, main | Friday |
-| Aman | Haan, main | Saturday |
-| Aman | Friday nahi, Saturday hi aaunga | Friday |
+**Try it without an account.** These links return JSON. The server reruns the decision logic on recorded Claude proposals, so you can hold the model output constant.
 
-Aman is coming only on Saturday. The live run dropped him from Friday’s preview, kept Saturday and calculated what that would mean for a ₹6,000 room. Three people would pay ₹2,000 each instead of four paying ₹1,500. Nothing was written to the plan.
+- Compare [pottery](https://whos-in-seven.vercel.app/api/replay/pottery) with [the clinic](https://whos-in-seven.vercel.app/api/replay/clinic). Why does `rulesAloneFixOriginal` change from false to true?
+- Compare [₹4,500](https://whos-in-seven.vercel.app/api/replay/hotel?room=4500) with [₹4,501](https://whos-in-seven.vercel.app/api/replay/hotel?room=4501). Look at `preview.expenseApprovals`. One extra rupee pushes three people above their agreed ₹1,500 each.
 
-In a separate end-to-end backend run with a simulated inbox, Aman confirmed his cancellation. Neha declined the increase, so the original split stayed in place. Rahul and Priya then each approved ₹2,250, keeping Neha at ₹1,500. Retrying an approval applied the split only once. No email or payment went out.
+In the final 20 seconds, Neha declines. Her original share holds. A revised split goes through only after fresh approvals. That separate database demo uses simulated mail.
 
 ## Code
 
-I made the double booking visible by comparing the finished roster with a reference answer while the Sentry root span was still open. Here's part of the evaluator.
+I added a check inside the open agent span. Here’s the core of the benchmark.
 
 ```ts
-const score = assess(c, observed);
+const observed = observe(chat, result.roster)
+const score = assess(c, observed)
 t.annotate({
   'plan.result': score.exact ? 'pass' : 'mismatch',
   'plan.extra_seats': score.extraSeats,
   'plan.lost_seats': score.lostSeats,
-});
+})
 ```
 
-The model never sees the answer key. On a regular chat the agent can report that it finished without questions, but only a labeled test can tell me whether it got the roster right.
+The model never sees the reference answers. `resolved` means the agent has no questions left. `mismatch` means the answer disagrees with the labeled test. **Both can be true on the same trace.**
 
 ## How I Traced My Agent with Sentry
 
-I used `@sentry/node` and `Sentry.startSpan` to give each short roster benchmark one `gen_ai.invoke_agent` root with five children, visible in **Agent Activity → Timeline**.
+I used `@sentry/node` and `Sentry.startSpan`. In Sentry’s Agent Activity timeline, a short roster trace has one `gen_ai.invoke_agent` root and five children.
 
-| Span | What happens here |
+| Child span | What happens |
 | --- | --- |
-| `gen_ai.chat` | Haiku requests the conversation. |
+| `gen_ai.chat` | Haiku requests evidence. |
 | `resolve_identity` | Local code assigns stable speaker aliases. |
-| `retrieve_evidence` | The tool retrieves the messages and available reply links. |
+| `retrieve_evidence` | The tool returns messages and reply links. |
 | `gen_ai.chat` | Haiku proposes invitations and attendance changes. |
-| `detect_conflicts` | Local code processes the changes in order and counts confirmed seats. |
+| `detect_conflicts` | The tool processes changes in order and counts seats. |
 
-The tools use `gen_ai.execute_tool`. The separate Goa preview added `simulate_change`, `calculate_expenses` and `request_approval` to identify who needed to agree. That trace took **5.561 seconds** across two model calls and six tools. The model spans recorded 2,473 input and 580 output tokens.
+Tools use `gen_ai.execute_tool`. Chat spans record the provider’s token counts. The [Goa trace in the video](https://whos-in-seven.vercel.app/evidence/agent-recording.json) adds `simulate_change`, `calculate_expenses` and `request_approval` to work out who needs to agree. The root took **3.939 seconds** for two model calls and six tools, with 2,539 input and 501 output tokens.
 
-Every test used synthetic chats with aliased authors. I kept prompts, names, messages and model replies out of Sentry. To explain mistakes, I paired trace counters with proposals saved locally.
+I kept messages, names, prompts and model responses out of Sentry. For each fictional test, the trace ID lets me find the corresponding proposal saved locally.
 
 ## What the Traces Showed
 
-### A message can do two things
+### Pottery lost an instruction
 
-On the pottery trace, filtering the root’s **Attributes** by `plan` showed `outcome=resolved` alongside `result=mismatch` and `extra_seats=1`. The saved proposal contained Raj’s Sunday confirmation. His Saturday cancellation was missing.
+The root had `outcome=resolved`, `result=mismatch` and `extra_seats=1`. Raj’s message `a6` appeared once in the proposed updates. It confirmed Sunday. The Saturday cancellation was missing.
 
-My validator had treated each message ID as unique across all updates. Even if the model had proposed both changes, the validator would have rejected them. I changed the instructions and the validator to allow one update **per message and invitation pair**. The same source could now cancel Saturday and confirm Sunday. The revised proposal had eight updates instead of seven. Meera got Saturday. Raj got Sunday.
+Even if Claude had returned both changes, the validator would have rejected the repeated source ID. I changed the extraction instructions and validator to allow one update **per message and invitation pair**.
 
-### The model was right about the clinic
+The revised trace went from seven updates to eight. `reused_sources` went from zero to one. The same `a6` now cancelled Saturday and confirmed Sunday.
+
+### The clinic lost a correction
 
 > Maybe was my answer this morning. It's a definite yes now. Put me on the list.
 
-The `detect_conflicts` span showed two proposed confirmations and only one confirmed seat. In this chat nobody brought a guest or withdrew a confirmed place, so the difference was worth investigating.
+The final tool received two confirmation claims and returned one confirmed seat. Haiku understood the correction. My code saw “Maybe” at the start and overrode it. It also treated “Not sure how to say this but I can't make it” as tentative.
 
-Haiku understood the correction. My code saw “Maybe” at the start and overrode it. The same rule turned “Not sure how to say this but I can't make it” into a tentative RSVP. I narrowed the rule to uncertainty about the current decision. The clinic ended up with two confirmed volunteers, one tentative and one cancellation.
+I narrowed the rule to uncertainty about the current decision. Running the **original** model output through the new code fixed the clinic roster. Pottery still failed because the proposal lacked a cancellation.
 
-I replayed the original model proposals offline on 30 development and control chats. Changing the local roster logic alone took the score from **11/30 to 27/30**. That left three cases where I needed to change extraction.
+That’s what the two replay links test. Sometimes the fastest way to debug an agent is to stop calling the model.
 
-### How often did it work?
+### Did the fixes hold up?
 
-The main suite had 36 chats, 420 messages and 69 invitations. An exact match required the right people, statuses, guest counts, invitation totals, decisive message IDs and clarification reasons tied to the right messages. I didn't grade wording.
-
-| Two runs of the same 36 chats | Original | Revised |
+| Fictional chats | Before | After |
 | --- | ---: | ---: |
-| Exact matches per run | 11/36, 12/36 | 36/36, 36/36 |
-| Extra / missing seats combined | 7 / 30 | 0 / 0 |
-| Unnecessary questions combined | 122 | 0 |
-| Required questions retained | 56/56 | 56/56 |
-| Median root duration | 4.756 s | 4.472 s |
-| 95th percentile | 8.766 s | 7.691 s |
-| Total tokens | 286,783 | 266,171 |
+| First 36, tested twice | 11/36 and 12/36 | 36/36 twice |
+| Next 100, later baseline | 95/100 | 100/100 |
+| 50 held back until the later fixes | Unseen | 50/50 |
 
-These are regression results. Even the six initially reserved examples informed the fixes. I froze both versions and tried **six fresh chats**. Both got the seats right. The original asked ten extra questions and invented an empty activity. The revised agent passed all six, but its median response took 441 ms longer. Real-world accuracy remains unmeasured.
+I checked invitations, people, final statuses, guests, counts, decisive message IDs and clarification reasons. The 95/100 run added or lost **zero seats**. It missed two necessary questions, asked two needless ones and dropped a tent reservation after the last person cancelled. An empty list still matters if somebody has to return the tent.
 
-Including diagnostics, the short roster benchmarks produced 225 traces, 450 model calls and 1,350 spans. I checked selected traces in Sentry and used local SDK summaries for totals. Root durations exclude startup and the final flush. At [Anthropic’s Haiku 5.5 rates](https://platform.claude.com/docs/en/about-claude/pricing), 661,785 input and 194,928 output tokens cost an estimated **$0.164** in model usage, excluding Sentry charges and the separate Goa preview.
+Two complete passes each matched **197/197** cases covering 2,850 messages, including six more short chats and five long ones. The [run ledger](https://whos-in-seven.vercel.app/evidence/accuracy.csv) shows the release repeat took a median **2.915 seconds** per trace and 6.613 seconds at p95. Its 401 model calls used 631,511 input and 115,875 output tokens, about **$0.121** at [Haiku 5.5 rates](https://platform.claude.com/docs/en/about-claude/pricing), excluding hosting and Sentry. These are regression tests. Accuracy on private conversations remains unmeasured.
 
 ## Traces and Screenshots
 
-**Pottery, before.** The root shows zero issues and one extra seat. The second model call took 3.59 of the 4.44 seconds.
+**Pottery before.** The second model call took 3.59 of the 4.44 seconds. The root shows the extra seat.
 
-![Sentry pottery trace before the change, with resolved outcome, mismatch and one extra seat](evidence/pottery-before.jpg)
+![Sentry pottery trace with a resolved outcome, a mismatch and one extra seat](https://whos-in-seven.vercel.app/evidence/pottery-before.jpg)
 
-**Pottery, after.** The same six operations finished in 4.11 seconds. The evaluator recorded a pass and zero extra seats.
+**Pottery after.** Six operations, 4.11 seconds, zero extra seats.
 
-![Sentry pottery trace after the change, with a pass and zero extra seats](evidence/pottery-fixed.jpg)
+![Revised Sentry pottery trace showing a pass and no extra seats](https://whos-in-seven.vercel.app/evidence/pottery-fixed.jpg)
 
-**Clinic, before.** Select the last tool. It took just 0.27 ms to turn two model confirmation claims into one confirmed seat.
+**Clinic before.** The last tool took 0.27 milliseconds to turn two confirmation claims into one confirmed seat.
 
-![Sentry conflict check showing two claims, one confirmed and three tentative](evidence/clinic-before.jpg)
+![Sentry conflict check with two confirmation claims, one confirmed seat and three tentative replies](https://whos-in-seven.vercel.app/evidence/clinic-before.jpg)
 
-**Clinic, after.** The model still proposed two confirmations. Both now reached the roster.
+**Clinic after.** Both confirmations survived. One tentative reply remained.
 
-![Sentry conflict check showing two claims, two confirmed and one tentative](evidence/clinic-fixed.jpg)
+![Revised Sentry conflict check with two confirmed seats and one tentative reply](https://whos-in-seven.vercel.app/evidence/clinic-fixed.jpg)
 
 ## Bonus
 
-The first model call only had to request the evidence. I was paying to send the full extraction rules before it even had the messages. Moving those rules to the second call cut the first call in the pottery traces from **952 to 571 tokens**. Across the two main passes, total usage fell 7.2% alongside the other changes.
+The first model call only had to request evidence. Moving the extraction rules to the second call cut the first pottery call from **952 to 571 tokens**. The whole trace fell from 3,836 to 3,614.
 
-Then I tried five longer group histories totaling 1,800 messages. The original agent rejected them before tracing even started. With only the input limits raised, it passed two of five. A 607-message running club test stopped on the second model call after 28.13 seconds. The missing sixth span told me the roster check never ran. A diagnostic repeat hit `max_tokens` at 8,192 output tokens.
+A 607-message running club chat revealed a different problem. There was **no sixth span**. The roster tool had never run. A diagnostic repeat hit the 8,192-token output limit. Splitting the history into batches, keeping reply context and rechecking ambiguous sign-ups recovered 17 bus passengers, 19 water volunteers and 28 breakfast places.
 
-I split extraction into ranges of up to 210 messages, keeping the whole selected chat available as context. If the output cuts off, the agent discards it and retries smaller ranges. After this and further fixes, all five regression cases passed twice. The running club runs took 34.35 and 37.68 seconds and recovered 17 bus passengers, 19 water volunteers and 28 breakfast places, with one guest name still to ask for. Repeating context costs extra input tokens. The long tests are separate from the cost estimate above.
-
-The most useful trace for me was still the 0.27 ms clinic tool. Sorting by duration would have sent me straight past the code that lost a volunteer.
-
-*AI disclosure — I used OpenAI Codex to help implement the agent, create synthetic tests, analyze results and draft this post. Claude Haiku 5.5 ran the traced planning tasks.*
+*AI disclosure. I chose the product scope, approval rules and test goals. OpenAI Codex helped build the backend, created fictional tests, ran the evaluations and generated this article from the results. Claude Haiku 5.5 was the model being tested.*
