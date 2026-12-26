@@ -4,6 +4,8 @@ import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { buffer } from 'node:stream/consumers';
 import { pathToFileURL } from 'node:url';
+import { dirname, resolve } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { database } from '../src/server/db.js';
 import { token } from '../src/server/auth.js';
@@ -20,15 +22,32 @@ process.env.ACCESS_SECRET = token();
 process.env.API_DEMO_ONLY = 'yes';
 const db = await database({ url, migrate: true });
 const file = process.env.WHOS_FUNCTION_FILE;
+const config = file && resolve(dirname(file), '../../../../config.json');
+type Rewrite = { src: string; dest: string };
+const routes: Rewrite[] =
+  config && existsSync(config)
+    ? JSON.parse(readFileSync(config, 'utf8')).routes.filter(
+        (row: Partial<Rewrite>) => row.src && row.dest?.startsWith('/api/index?'),
+      )
+    : [
+        { src: '^/$', dest: '/api/index?route=replay' },
+        { src: '^/api/(.*)$', dest: '/api/index?route=$1' },
+      ];
+// Test the built rewrites, including all query parameters emitted by the builder.
+function rewritten(url: URL) {
+  const rule = routes.find((row) => new RegExp(row.src).test(url.pathname));
+  assert(rule, 'Missing web rewrite');
+  const target = new URL(url.pathname.replace(new RegExp(rule.src), rule.dest), url);
+  for (const [key, value] of url.searchParams) target.searchParams.append(key, value);
+  return target;
+}
 const handler = file
   ? (await import(pathToFileURL(file).href)).default
   : (await import('../api/index.js')).default;
 const server = createServer(async (req, res) => {
   const path = new URL(req.url!, 'http://localhost');
   assert(path.pathname.startsWith('/api/'));
-  path.searchParams.set('route', path.pathname.slice(5));
-  path.pathname = '/api/index';
-  const request = new Request(path, {
+  const request = new Request(rewritten(path), {
     method: req.method,
     headers: new Headers(req.headers as Record<string, string>),
     body: req.method === 'GET' ? undefined : new Uint8Array(await buffer(req)),
@@ -42,9 +61,10 @@ await once(server, 'listening');
 const address = server.address();
 assert(address && typeof address !== 'string');
 try {
-  const preview = await handler.fetch(
-    new Request('https://example.invalid/api/index?route=replay/hotel&room=4500'),
-  );
+  const sample = (path: string) =>
+    handler.fetch(new Request(rewritten(new URL(path, 'https://example.invalid'))));
+  assert.equal((await sample('/')).status, 200);
+  const preview = await sample('/api/replay/hotel?room=4500');
   assert.equal(preview.status, 200);
   assert.deepEqual((await preview.json()).preview.expenseApprovals, ['organizer']);
   const unavailable = await handler.fetch(

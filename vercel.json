@@ -2,7 +2,7 @@
   "regions": ["sin1"],
   "rewrites": [
     { "source": "/", "destination": "/api/index?route=replay" },
-    { "source": "/api/:path*", "destination": "/api/index?route=:path*" }
+    { "source": "/api/:route(.*)", "destination": "/api/index?route=:route" }
   ],
   "functions": { "api/index.ts": { "maxDuration": 120 } }
 }
