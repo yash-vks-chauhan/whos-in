@@ -65,6 +65,36 @@ export function fieldSuite(): Scenario[] {
   return cases;
 }
 
+// These are new development checks. Keep the published 197-case comparison
+// reproducible and report these results separately. Only neutral chatter is
+// inserted before the final message in each long variation.
+export function stressSuite(): Scenario[] {
+  const examples = z.array(schema).length(32).parse(read('scenarios/stress.json'));
+  const cases: Scenario[] = examples.map(c => ({ ...c, group:'stress', split:'development' }));
+  const noise = [
+    'The file finished uploading.',
+    'Photo saved in the shared album.',
+    'I fixed a typo in the caption.',
+    'The network is back.',
+    'Thanks for posting the photos.',
+    'That is a great picture.',
+  ];
+  for (const [key, size] of [['train',130],['nested',240],['quote-churn',410],['two-days',640]] as const) {
+    const original = cases.find(c=>c.name==='stress-'+key);
+    if (!original) throw Error('Missing stress fixture.');
+    const messages = original.messages.slice();
+    const filler = Array.from({length:size},(_,i)=>({
+      id:'f'+(i+1), author:'Reader '+(i%9), participantId:'reader'+(i%9),
+      text:noise[i%noise.length]!,
+    }));
+    messages.splice(messages.length-1,0,...filler);
+    cases.push({...original, name:original.name+'-long', messages, group:'stress-long'});
+  }
+  if(new Set(cases.map(c=>c.name)).size!==cases.length) throw Error('Duplicate stress case.');
+  for (const c of cases) validate(c);
+  return cases;
+}
+
 export function longSuite(): Scenario[] {
   return ['wedding','apartments','relay','outing','parents'].map(name=>{
     const input = read('scenarios/long/' + name + '.json');

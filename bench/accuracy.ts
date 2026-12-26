@@ -5,7 +5,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { isDeepStrictEqual, parseArgs } from 'node:util';
 import { checkTrace } from '../src/score.js';
 import type { TraceSummary } from '../src/telemetry.js';
-import { assess, fieldSuite, suite, type Scenario } from './cases.js';
+import { assess, fieldSuite, stressSuite, suite, type Scenario } from './cases.js';
 import { aggregate, percentile, type Prediction } from './metrics.js';
 
 const { values: v, positionals } = parseArgs({
@@ -15,6 +15,7 @@ const { values: v, positionals } = parseArgs({
     classic: { type: 'boolean' },
     unseen: { type: 'boolean' },
     long: { type: 'boolean' },
+    stress: { type: 'boolean' },
     brief: { type: 'boolean' },
     failures: { type: 'boolean' },
   },
@@ -24,13 +25,13 @@ if (
   !stage ||
   positionals.length !== 1 ||
   !/^[a-z][a-z0-9-]{0,31}$/.test(stage) ||
-  [v.classic, v.long, v.unseen].filter(Boolean).length > 1
+  [v.classic, v.long, v.unseen, v.stress].filter(Boolean).length > 1
 )
   throw Error(
-    'Usage: npm run accuracy -- RUN [--split development|holdout] [--classic|--unseen|--long] [--brief] [--failures]',
+    'Usage: npm run accuracy -- RUN [--split development|holdout] [--classic|--unseen|--long|--stress] [--brief] [--failures]',
   );
 const dir = '.runs/bench/' + stage;
-const all = v.classic || v.unseen || v.long ? suite(v.unseen, v.long) : fieldSuite();
+const all = v.stress ? stressSuite() : v.classic || v.unseen || v.long ? suite(v.unseen, v.long) : fieldSuite();
 const cases = all.filter((c) => !v.split || c.split === v.split);
 const files = new Set(readdirSync(dir).filter((name) => name.endsWith('.json')));
 if (!cases.length || files.size !== cases.length || cases.some((c) => !files.has(c.name + '.json')))

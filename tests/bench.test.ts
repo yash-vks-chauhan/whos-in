@@ -1,5 +1,5 @@
 import { test, expect } from 'vitest';
-import { assess, fieldSuite, observe, suite, type Scenario } from '../bench/cases.js';
+import { assess, fieldSuite, observe, stressSuite, suite, type Scenario } from '../bench/cases.js';
 import { aggregate, percentile } from '../bench/metrics.js';
 import type { Roster } from '../src/roster.js';
 
@@ -13,6 +13,20 @@ const c: Scenario = {
   ],
   expected:{counts:{q:1},people:['q c confirmed'],review:[]},
 };
+
+test('stress cases use fixed answer keys and retain speaker and quote IDs under a long interruption', () => {
+  const cases=stressSuite();
+  expect(cases).toHaveLength(36);
+  const previous=new Set([...fieldSuite(),...suite(),...suite(true),...suite(false,true)].map(c=>c.name));
+  expect(cases.every(c=>!previous.has(c.name))).toBe(true);
+  for (const c of cases.filter(c=>c.group==='stress-long')) {
+    const short=cases.find(s=>s.name===c.name.slice(0,-5))!;
+    expect(c.messages.filter(m=>!m.id.startsWith('f'))).toEqual(short.messages);
+    expect(c.expected).toEqual(short.expected);
+    expect(c.messages.length).toBeGreaterThan(130);
+  }
+  expect(aggregate(cases.map(scenario => ({scenario,observed:scenario.expected})))).toMatchObject({total:36,exact:36});
+});
 
 test('field labels are complete and metric denominators include all cases', () => {
   const cases = fieldSuite();

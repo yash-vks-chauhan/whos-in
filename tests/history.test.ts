@@ -315,6 +315,31 @@ test('diagnostic serialization drops even unexpected free-form attributes, tools
   expect(() => historyDiagnostic({ ...trace, mode: 'sentry' }, secret, options)).toThrow(/local/);
 });
 
+test('a timed-out attempt and the successful retry produce two trace receipts but only one target interval', async () => {
+  const log: HistoryDiagnostic[] = [];
+  const d = lines(6);
+  let first = true;
+  const runner = model(() => {
+    if (first) {
+      first = false;
+      throw Error('Ollama timed out.');
+    }
+    return;
+  });
+  const out = await analyzeHistory(d, {
+    ...approve(d),
+    provider: runner.provider,
+    diagnostic: (r) => log.push(r),
+  });
+  expect(out.progress).toMatchObject({ processed: 6, attempts: 2, failures: 1, issues: { timeout: 1 } });
+  expect(log.map(({ outcome, retry }) => [outcome, retry])).toEqual([
+    ['timeout', false],
+    ['ok', true],
+  ]);
+  expect(out.traces).toEqual([log[1]!.trace]);
+  expect(log[0]!.trace).not.toBe(log[1]!.trace);
+});
+
 test('a stale grant aborts after inference, before saving the result or sending another batch', async () => {
   const d = lines(400),
     cache = memoryCheckpoints();

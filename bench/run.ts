@@ -8,7 +8,7 @@ import { OutputLimit, type Provider } from '../src/contracts.js';
 import { proposalSchema, type Proposal } from '../src/interpret.js';
 import { checkTrace } from '../src/score.js';
 import { createTelemetry } from '../src/telemetry.js';
-import { assess, fieldSuite, observe, suite, type Scenario } from './cases.js';
+import { assess, fieldSuite, observe, stressSuite, suite, type Scenario } from './cases.js';
 
 const sha = (s: string) => createHash('sha256').update(s).digest('hex');
 const hashFiles = (files: string[]) => sha(files.map(f => readFileSync(f, 'utf8')).join('\n'));
@@ -83,11 +83,11 @@ async function measure(c: Scenario, stage: string, provider: Provider, dsn?: str
 async function main() {
   const { values: v } = parseArgs({ options: {
     long:{type:'boolean'}, unseen: {type:'boolean'}, live: {type:'boolean'}, run:{type:'string'}, part:{type:'string',default:'1/1'},
-    only:{type:'string'}, split:{type:'string'}, field:{type:'boolean'}, local:{type:'boolean'},
+    only:{type:'string'}, split:{type:'string'}, field:{type:'boolean'}, local:{type:'boolean'}, stress:{type:'boolean'},
   }});
-  if (v.field && (v.unseen || v.long)) throw Error('Choose exactly one suite');
+  if ([v.field,v.unseen,v.long,v.stress].filter(Boolean).length>1) throw Error('Choose exactly one suite');
   if (v.local && v.live) throw Error('Use --local for local Ollama and local SDK traces, or --live for Claude and hosted traces');
-  const cases = v.field ? fieldSuite() : suite(v.unseen, v.long);
+  const cases = v.stress ? stressSuite() : v.field ? fieldSuite() : suite(v.unseen, v.long);
   const [part,total] = v.part!.split('/').map(Number);
   if (!part || !total || !/^[1-4]\/[1-4]$/.test(v.part!) || part > total) throw Error('Use --part 1/2 or similar');
   const selected = cases.filter(c => (!v.only || v.only.split(',').includes(c.name)) &&
