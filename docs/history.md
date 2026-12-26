@@ -23,6 +23,20 @@ Only the confirmed review is eligible. Changing the source, redactions, group or
 
 For WhatsApp sync, `preview-all CODE` and then `analyze-all CODE` reuse complete windows in memory. These commands work only on one currently selected group. Pausing, editing or receiving a new message invalidates an outstanding approval. The connector has access to stored history only. Missed messages cannot be reconstructed. A truncated snapshot blocks full-history analysis.
 
+## Inspect local Sentry timings
+
+After a run with `--diagnostics`, the first command summarizes recorded attempts, including failures. The second verifies the completed report against the approved draft and matches its saved receipts to the diagnostics. Both commands run offline and print only counters, fixed categories and timings.
+
+```sh
+npm run -s history:traces -- local/history/trip/diagnostics
+npm run -s history:traces -- local/history/trip/diagnostics \
+  --draft local/chat.json --report local/report.json --group trip
+```
+
+Use `report.verifiedMessages` for coverage. A reread of the same reply adds work but no new messages. A successful inference can also precede an interrupted save. `successfulAttemptsOutsideReport` includes successes absent from the supplied report, such as a previous attempt or another selection. `withoutDiagnostics` counts receipts that have no matching timing file. Earlier cached results can still be verified from the report. With no report supplied, the summary leaves coverage unset.
+
+The median and p95 use the nearest rank among measured spans. Model time is cumulative and can include queueing and overlapping calls. Counters describe successful attempts and can include the same evidence more than once. The sample count distinguishes an unrecorded metric from a measured zero. These counts cannot establish that every decision was correct.
+
 ## Coverage and recovery
 
 Each draft has at most 20,000 records. The worker preserves one ID per message, including long local export posts up to 8,192 characters with at most 8,192 encoded JSON bytes after masking. Longer inputs require review. The short cloud API keeps its 1,200-character limit and 180-message cap. System, deleted and media-only rows are excluded. A malformed header stays unresolved.

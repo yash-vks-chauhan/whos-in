@@ -19,6 +19,7 @@
     "replay": "tsx bench/replay.ts",
     "import": "tsx src/client/imports/cli.ts",
     "history": "tsx scripts/history.ts",
+    "history:traces": "tsx scripts/history-traces.ts",
     "review:history": "tsx scripts/review-history.ts",
     "serve": "tsx src/server/start.ts",
     "demo": "tsx scripts/demo.ts",

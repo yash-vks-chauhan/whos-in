@@ -10,6 +10,7 @@ import {
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { test, expect } from 'vitest';
+import { summarizeHistoryTraces } from '../bench/history-traces.js';
 import { prepare, parseSource, preview, type Draft } from '../src/client/imports/index.js';
 import { analyzeHistory } from '../src/client/history/run.js';
 import { checkpoints, memoryCheckpoints, safeRead } from '../src/client/history/checkpoints.js';
@@ -23,7 +24,7 @@ import { reconcile } from '../src/client/history/reconcile.js';
 import type { ModelRequest, Provider } from '../src/contracts.js';
 import type { Proposal } from '../src/interpret.js';
 import { LocalModelLimit } from '../src/providers.js';
-import { historyPlan, historyProposal } from '../src/client/history/plan.js';
+import { historyPlan, historyProposal, verifyHistory } from '../src/client/history/plan.js';
 import { makePlan, recordAttendance } from '../src/domain/plan.js';
 import { prepare as createProposals } from '../src/domain/proposals.js';
 
@@ -397,6 +398,14 @@ test('a timed-out attempt and the successful retry produce two trace receipts bu
   ]);
   expect(out.traces).toEqual([log[1]!.trace]);
   expect(log[0]!.trace).not.toBe(log[1]!.trace);
+  const report = verifyHistory(d, out, group).body;
+  expect(summarizeHistoryTraces(log, report)).toMatchObject({
+    attempts: 2,
+    successful: 1,
+    retries: 1,
+    outcomes: { timeout: 1, ok: 1 },
+    report: { verifiedMessages: 6, receipts: 1, withDiagnostics: 1, messagesWithDiagnostics: 6 },
+  });
 });
 
 test('a stale grant aborts after inference, before saving the result or sending another batch', async () => {
