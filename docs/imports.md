@@ -2,6 +2,23 @@
 
 The import command prepares a private review, previews the redacted selection and exports a plain chat file for the agent. It makes no network requests, reads no model keys and sends no telemetry. Keep private copies on a trusted device. Files written by the CLI use owner-only permissions and the CLI refuses to replace an existing file. This repository ignores `local/`.
 
+## Add WhatsApp messages without re-exporting
+
+After installing the project dependencies, copy the selected messages from a consented conversation on your Mac. Include the group invitation and enough replies to understand it. Look for lines like `[9:41 AM, 24/12/2026] P1: Who needs a cab?` or `[24/12/26, 9:41 AM] P1: Who needs a cab?`. Some apps omit headers when copying just one message. Select a larger block that includes the headers. Plain text without a date and sender can still use the pasted-text workflow below.
+
+Open [Import WhatsApp.command](../Import%20WhatsApp.command) in Finder, type a short group code such as `trip1` and press Return. A blank code cancels. Reuse that code for the same conversation only. The copied text does not identify the group. Only the explicit command reads the clipboard, once. There is no background listener, account login or automatic plan update. The command can also be run from the project directory.
+
+```sh
+npm run whatsapp -- trip1 --clipboard
+npm run -s import -- preview local/phase11/whatsapp/trip1/review.json --local-only
+```
+
+The group code must start with a lowercase letter and contain up to 40 lowercase letters, digits, hyphens or underscores. For month-first dates, add `--date-order mdy` to the first import. The default order is day first and is saved per group. To start from a text export instead, use `npm run whatsapp -- trip1 --stdin < local/phase11/group.txt`. Later copies can use the same group code.
+
+Each import adds to one private review file. It preserves manual exclusions, redaction rules and existing reply references. Matching sender, timestamp and text count as overlap. Without native message IDs, identical messages from one speaker in the same minute can be indistinguishable. Repeated occurrences in the same copy are retained. Different text from the same sender in a previously seen minute needs review. Verify shared display names and edits manually. Review ordering for equal timestamps and malformed entries. No missing reply link is inferred.
+
+The review contains original messages. The terminal import summary contains counts and the path. Inspect the preview privately, resolve any blockers and confirm the selection **before** running a model. For the first [Phase 11 test](#phase-11-private-attendance-test), use this group's review path in the export step. The approved JSON is a snapshot. Adding new copies leaves earlier approved input, reference labels and decisions unchanged.
+
 ## Try it with a fictional chat
 
 From the repository root, run the following commands with Node 22.14+ and dependencies installed.
@@ -34,7 +51,7 @@ npm run import -- prepare local/group.txt local/result.json local/crop.png --out
 | Pasted text | One `Author: text` per line with indented continuations | Use `--format paste` and provide a text file or standard input via `-`. Unattributed lines require review. |
 | Local screenshot | macOS Vision reads a single-frame PNG, JPEG or HEIC image on-device. | Requires macOS and Swift tools. Each detected line needs review. OCR cannot reliably infer a speaker from bubble position or recover text outside the image. |
 
-There is no live account synchronization. Use UTF-8 text, extracted JSON or image files up to 20 MiB each. A draft can contain up to 30 sources and 20,000 records. A screenshot must be at most 32 megapixels. Unsupported formats may require manual transcription. When mixing platforms, auto-detect files or use the library to pass separate options.
+For ongoing updates from selected WhatsApp groups, use the separate [QR connector](whatsapp-sync.md). For file imports, use UTF-8 text, extracted JSON or image files up to 20 MiB each. A draft can contain up to 30 sources and 20,000 records. A screenshot must be at most 32 megapixels. Unsupported formats may require manual transcription. When mixing platforms, auto-detect files or use the library to pass separate options.
 
 ## Edit the private review
 
@@ -56,6 +73,69 @@ npm run -s import -- export local/tg-review.json --from 2026-12-24 --to 2026-12-
 Use the same filters in both commands. IDs refer to rows of the private review. Day filters are inclusive UTC days, and combine with any supplied row list. An undated row in scope needs an explicit date or exclusion when filtering by date. Earlier linked parents outside the filter are included recursively and listed under `context`. Explicit exclusions always win. An unresolved parent produces a warning and a missing reference for the agent. Invalid chronological links block export.
 
 The preview’s `reference` table links local row and sender IDs to exported IDs. Use it privately to verify participant mapping. It is absent from the exported chat. A blocked preview exits with status 2 and omits the chat. Errors exit with status 1. An approved export defaults to 180 messages including parents. For larger local runs, use `--local-only` on preview and export, up to 1,000 messages. The limit is 1,200 characters per message and 80,000 overall. The JSON itself does not enforce downstream choices.
+
+## Phase 11 full WhatsApp history check
+
+Use one agreed, reviewed WhatsApp **text export** per group. Keep originals outside the project. Prepare an import draft as below, then inspect the draft privately. Check dates, speakers and text inclusion. This path takes every row marked `include` and leaves review and excluded rows out. Do not combine exports or use quoted-message JSON here.
+
+```sh
+umask 077
+mkdir -p local/phase11/history
+npm run -s import -- prepare local/phase11/group.txt --out local/phase11/history/W01.json
+# After inspecting W01.json, select the reviewed groups explicitly.
+npm run -s phase11:full -- local/phase11/history --prepare W01
+npm run -s phase11:full -- local/phase11/history --screen
+npm run -s phase11:full -- local/phase11/history
+npm run -s phase11:full -- local/phase11/history --focus
+npm run -s phase11:full -- local/phase11/history --audit
+```
+
+- Pass further aliases such as `W02` to the same prepare call for additional reviewed groups. Preparation freezes an ordered manifest and makes a masked local working copy. The mask cannot remove every personal detail. Keep the entire folder private. For a different selection use a fresh directory.
+- The optional screen runs a small classifier trained only on fictional examples. It flags possible invitations and replies. It can miss real invitations, cannot resolve a conversation and never replaces the full model. The screen is written once.
+- The optional focus pass uses Qwen to reread short unthreaded exchanges with independently authored opt-ins. It saves separate results under `focused-local`, with zero additional coverage. Inspect differences before accepting any change. If there are competing questions, the main result still needs human review.
+- The full run uses local Ollama with `qwen3.5:4b` and the Sentry SDK's local transport. Neither step requires cloud credentials. Rerun the same command without flags to resume. Keep laptops plugged in. On macOS, new inference pauses at or below 15% on battery. Interrupted calls retry before a split. Invalid citations, missing rows, duplicate targets and clipped generations cannot earn coverage.
+- The audit checks local trace structure, input digests, source references, identities and seat totals. It replays recorded proposals with the current conflict rules. An incomplete run exits with code 2. Only one writer may use a directory at a time. Counts refer to final evidence within each window. They are unsuitable as a single attendance list across weeks of conversations. A 100% input count says nothing about semantic accuracy. Use separately reviewed examples below to check that.
+- Keep the private drafts and `work.json` only as long as needed. Removing the working copy ends resumability and the ability to replay it. The per-attempt files contain IDs, proposed statuses, counts and trace summaries. Keep those private too.
+
+## Phase 11 private attendance test
+
+Choose one planning conversation that participants agreed to use. Keep the original export outside the repository. Extract the text file, remove unrelated conversations and sensitive details, and save the reviewed copy in `local/phase11/group.txt`. Keep timestamps and consistent speaker aliases. These files are excluded from Git and Vercel packaging.
+
+```sh
+umask 077
+mkdir -p local/phase11
+npm run -s import -- prepare local/phase11/group.txt --out local/phase11/review.json
+npm run -s import -- preview local/phase11/review.json --local-only
+```
+
+For Facebook Messenger, request Messages in JSON from Meta Accounts Center and extract the ZIP outside this project. It can contain many unrelated conversations. Copy only the approved group's `message_1.json` and any other numbered parts into `local/phase11/messenger/`. For the first two parts, use these commands in place of the text import above. Omit the second file for a single part. Use a fresh review filename for a new trial.
+
+```sh
+npm run -s import -- prepare local/phase11/messenger/message_1.json local/phase11/messenger/message_2.json --format messenger --out local/phase11/review.json
+npm run -s import -- preview local/phase11/review.json --local-only
+```
+
+For multiple files, confirm the participant mapping described above and set `aliasesReviewed` after review. Encrypted chat backups can use a different format. Check that the draft contains the intended text, timestamps and speakers before relying on it.
+
+Inspect the preview privately. Resolve flagged rows, verify date order and remove any remaining sensitive information. After review run the export below with the same selection filters as the preview.
+
+```sh
+npm run -s import -- export local/phase11/review.json --local-only --approve --out local/phase11/approved.json
+```
+
+Before running the model, record the correct attendance in `local/phase11/expected.json` using the approved message IDs. For example, suppose the first message invited people to share a cab, the second confirmed one seat, and the third was tentative.
+
+```json
+{
+  "counts": {"m001": 1},
+  "people": ["m001 m002 confirmed", "m001 m003 tentative"],
+  "review": []
+}
+```
+
+Include every invitation in `counts`, even if nobody joined. Each person's final decision uses the invitation ID, final supporting message ID and `confirmed`, `tentative` or `cancelled`. For a guest, use `confirmed +1`, add the extra seat and include a review entry such as `m002 guest_name`. Other supported reasons are `unclear`, `missing_parent`, `identity`, `missing_link`, `conflicting_link` and `invalid_reference`. Treat ambiguous replies as review cases. Exported WhatsApp text can lose the quoted parent.
+
+Run `npm run phase11` with local Ollama and `qwen3.5:4b`. The grader uses local Sentry transport and a fixed local provider. It keeps reference answers out of the model input. The owner-only result file contains differences by message ID and a trace summary. Keep it private. Exit 0 means an exact match and passing trace checks, 2 means review, and 1 means input or execution failed. Compare the same independently labelled excerpt before and after any fix, then test another unseen conversation. This check measures attendance and clarification requests only.
 
 ## Library and tests
 

@@ -10,6 +10,13 @@ const edited = /(?:<this message was edited>|\(edited\))$/iu;
 const encryptedNotice = /^messages (?:and calls|to this (?:chat|group)) are end-to-end encrypted\b/iu;
 const unsupported = 'Unsupported WhatsApp header. Check the export format or provide JSON.';
 
+// WhatsApp text exports show a question and vote totals, without the voters.
+// Recognize the structured block only, never a discussion that mentions a poll.
+export function isExportedPoll(text: string) {
+  return /^POLL:[^\S\r\n]*\r?\n/iu.test(text) &&
+    /^OPTION:[^\r\n]*\(\d+ votes?\)[^\S\r\n]*$/imu.test(text);
+}
+
 export function parseWhatsApp(content: string): Chat {
   const messages: Message[] = [];
   let pending: { author: string; text: string } | undefined;

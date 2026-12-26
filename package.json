@@ -25,7 +25,11 @@
     "test:postgres": "sh scripts/postgres-test.sh",
     "match": "tsx scripts/match.ts",
     "import-cases": "tsx scripts/import-cases.ts",
-    "test:serverless": "sh scripts/postgres-test.sh web"
+    "test:serverless": "sh scripts/postgres-test.sh web",
+    "phase11": "tsx scripts/phase11.ts",
+    "phase11:full": "tsx scripts/phase11-full.ts",
+    "whatsapp": "tsx scripts/whatsapp.ts",
+    "whatsapp:sync": "tsx scripts/wa-sync.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.25.0",
@@ -43,12 +47,25 @@
     "@types/nodemailer": "8.0.2",
     "@types/pg": "8.23.1",
     "@types/pngjs": "6.0.5",
+    "@types/qrcode-terminal": "0.12.2",
     "@types/smtp-server": "3.5.13",
     "prettier": "3.10.3",
+    "qrcode-terminal": "0.12.0",
     "selfsigned": "5.5.0",
     "smtp-server": "3.23.1",
     "tsx": "4.23.16",
     "typescript": "5.9.3",
-    "vitest": "5.1.2"
+    "vitest": "5.1.2",
+    "whatsapp-web.js": "1.34.8"
+  },
+  "overrides": {
+    "whatsapp-web.js": {
+      "puppeteer": "25.19.0",
+      "archiver": "8.0.0",
+      "unzipper": "0.12.5"
+    },
+    "readdir-glob": {
+      "minimatch": "11.0.23"
+    }
   }
 }

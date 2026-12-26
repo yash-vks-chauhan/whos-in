@@ -1,0 +1,163 @@
+import { expect, test, vi } from 'vitest';
+import { mkdtempSync, rmSync, readFileSync, existsSync, statSync, readdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { Consent } from '../src/client/wa-sync/account.js';
+import { GroupSync } from '../src/client/wa-sync/sync.js';
+import { commands } from '../src/client/wa-sync/commands.js';
+import type { analyzeDraft } from '../src/client/wa-sync/analysis.js';
+import { qrImage } from '../src/client/wa-sync/client.js';
+
+const room = '1234@g.us';
+const second = '6789@g.us';
+const me = '444@c.us';
+const post = (id: string, body: string) => ({
+  id: { id, remote: room, fromMe: false },
+  from: room,
+  to: me,
+  fromMe: false,
+  author: '111@c.us',
+  body,
+  timestamp: 1001,
+  type: 'chat',
+});
+test('no wildcard selection, approved preview is exact, one-time and invalidated on edits or pause', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'wa-commands-'));
+  const metadata = [
+    { id: room, name: 'Office\u001b[2J\nselect all', isGroup: true },
+    { id: second, name: 'Office', isGroup: true },
+  ];
+  const chat = vi.fn(async () => ({ ...metadata[0]!, fetchMessages: async () => [] }));
+  const sync = new GroupSync(new Consent(dir), { account: () => me, chat }, metadata, () => 1000000);
+  const analyze = vi.fn<typeof analyzeDraft>();
+  const run = commands(sync, async () => undefined, analyze);
+  try {
+    const [code, b] = sync.groups().map((g) => g.code);
+    expect(await run('groups')).not.toContain('\u001b');
+    for (const selection of ['*', 'all', 'Office', code + ' ' + b, code!.slice(1), room])
+      await run('select ' + selection);
+    expect(await run('status')).toBe('No selected groups.');
+    await expect(run('history ' + code + ' 3')).rejects.toThrow();
+    expect(chat).not.toHaveBeenCalled();
+    await run('select ' + code);
+    expect(await run('status')).not.toContain(b!);
+    sync.live(post('p', 'Bus?'), 'create');
+    await run('analyze ' + code);
+    expect(analyze).not.toHaveBeenCalled();
+    await run('preview ' + code + ' 1');
+    sync.live(post('p', 'Bus?'), 'edit', 'Dinner?');
+    expect(await run('analyze ' + code)).toContain('Preview');
+    expect(analyze).not.toHaveBeenCalled();
+    expect(await run('preview ' + code + ' 1')).toContain('Dinner?');
+    expect(await run('analyze ' + b)).toContain('Preview');
+    let finish!: (r: Awaited<ReturnType<typeof analyzeDraft>>) => void;
+    analyze.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const result = run('analyze ' + code);
+    expect(analyze).toHaveBeenCalledOnce();
+    await run('pause ' + code);
+    await run('select ' + code);
+    finish({} as Awaited<ReturnType<typeof analyzeDraft>>);
+    expect(await result).toContain('Discarded');
+    await run('analyze ' + code);
+    expect(analyze).toHaveBeenCalledOnce();
+    await run('select ' + b);
+    await run('pause-all');
+    expect(await run('status')).toContain('No selected');
+    await run('forget ' + code);
+    expect(sync.groups()[0]?.stored).toBe(0);
+  } finally {
+    sync.close();
+    rmSync(dir, { force: true, recursive: true });
+  }
+});
+
+const script = resolve('scripts/wa-sync.ts');
+test('refuses redirected pairing before creating a profile', () => {
+  const root = mkdtempSync(join(tmpdir(), 'wa-tty-'));
+  try {
+    const r = spawnSync(process.execPath, ['--import', import.meta.resolve('tsx'), script], {
+      cwd: root,
+      encoding: 'utf8',
+      timeout: 10000,
+      env: { HOME: root, PATH: process.env.PATH },
+    });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain('interactive terminal');
+    expect(existsSync(join(root, '.whos-in'))).toBe(false);
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+}, 15000);
+
+test('synthetic QR rendering never prints the underlying authentication value', () => {
+  const secret = 'private-test-string';
+  expect(qrImage(secret)).not.toContain(secret);
+  expect(() => qrImage('')).toThrow();
+});
+
+// Exercise the actual command process with the installed SDK's Client and Message classes.
+// Only the SDK transport is replaced. No network, QR account or desktop session is used.
+test('terminal connects, selects by code, receives only group text, snapshots privately, pauses and unlinks', () => {
+  const root = mkdtempSync(join(tmpdir(), 'wa-terminal-'));
+  try {
+    const testScript = [
+      'import WA from ' + JSON.stringify(import.meta.resolve('whatsapp-web.js')) + ';',
+      'import { PassThrough } from "node:stream";',
+      'Object.defineProperty(process,"stdin",{value:new PassThrough()});',
+      'Object.defineProperty(process.stdin,"isTTY",{value:true});',
+      'Object.defineProperty(process.stdout,"isTTY",{value:true});',
+      'const group="1234@g.us"; const other="9999@g.us";',
+      'const me="15550000001@c.us"; const author="15550000002@lid";',
+      'const line=text=>process.stdin.emit("data",Buffer.from(text+"\\n"));',
+      'let code; const print=console.log;',
+      'console.log=(...args)=>{ code??=String(args[0]).match(/([0-9a-f]{12})  off  0  "Test group"/)?.[1]; print(...args); };',
+      'WA.Client.prototype.getChats=async()=>[group,other,author].map(id=>({id:{_serialized:id},isGroup:id!==author,name:id===group?"Test group":id===other?"Other group":"DM-NAME"}));',
+      'WA.Client.prototype.initialize=async function(){',
+      'this.emit("qr","QR-PAYLOAD"); this.emit("authenticated"); this.info={wid:{_serialized:me}}; this.emit("ready");',
+      'const send=(id,remote,body)=>this.emit("message_create", new WA.Message(this,{id:{id,remote,fromMe:false},author,from:remote,to:me,type:"chat",body,t:Math.ceil(Date.now()/1000)+1}));',
+      'setImmediate(()=>{',
+      'if(!code)throw Error("No group code");',
+      'send("old",group,"BEFORE-SELECTION");line("select "+code);send("a",group,"ALLOWED");',
+      'send("b",other,"UNSELECTED");send("c",author,"DIRECT");',
+      'line("snapshot "+code);line("pause "+code);send("d",group,"AFTER-PAUSE");',
+      'setImmediate(()=>line("logout"));',
+      '});};',
+      'WA.Client.prototype.logout=async function(){print("MOCK-UNLINKED");};',
+      'await import(' + JSON.stringify(script) + ');',
+    ].join('\n');
+    const res = spawnSync(
+      process.execPath,
+      ['--import', import.meta.resolve('tsx'), '--input-type=module', '-e', testScript],
+      {
+        cwd: root,
+        encoding: 'utf8',
+        timeout: 12000,
+        env: { HOME: root, PATH: process.env.PATH, WHOS_CHROME_PATH: process.execPath },
+      },
+    );
+    expect(res.status, res.stderr).toBe(0);
+    expect(res.stdout).toContain('MOCK-UNLINKED');
+    expect(res.stdout + res.stderr).not.toMatch(
+      /QR-PAYLOAD|ALLOWED|DM-NAME|DIRECT|UNSELECTED|BEFORE-SELECTION|AFTER-PAUSE|1555000000/,
+    );
+    const snapshots = join(root, 'local/wa-reviews');
+    const path = join(snapshots, readdirSync(snapshots)[0]!);
+    expect(statSync(path).mode & 0o777).toBe(0o600);
+    expect(JSON.parse(readFileSync(path, 'utf8')).messages.map((m: { text: string }) => m.text)).toEqual([
+      'ALLOWED',
+    ]);
+    const home = join(root, '.whos-in/whatsapp');
+    expect(JSON.parse(readFileSync(join(home, 'selection.json'), 'utf8')).allowed).toEqual({});
+    const account = readdirSync(home).find((d) => d.length === 64)!;
+    const db = readFileSync(join(home, account, 'messages.sqlite')).toString();
+    expect(db).toContain('ALLOWED');
+    expect(db).not.toMatch(/BEFORE-SELECTION|AFTER-PAUSE|UNSELECTED|DIRECT|1555000000|@g.us/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}, 20000);

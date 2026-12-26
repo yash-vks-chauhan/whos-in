@@ -9,3 +9,6 @@ coverage/
 local/
 .runs/
 .vercel/
+.wwebjs_auth/
+.wwebjs_cache/
+.whos-in/

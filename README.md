@@ -18,6 +18,8 @@ npm run serve
 The demo asks “What if Aman comes Saturday and Priya checks us in on Friday?” It compares the answer with a structured preview and checks that the plan stays unchanged. It then tests a cancellation, an accepted task, a decline, fresh verification, concurrent final votes and an identical retry. The demo uses disposable PGlite and a simulated inbox. No messages are sent. The separate server listens on the loopback interface and keeps its own database across restarts.
 
 - [Watch the 100-second demo](docs/evidence/whos-in.mp4) or read the [unpublished DEV draft](docs/submission.md).
+- [Sync selected WhatsApp groups](docs/whatsapp-sync.md) with `npm run whatsapp:sync` or `WhatsApp Sync.command` on Mac. Pair a test account locally and type `select CODE` for each group. New text is collected while the command runs. Review the account access and unofficial client risks before pairing.
+- [Add selected WhatsApp messages on a Mac](docs/imports.md#add-whatsapp-messages-without-re-exporting). Copy a block with sender names and timestamps, open `Import WhatsApp.command` and reuse a group code for later replies.
 - [Prepare and anonymize a chat locally](docs/imports.md) from WhatsApp, Telegram, Instagram, Messenger, pasted messages or a screenshot.
 - [Run the backend and inspect the HTTP contract](docs/backend.md). See [grounded answers](docs/planning.md) and [money rules](docs/money.md).
 - [Check the release evidence and outstanding external checks](docs/release.md).
@@ -118,4 +120,4 @@ The root reports the outcome and counts of activities and questions. The SDK con
 
 ## Limits
 
-The agent can miss activities or misinterpret free text. A missing link can only be flagged when ambiguity is detectable. Guest counts depend on the model’s interpretation. The CLI checks the source order and references, then leaves decisions with the organizer. The synthetic cases measure specific regressions. Accuracy on real groups remains unknown. Imports are user-selected files and excerpts. The ledger records payment reports and confirmed receipts. It never transfers money or contacts a messenger account.
+The agent can miss activities or misinterpret free text. A missing link can only be flagged when ambiguity is detectable. Guest counts depend on the model’s interpretation. The CLI checks the source order and references, then leaves decisions with the organizer. The synthetic cases measure specific regressions. Accuracy on real groups remains unknown. Use selected files and excerpts or opt in to the separate [WhatsApp QR command](docs/whatsapp-sync.md). The ledger records payment reports and confirmed receipts. Neither the planner nor the sync worker sends messages or transfers money.

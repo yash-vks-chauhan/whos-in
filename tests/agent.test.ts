@@ -103,6 +103,25 @@ test('orders a cancellation and unnamed guest by source chronology, preserving t
   expect(roster.questions).toMatchObject([{ messageId: 'r4', reason: 'guest_name' }]);
 });
 
+test('poll and guest counters explain a corrected count without exporting private text', async () => {
+  const chat = chatSchema.parse({ messages: [
+    { id: 'q', author: 'Owner', text: 'Who is joining the walk?' },
+    { id: 'r', author: 'Guest', text: 'In' },
+    { id: 'p', author: 'Organizer', text: 'POLL:\nSensitive_topic\nOPTION: Secret_choice (6 votes)' },
+  ] });
+  const model = scripted({
+    activities: [{ id: 'q', label: 'Walk' }],
+    updates: [update('r', 'q', 'confirmed', 1), update('p', 'q', 'confirmed', 0)],
+  });
+  const { roster, trace, usage } = await execute(chat, model.provider);
+  expect(checkTrace(trace, usage)).toBe(true);
+  expect(roster.activities[0]?.count).toBe(1);
+  expect(trace.spans.find(s => s.name === 'execute_tool detect_conflicts')?.checks).toMatchObject({
+    aggregate_polls: 1, poll_updates_rejected: 1, model_guests: 1, roster_guests: 0, confirmed: 1,
+  });
+  expect(JSON.stringify(model.envelopes)).not.toMatch(/Sensitive_topic|Secret_choice|Organizer|joining the walk/);
+});
+
 test('rejects unknown tool names before sharing any evidence', async () => {
   const model = scripted('unused', 'unexpected_private_tool');
   await expect(execute(example('original'), model.provider)).rejects.toThrow(/required evidence lookup/);

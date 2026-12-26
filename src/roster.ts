@@ -1,5 +1,7 @@
 import type { Chat, Identity, Message } from './chat.js';
 import type { Proposal } from './interpret.js';
+import { isExportedPoll } from './whatsapp.js';
+import { signupRuns } from './signup-runs.js';
 
 type Status = 'confirmed' | 'cancelled' | 'tentative';
 type Update = Proposal['updates'][number];
@@ -23,7 +25,17 @@ function normalized(text: string) {
 
 // An explicitly inclusive party size is a total. Never subtract the host
 // from a number of additional guests or from a booking made for others.
-function guestCount(text: string, proposed: number) {
+function guestCount(text: string, proposed: number, invitation: string, previousGuests: number) {
+  // A first-person opt-in can name the activity without bringing another person.
+  // Guard only a plain reply or an exact phrase from the original invitation.
+  if (proposed > 0 && !previousGuests) {
+    const solo = normalized(text).match(/^(?:yes|yep|haan|sure|👍|in|me|me too|main bhi|mein bhi|count me in|i['’]?m in|i am in)(?: for (?:the )?([\p{L} ]+))?$/u);
+    const target = solo?.[1];
+    const poll = ' ' + normalized(invitation) + ' ';
+    if (solo && (!target || poll.includes(' ' + target + ' ')) &&
+        !/(?:\+|\b(?:guests?|partners?|pairs?|couples?|family|families|two|plus|both|bring|friends?|buddy|double|duo)\b)/u.test(poll))
+      return 0;
+  }
   const inclusive = /\b(one|two|three|four|five|six|seven|eight|nine|ten|[1-9]\d?)\s+(?:seats?|places?|spots?)\s*,?\s*(?:including (?:me|myself)|for (?:me|myself) and )\b/giu;
   const sizes = [...text.matchAll(inclusive)];
   if (sizes.length !== 1 || /\b(?:instead|actually|rather|extra|additional|not|from|down to)\b/iu.test(text)) return proposed;
@@ -32,26 +44,58 @@ function guestCount(text: string, proposed: number) {
   return total - 1;
 }
 
+// A number in the event time or a count of poll votes cannot justify an
+// extra seat. A weak proposal goes to the organizer for clarification.
+function mentionsParty(text:string, invitation:string) {
+  const joint = /\b(?:two|three|four|five|six|seven|eight|nine|ten|both|couples?|pairs?|partners?|famil(?:y|ies)|guests?|friends?|buddy|bring(?:ing)?|plus|extra|additional|duo|dost|saath|sath|deux|avec)\b|\+\s*\d/iu;
+  const rule = /\b(?:each|every|per|means|counts? as|books? for|in pairs|as a pair|for couples)\b/iu;
+  return joint.test(text) || (joint.test(invitation) && rule.test(invitation)) ||
+    /\b(?:we|our|us|and|another|wife|husband|someone|spouse|more|with|hum|aur|do log|seats|tickets|places|spots)\b|[&+]/iu.test(text);
+}
+
+// A forwarded roster may be copied once per group member and gain a line
+// each time. Neither the line count nor a list of names is a personal RSVP.
+export function isSharedList(text: string) {
+  const lines = text.split(/\r?\n/u).map(line => line.trim()).filter(Boolean);
+  if (lines.length < 3) return false;
+  const numbered = lines.filter(line => /^(?:[*_~]*\d{1,3}\s*[.):\-]|[-•*]\s+)\s*\S/u.test(line));
+  const masked = lines.filter(line => /\[(?:name|contact|handle|number)\]/iu.test(line));
+  return numbered.length >= 3 || masked.length >= 4;
+}
+
 export function bareReply(text: string): boolean {
-  return /^(me( too)?|i[’']?m in|count me in|yes|yep|sure|no|maybe|haan( main)?|main( bhi)?|mein( bhi)?|\+1|👍)$/u
+  return /^(in|out|me( too)?|i[’']?m in|count me in|yes|yep|sure|no|maybe|haan( main)?|main( bhi)?|mein( bhi)?|\+1|👍)$/u
     .test(normalized(text));
 }
 
 // An unthreaded acknowledgement after a side question is weak evidence.
-// Only suppress the fallback when extraction also found no RSVP. Neither an
-// explicit opt-in nor a reply to a real poll goes through this shortcut.
+// An explicit opt-in or a linked reply never goes through this shortcut.
 function sideAcknowledgement(m: Message, previous: Message | undefined) {
   return !m.replyTo && previous && /^(yes|yep|sure|no|👍|haan)$/u.test(normalized(m.text))
     && (/[?？]/u.test(previous.text) || /^(can|is|are|did|does|could|please|pls|would)\b/iu.test(previous.text));
 }
 
+// A host often acknowledges somebody else's answer. A logistics question
+// or a distant "okay" also needs a check before it can change a booking.
+function weakReply(m: Message, owner: boolean, distance: number) {
+  const text = normalized(m.text);
+  const ack = /^(?:ok(?:ay)?|yes|sure|done|yep|yup|yeah|ha+n?|thanks?|thank you|👍)(?: (?:bro|bhai|sir|thanks?))?$/u;
+  if (ack.test(text)) return !m.replyTo && (owner || distance > 3);
+  if (/\b(?:book|reserve|save|add|include|put|coming|join(?:ing)?|attend(?:ing)?|count|cancel|withdraw|drop|out|can't|cannot|won't|not|nahi|nhi|aaunga|aunga|main bhi|i['’]?m in|i am in|yes|in for)\b/iu.test(text))
+    return false;
+  return /^(?:(?:at |by |for )?(?:what time|when|where|how (?:much|many|far|late)|kab|kitne baje|kaha[n]?|kidhar)(?: |$)|(?:today|tomorrow|tonight|kal|aaj|subah|shaam) (?:what time|when|where|kya|kab|kitne|kaha[n]?)(?: |$))/u.test(text)
+    || (/[?？]/u.test(m.text) && /^(?:at |by )?\d{1,2}(?::\d\d)?\s*(?:am|pm|baje)?$/u.test(text));
+}
+
 // An uncertainty word can introduce a correction, or refer to something else.
 // Restrict the fallback to a current, standalone hedge. Preserve explicit corrections.
 function statusFor(m: Message, u: Update, direct: boolean) {
-  if (!direct || u.status === 'cancelled') return u.status;
+  if (u.status === 'cancelled') return u.status;
   const text = normalized(m.text);
-  if (/^(maybe|not sure( yet)?|possibly|shayad)( (will let you know|need to check|i[’']?ll confirm later|still checking))?$/u.test(text))
+  if ((direct || u.status === 'confirmed') &&
+      /^(maybe|not sure( yet)?|possibly|shayad)( (will let you know|need to check|i[’']?ll confirm later|still checking))?$/u.test(text))
     return 'tentative';
+  if (!direct) return u.status;
   if (u.status === 'unclear' && /^(maybe|possibly|shayad|not sure)\b/iu.test(text)) return 'tentative';
   return u.status;
 }
@@ -106,9 +150,20 @@ function mentionsOther(text: string, direct: Message, other: Message) {
   return /\b(both|either|neither)\b/iu.test(text) || terms(text).some(t => distinctive.includes(t));
 }
 
+// In an unthreaded export the model can attach a short reply to a much
+// earlier invitation. Distance triggers a check, never an implicit match.
+function namesInvitation(reply: string, invitation: string) {
+  const stop = /^(?:anyone|everyone|anybody|somebody|please|wants?|come|coming|joining|join|going|your|this|that|what|when|from|with|will|have|some|would|there|which|count|hello|just|guys|need|like|sure|confirmed|ready|poll|votes?|option|name|link|number|handle|contact|redacted)$/u;
+  const terms = (s:string) => (s.toLowerCase().match(/[\p{L}\p{M}]{3,}/gu) ?? [])
+    .filter(w => !stop.test(w) && (w.length > 3 || /^(?:cab|bus|gym|car|van)$/u.test(w)));
+  const timeOnly = /^(?:morning|evening|tonight|today|tomorrow|night|time|date|when|then|later|after|before|weekend|next|kal|aaj|baje|shaam|subah|monday|tuesday|wednesday|thursday|friday|saturday|sunday)$/u;
+  const topic = new Set(terms(invitation).filter(t=>!timeOnly.test(t)));
+  return terms(reply).some(term => topic.has(term));
+}
+
 /** Rebuild the roster in source order, never model output order. Only an
  * accepted RSVP can act as an anchor for a later nested RSVP. */
-export function detectConflicts(chat: Chat, ids: Identity, proposal: Proposal) {
+export function detectConflicts(chat: Chat, ids: Identity, proposal: Proposal, breaks?: ReadonlySet<string>) {
   const byId = new Map(chat.messages.map(m => [m.id, m]));
   const positions = new Map(chat.messages.map((m, index) => [m.id, index]));
   const activities = new Map<string, { label: string; people: Map<string, Decision> }>();
@@ -117,12 +172,39 @@ export function detectConflicts(chat: Chat, ids: Identity, proposal: Proposal) {
       throw new Error('Unverifiable activity in model response.');
     activities.set(id, { label: label.trim(), people: new Map() });
   }
-  const updates = groupUpdates(positions, new Set(activities.keys()), proposal.updates);
+  // The poll author posted the question. The export does not identify voters.
+  // A poll can anchor replies but cannot be evidence of an individual RSVP.
+  const polls = new Set(chat.messages.filter(m => isExportedPoll(m.text)).map(m => m.id));
+  const attemptedVotes = new Set(proposal.updates.filter(u => polls.has(u.id)).map(u => u.id));
+  const updates = groupUpdates(positions, new Set(activities.keys()), proposal.updates.filter(u => !polls.has(u.id)));
   const anchors = new Map<string, Anchor>();
   const questions: Question[] = [];
+  const adjacent = new Map<string,string>();
+  for (const run of signupRuns(chat.messages)) {
+    const question = chat.messages[run.start]!.id;
+    for (const m of chat.messages.slice(run.start+1,run.end)) adjacent.set(m.id,question);
+  }
   const possibleInvites = new Set<string>();
+  const multiLine = new Map<string, Set<string>>();
+  for (const m of chat.messages) {
+    if (m.replyTo || !m.text.includes('\n') || m.text.length < 20) continue;
+    const participants = multiLine.get(m.text) ?? new Set<string>();
+    participants.add(ids.speakers.get(m.id)!);
+    multiLine.set(m.text,participants);
+  }
   let hasInvitation = false;
+  let segmentStart = 0;
   for (const [index, m] of chat.messages.entries()) {
+    if (breaks?.has(m.id)) segmentStart = index;
+    if (polls.has(m.id)) {
+      possibleInvites.add(m.id);
+      if (activities.has(m.id)) hasInvitation = true;
+      if (activities.has(m.id) || attemptedVotes.has(m.id)) questions.push({
+        participant: ids.speakers.get(m.id)!, messageId: m.id, reason: 'missing_link',
+        question: 'This export shows poll totals only. Who confirmed separately?',
+      });
+      continue;
+    }
     if (activities.has(m.id) || (!m.replyTo && /[?？]/u.test(m.text))) possibleInvites.add(m.id);
     if (activities.has(m.id)) { hasInvitation = true; continue; }
     let rows = updates.get(m.id) ?? [];
@@ -151,9 +233,21 @@ export function detectConflicts(chat: Chat, ids: Identity, proposal: Proposal) {
     }
     // A reply link alone is not an RSVP. Skip chatter omitted by extraction
     // and short acknowledgements in side threads (e.g. "Got the keys?" / "Yes").
+    const nearby = adjacent.get(m.id);
+    if (nearby && (!activities.has(nearby) || !rows.length || rows.some(u=>u.activityId!==nearby))) {
+      clarify('missing_link');
+      continue;
+    }
     if (!rows.length && !bare) continue;
+    if (isSharedList(m.text) || (!m.replyTo && (multiLine.get(m.text)?.size ?? 0) >= 3)) {
+      clarify('unclear', 'This looks like a shared list or repeated announcement. Who signed up personally?');
+      continue;
+    }
     const previous = chat.messages[index - 1];
-    if (!rows.length && previous && !activities.has(previous.id) && sideAcknowledgement(m, previous)) continue;
+    if (previous && !activities.has(previous.id) && sideAcknowledgement(m, previous)) {
+      if (rows.length) clarify('missing_link');
+      continue;
+    }
     if (bare && m.replyTo && !direct && !anchor) {
       const prior = updates.get(m.replyTo);
       // If extraction missed an entire invitation, preserve explicit opt-ins
@@ -171,6 +265,35 @@ export function detectConflicts(chat: Chat, ids: Identity, proposal: Proposal) {
     if (!hasInvitation && !rows.length) continue;
     if (ids.ambiguous.has(m.id)) {
       clarify('identity', 'Which participant sent this message?');
+      continue;
+    }
+    if (/^(?:\[(?:name|number|contact|redacted|handle|link|at|token)\][\s.,!?-]*)+$/iu.test(m.text.trim())) {
+      clarify('unclear');
+      continue;
+    }
+    // A number may be a vote code, a time or a headcount. Without a
+    // thread or an explicit voting key, do not infer attendance or extras.
+    if (!m.replyTo && /^\d{1,2}$/u.test(normalized(m.text.replace(/\[(?:name|handle|contact|at)\]/giu,''))) &&
+        !rows.every(u=>u.activityId && /\b(?:reply|type|send|vote|respond|comment)\b.{0,30}\d/iu.test(byId.get(u.activityId)?.text??''))) {
+      clarify('unclear');
+      continue;
+    }
+    if (!m.replyTo && rows.some(u => {
+      if (!u.activityId || u.status === 'unclear' || !activities.has(u.activityId)) return false;
+      const recent = (id: string) => positions.get(id)! >= Math.max(index-32,segmentStart);
+      if (recent(u.activityId) || namesInvitation(m.text, byId.get(u.activityId)!.text)) return false;
+      const previousId = activities.get(u.activityId)?.people.get(participant)?.evidence.at(-1);
+      return !previousId || !recent(previousId);
+    })) {
+      clarify('missing_link');
+      continue;
+    }
+    // A short conversational acknowledgement near a poll cannot be linked
+    // to one of its anonymous votes. Preserve explicit, standalone sign-ups.
+    if (!m.replyTo && rows.some(row => row.activityId && polls.has(row.activityId)) &&
+        /^(?:yes|no|yeah|yep|ok|okay|ha+|haan|hmm+|thanks?|sure)\b/iu.test(normalized(m.text)) &&
+        !/\b(?:i|me|main|mai|mein|coming|join(?:ing)?|attend(?:ing)?|count|book|cancel)\b/iu.test(m.text)) {
+      clarify('missing_link');
       continue;
     }
     if (bare && !m.replyTo && (possibleInvites.size !== 1 || !activities.size)) {
@@ -195,6 +318,10 @@ export function detectConflicts(chat: Chat, ids: Identity, proposal: Proposal) {
         clarify('invalid_reference');
         continue;
       }
+      if (weakReply(m, ids.speakers.get(target) === participant, index - positions.get(target)!)) {
+        clarify('missing_link');
+        continue;
+      }
       const last = activity.people.get(participant);
       if (direct && direct !== target) {
         const grounded = rows.some(row => row.activityId === direct && row.status !== 'unclear');
@@ -212,9 +339,14 @@ export function detectConflicts(chat: Chat, ids: Identity, proposal: Proposal) {
           previous?.id === last.evidence.at(-1) &&
           /^(?:sorry\b|thanks?\b|yep\b|(?:i['’]ll |i will |maybe )?(?:catch |join |see you )?(?:the )?next (?:one|time)\b)/iu.test(m.text) &&
           !/\b(?:cancel|drop|withdraw|remove|take me off|can't|cannot)\b/iu.test(m.text)) continue;
+      const guests = status === 'confirmed'
+        ? (rows.length === 1 ? guestCount(m.text, u.guests, byId.get(target)!.text, last?.guests ?? 0) : u.guests) : 0;
+      if (guests > (last?.guests ?? 0) && !m.replyTo && !mentionsParty(m.text, byId.get(target)!.text)) {
+        clarify('unclear', name + ', how many places did you want to reserve, including yourself?');
+        continue;
+      }
       activity.people.set(participant, {
-        participant, name, status, guests: status === 'confirmed'
-          ? (rows.length === 1 ? guestCount(m.text, u.guests) : u.guests) : 0,
+        participant, name, status, guests,
         evidence: [...(last?.evidence ?? [target]), m.id],
       });
       if (rows.length <= 1) anchors.set(m.id, { id: target, status });

@@ -4,7 +4,7 @@ import { homedir, tmpdir } from 'node:os';
 import { extname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
-import { parseWhatsApp } from '../../whatsapp.js';
+import { isExportedPoll, parseWhatsApp } from '../../whatsapp.js';
 
 export class ImportError extends Error {}
 export const platforms = ['whatsapp', 'telegram', 'instagram', 'messenger', 'paste', 'screenshot'] as const;
@@ -108,6 +108,26 @@ export function ocrSource(lines: OCRLine[]): Source {
 const stamp =
   /^\[?(\d{1,4})[./-](\d{1,2})[./-](\d{1,4}),?\s+(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\s*([ap])\.?m\.?)?(?:\]\s*(?:-\s+)?|\s+-\s+)(.*)$/iu;
 const dateLike = /^\[?\d{1,4}[./-]\d{1,2}[./-]\d{1,4}/u;
+// Web and desktop copies can put the time before the date. Normalize only
+// the header and leave the sender and body to the existing WhatsApp parser.
+const timeFirst =
+  /^(\[?)(\d{1,2}:\d{2}(?::\d{2})?(?:\s*[ap]\.?m\.?)?)(?:,\s*|\s+)(\d{1,4}[./-]\d{1,2}[./-]\d{1,4})(?=\]|\s+-\s+)/iu;
+// Even an incomplete copied header must not attach a second speaker's words
+// to the first. Leave ordinary times in a multiline itinerary alone.
+const copiedBoundary =
+  /^(?:\[\s*\d{1,2}[:.]|\d{1,2}:\d{1,2}(?::\d{1,2})?(?:\s*[ap]\.?m\.?)?(?:,\s*|\s+)\d{1,4}[./-])/iu;
+
+// A timetable such as "9.30-10.00: Check-in" also resembles a date.
+// Only relax the header boundary for adjacent, matching schedule entries.
+// Keep broken message headers and possible sender delimiters in review.
+const timeSlot =
+  /^(?:[01]?\d|2[0-3])(?:[.:][0-5]\d)?\s*[-–—]\s*(?:[01]?\d|2[0-3])[.:][0-5]\d:\s+[^:\[\]\n]+$/u;
+const datedBullet = /^(?:0?[1-9]|[12]\d|3[01])([./])(?:0?[1-9]|1[0-2])\1(?:\d{2}|\d{4})[,-]\s+[^:\[\]\n]+$/u;
+function scheduleLine(lines: string[], index: number) {
+  const line = lines[index]!.trimStart();
+  const pattern = timeSlot.test(line) ? timeSlot : datedBullet.test(line) ? datedBullet : undefined;
+  return pattern && [index - 1, index + 1].some((i) => pattern.test(lines[i]?.trimStart() ?? ''));
+}
 
 function dateTime(m: RegExpExecArray, order?: ImportOptions['dateOrder']) {
   const yearFirst = m[1]!.length === 4;
@@ -139,7 +159,11 @@ function textSource(text: string, options: ImportOptions): Source {
   const lines = text.replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/gu, '').split(/\r\n?|\n/u);
   const whatsapp =
     options.format === 'whatsapp' ||
-    (options.format !== 'paste' && lines.some((line) => stamp.test(line.trimStart())));
+    (options.format !== 'paste' &&
+      lines.some((raw) => {
+        const line = raw.trimStart();
+        return stamp.test(line) || copiedBoundary.test(line);
+      }));
   const warnings = new Set(['no-reply-links']);
   const records: RecordLine[] = [];
   for (let i = 0; i < lines.length; i++) {
@@ -151,25 +175,31 @@ function textSource(text: string, options: ImportOptions): Source {
       records.push({ ...entry, check: !entry.author || !entry.text ? 'verify-paste' : undefined });
       continue;
     }
-    const match = stamp.exec(line);
+    const header = line.replace(timeFirst, '$1$3, $2');
+    const match = stamp.exec(header);
     if (!match) {
       records.push({ text: line, check: 'unsupported-line' });
       continue;
     }
-    let raw = line;
-    while (i + 1 < lines.length && !dateLike.test(lines[i + 1]!.trimStart())) raw += '\n' + lines[++i]!;
+    let raw = header;
+    while (i + 1 < lines.length) {
+      const next = lines[i + 1]!.trimStart();
+      if ((dateLike.test(next) || copiedBoundary.test(next)) && !scheduleLine(lines, i + 1)) break;
+      raw += '\n' + lines[++i]!;
+    }
     const at = dateTime(match, options.dateOrder);
     warnings.add('unzoned-times-as-utc');
     if (!options.dateOrder && Number(match[1]) <= 12 && Number(match[2]) <= 12)
       warnings.add('ambiguous-day-month-default-dmy');
     try {
       const { author, text: body } = parseWhatsApp(raw).messages[0]!;
+      if (isExportedPoll(body)) warnings.add('aggregate-poll-no-voters');
       records.push({ author, text: body, at, check: at ? undefined : 'invalid-date' });
     } catch (error) {
       const skipped = error instanceof Error && error.message.startsWith('No WhatsApp messages');
       records.push({
         at,
-        text: raw,
+        text: line + raw.slice(header.length),
         ...(skipped ? { skip: 'system-media-or-deleted' } : { check: 'unsupported-line' }),
       });
     }

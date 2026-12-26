@@ -55,7 +55,7 @@ type Row = Draft['messages'][number];
 export type Selection = { from?: string; to?: string; rows?: string[]; localOnly?: boolean };
 export const CLOUD_SELECTION_LIMIT = 180;
 
-function checkDraft(value: unknown): Draft {
+export function checkDraft(value: unknown): Draft {
   const result = draftSchema.safeParse(value);
   if (!result.success)
     throw new ImportError('Invalid local review. Check row fields, IDs, dates and selection statuses.');

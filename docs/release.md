@@ -13,6 +13,14 @@ This is the local, headless build. The video uses captured results from fictiona
 | 9. Interface | Deferred by request. No browser UI, mobile layout or accessibility work. | Device and browser tests follow interface implementation. |
 | 10. Submission materials | [Demo](evidence/whos-in.mp4), [English DEV draft](submission.md), four hosted screenshots and [benchmark evidence](benchmark.md). | Unpublished. Confirm permission and eligibility, upload media, replace relative links and review the draft before publication. |
 
+## WhatsApp QR connector, 25 December 2026
+
+The [headless connector](whatsapp-sync.md) starts with no selected groups. A clean npm install passed TypeScript checks, 374 tests in 32 files including Mac Vision OCR, and the Goa demo. The 67 connector tests cover selection, event routing, storage, session changes, terminal commands and local analysis. The dependency audit reported zero known vulnerabilities. All 47 prior synthetic planning cases still passed offline replay.
+
+The isolation test sent 10,000 fictional group messages across 100 groups with identical names. It switched one selection halfway through and restarted the worker later. Exactly 200 selected messages were stored. The connector ignored 9,800 unselected messages, 100 direct messages and 200 duplicates. A separate run through the installed library's Message class also checked the SQLite file for the excluded text. The local Qwen test found one confirmed and one tentative response in the three selected cab messages. The six-span local Sentry trace passed validation.
+
+The signed-out browser check reached a real WhatsApp Web QR code and closed the disposable profile. Pairing, receiving live messages, restarting a linked session and unlinking on a phone remain unverified. The terminal integration test used a simulated transport. No personal account was linked.
+
 ## Reproduce offline
 
 Run `npm ci` then `npm run check`. On a Mac with Swift, `npm run verify` includes actual Vision OCR. `npm run demo` starts an isolated server and checks the trip with a simulated inbox. To exercise a separate PostgreSQL server, place `initdb`, `pg_ctl` and `postgres` from a local PostgreSQL installation on PATH and run `npm run test:postgres` as an unprivileged user. It creates and removes a temporary database on a private Unix socket.

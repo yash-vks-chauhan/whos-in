@@ -2,11 +2,13 @@ import { OutputLimit, type ModelReply, type ModelRequest, type Provider } from '
 import { type Chat, resolveIdentity, retrieveEvidence } from './chat.js';
 import { interpretation, modelRequest, type Proposal } from './interpret.js';
 import { extractLong, parseProposal, type Batch } from './long-chat.js';
-import { detectConflicts } from './roster.js';
+import { detectConflicts, isSharedList } from './roster.js';
 import { createTelemetry, type Telemetry } from './telemetry.js';
+import { isExportedPoll } from './whatsapp.js';
 
 export async function runAgent(chat: Chat, model: Provider, trace: Telemetry,
-  review?: (roster: ReturnType<typeof detectConflicts>, trace: Telemetry) => void) {
+  review?: (roster: ReturnType<typeof detectConflicts>, trace: Telemetry) => void,
+  breaks?: ReadonlySet<string>) {
   return trace.run(async () => {
     const request = modelRequest();
     const replies: Pick<ModelReply,'usage'|'model'>[] = [];
@@ -51,10 +53,18 @@ export async function runAgent(chat: Chat, model: Provider, trace: Telemetry,
       proposal = parseProposal(await ask(request));
     }
     const roster = trace.tool('detect_conflicts', () => {
-      const result = detectConflicts(chat, ids, proposal);
+      const result = detectConflicts(chat, ids, proposal, breaks);
+      const polls = new Set(chat.messages.filter(m => isExportedPoll(m.text)).map(m => m.id));
+      const lists = new Set(chat.messages.filter(m => isSharedList(m.text)).map(m=>m.id));
       trace.annotate({
+        'plan.aggregate_polls': polls.size,
+        'plan.shared_list_updates': proposal.updates.filter(u=>lists.has(u.id)).length,
+        'plan.poll_updates_rejected': proposal.updates.filter(u => polls.has(u.id)).length,
+        'plan.model_guests': proposal.updates.filter(u => u.status === 'confirmed').reduce((n, u) => n + u.guests, 0),
+        'plan.roster_guests': result.activities.reduce((n, a) => n + a.people.reduce((s, p) => s + p.guests, 0), 0),
         'plan.missing_link': result.questions.filter(q => q.reason === 'missing_link').length,
         'plan.conflicting_link': result.questions.filter(q => q.reason === 'conflicting_link').length,
+        'plan.invalid_reference': result.questions.filter(q => q.reason === 'invalid_reference').length,
         'plan.model_claims': proposal.updates.filter(u => u.status === 'confirmed').length,
         'plan.model_unclear': proposal.updates.filter(u => u.status === 'unclear').length,
         'plan.tentative': result.activities.reduce((n, a) => n + a.people.filter(p => p.status === 'tentative').length, 0),

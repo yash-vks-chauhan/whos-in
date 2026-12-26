@@ -104,6 +104,24 @@ it('rejects missing usage instead of recording fabricated counts', async () => {
   await expect(ollamaProvider().complete(request)).rejects.toThrow('invalid response');
 });
 
+it.each([
+  ['length', 680, 20, 'generation'],
+  ['stop', 4100, 1536, 'generation'],
+  ['stop', 6811, 10, 'context'],
+  ['stop', 0, 100, 'context'],
+  ['stop', 470, 0, 'context'],
+  ['unknown', 880, 20, 'context'],
+] as const)('bounded Ollama rejects %s with %i prompt tokens and %i output tokens',
+  async (done_reason,prompt_eval_count,eval_count,kind) => {
+    mockFetch.mockResolvedValueOnce(Response.json({
+      model: 'qwen3.5:4b', done: true, done_reason, prompt_eval_count, eval_count,
+      message: { content:'{"private":"test-only"}' },
+    }));
+    await expect(ollamaProvider('qwen3.5:4b', true).complete(request)).rejects.toMatchObject({kind});
+    expect(requestBody(0).options).toMatchObject({ num_ctx:8192, num_predict:1536 });
+    expect(mockFetch.mock.calls[0]?.[1]?.redirect).toBe('error');
+  });
+
 it('suppresses provider error bodies and does not retry silently', async () => {
   mockFetch.mockResolvedValueOnce(Response.json(
     { error: { message: 'private message' } }, { status: 429 },

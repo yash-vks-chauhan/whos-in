@@ -100,3 +100,28 @@ test('a later invitation does not invalidate an earlier reply to the only open q
   expect(roster.activities.map(a => a.count)).toEqual([1, 0]);
   expect(roster.questions).toEqual([]);
 });
+
+test.each([
+  ['Who wants to join the airport cab?', 'Count me in for the airport cab!', 0],
+  ['Who is joining for bowling?', "I'm in for bowling.", 0],
+  ['Who is joining for bowling?', 'Count me in for bowling +1', 1],
+  ['Who is joining for bowling?', 'Count me in with my sister', 1],
+  ['Who is joining for couples bowling?', 'Count me in for couples bowling', 1],
+] as const)('distinguishes a solo RSVP from a party for %s / %s', (invitation, text, expectedGuests) => {
+  const chat = chatSchema.parse({ messages: [{ ...invite, text: invitation }, { id: 'r', author: 'Kai', text }] });
+  const result = detectConflicts(chat, resolveIdentity(chat), {
+    activities, updates: [{ id: 'r', activityId: 'a', status: 'confirmed', guests: 1 }],
+  });
+  expect(result.activities[0]?.count).toBe(1 + expectedGuests);
+  expect(result.questions).toHaveLength(expectedGuests);
+});
+
+test('a repeated opt-in can retain previously declared guests', () => {
+  const chat = chatSchema.parse({ messages: [
+    invite, { ...me, text: 'Count me in +1' }, { ...me, id:'s', text: 'Count me in for bowling!' },
+  ] });
+  const result = detectConflicts(chat, resolveIdentity(chat), {
+    activities, updates: ['r','s'].map(id => ({ id, activityId:'a',status:'confirmed' as const,guests:1 })),
+  });
+  expect(result.activities[0]?.count).toBe(2);
+});

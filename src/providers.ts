@@ -6,11 +6,18 @@ import type { ModelRequest, Provider } from './contracts.js';
 const timeout = 90_000;
 const tokens = z.int().nonnegative();
 
+export class LocalModelLimit extends Error {
+  constructor(readonly kind: 'context' | 'generation') {
+    super('Ollama reached a local inference limit. Retry a smaller window.');
+  }
+}
+
 // Never let a provider's error body (which may echo chat text) reach telemetry.
 async function safeRequest<T>(provider: string, work: () => Promise<T>): Promise<T> {
   try {
     return await work();
   } catch (error) {
+    if (error instanceof LocalModelLimit) throw error;
     if (error instanceof OpenAI.APIError && error.status) {
       throw new Error(`${provider} request failed (HTTP ${error.status}).`);
     }
@@ -78,6 +85,7 @@ export function openAIProvider(model = 'gpt-5.4-mini-2026-03-17'): Provider {
 const ollamaResponse = z.object({
   model: z.string().min(1),
   done: z.literal(true),
+  done_reason: z.string().optional(),
   prompt_eval_count: tokens,
   eval_count: tokens,
   message: z.object({
@@ -110,7 +118,7 @@ function ollamaMessages({ instructions, input, history }: ModelRequest) {
   ];
 }
 
-export function ollamaProvider(model = 'qwen3.5:4b'): Provider {
+export function ollamaProvider(model = 'qwen3.5:4b', bounded = false): Provider {
   return {
     name: 'ollama',
     model,
@@ -122,14 +130,20 @@ export function ollamaProvider(model = 'qwen3.5:4b'): Provider {
       const response = await fetch('http://127.0.0.1:11434/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        signal: AbortSignal.timeout(timeout),
+        signal: AbortSignal.timeout(bounded ? 180_000 : timeout),
+        redirect: 'error',
         body: JSON.stringify({
           model, stream: false, think: false, messages: ollamaMessages(req),
-          options: { temperature: 0 }, ...stage,
+          options: { temperature: 0, ...(bounded ? { num_ctx: 8192, num_predict: 1536 } : {}) }, ...stage,
         }),
       });
       if (!response.ok) throw new Error('Ollama request failed.');
       const data = ollamaResponse.parse(await response.json());
+      if (data.done_reason === 'length' || (bounded && data.eval_count >= 1536))
+        throw new LocalModelLimit('generation');
+      if (bounded && (data.prompt_eval_count <= 0 || data.eval_count <= 0 ||
+          data.prompt_eval_count + 1536 >= 8192 || data.done_reason !== 'stop'))
+        throw new LocalModelLimit('context');
       return {
         model: data.model,
         usage: { input: data.prompt_eval_count, output: data.eval_count },

@@ -12,7 +12,7 @@ const schema = z.strictObject({
   expected: z.strictObject({
     counts: z.record(z.string(), z.int().nonnegative()),
     people: z.array(z.string().regex(/^\S+ \S+ (confirmed( \+[1-9]\d?)?|tentative|cancelled)$/)),
-    review: z.array(z.string().regex(/^\S+ (unclear|guest_name|missing_parent|identity|missing_link|conflicting_link)$/)),
+    review: z.array(z.string().regex(/^\S+ (unclear|guest_name|missing_parent|identity|missing_link|conflicting_link|invalid_reference)$/)),
   }),
 });
 

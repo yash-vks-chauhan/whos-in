@@ -2,6 +2,10 @@
 .env.*
 .git/
 .runs/
+.wwebjs_auth/
+.wwebjs_cache/
+.whos-in/
+*.command
 local/
 tests/
 docs/
