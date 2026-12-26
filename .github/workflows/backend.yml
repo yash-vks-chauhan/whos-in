@@ -24,6 +24,7 @@ jobs:
           package-manager-cache: false
       - run: npm ci --no-fund --no-audit
       - run: node --import tsx scripts/check-tracked.ts
+      - run: npm run stage:demo
       - run: npm run typecheck
       - run: npm test -- --maxWorkers=2
       - run: npm run demo

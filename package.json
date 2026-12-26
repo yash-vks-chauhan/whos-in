@@ -22,6 +22,7 @@
     "review:history": "tsx scripts/review-history.ts",
     "serve": "tsx src/server/start.ts",
     "demo": "tsx scripts/demo.ts",
+    "stage:demo": "tsx scripts/stage-demo.ts",
     "verify": "RUN_VISION_TEST=1 npm run check",
     "smoke": "tsx scripts/smoke.ts",
     "capture": "tsx scripts/capture.ts",
