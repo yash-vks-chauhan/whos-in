@@ -3,18 +3,19 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { runAgent } from '../src/agent.js';
 import { anthropicProvider } from '../src/anthropic.js';
+import { ollamaProvider } from '../src/providers.js';
 import { OutputLimit, type Provider } from '../src/contracts.js';
 import { proposalSchema, type Proposal } from '../src/interpret.js';
 import { checkTrace } from '../src/score.js';
 import { createTelemetry } from '../src/telemetry.js';
-import { assess, observe, suite, type Scenario } from './cases.js';
+import { assess, fieldSuite, observe, suite, type Scenario } from './cases.js';
 
 const sha = (s: string) => createHash('sha256').update(s).digest('hex');
 const hashFiles = (files: string[]) => sha(files.map(f => readFileSync(f, 'utf8')).join('\n'));
-const implementation = hashFiles(['src/agent.ts', 'src/anthropic.ts', 'src/chat.ts', 'src/interpret.ts', 'src/roster.ts', 'src/long-chat.ts', 'src/contracts.ts', 'src/whatsapp.ts','src/recheck.ts']);
+const implementation = hashFiles(['src/agent.ts', 'src/anthropic.ts', 'src/chat.ts', 'src/interpret.ts', 'src/roster.ts', 'src/long-chat.ts', 'src/contracts.ts', 'src/whatsapp.ts','src/recheck.ts', 'src/signup-runs.ts', 'src/providers.ts']);
 const evaluator = hashFiles(['bench/cases.ts', 'bench/run.ts', 'src/score.ts', 'src/telemetry.ts']);
 
-async function measure(c: Scenario, stage: string, provider: Provider, dsn: string) {
+async function measure(c: Scenario, stage: string, provider: Provider, dsn?: string) {
   const t = createTelemetry(dsn);
   const chat = { messages: c.messages };
   let proposed: Proposal | undefined;
@@ -82,21 +83,23 @@ async function measure(c: Scenario, stage: string, provider: Provider, dsn: stri
 async function main() {
   const { values: v } = parseArgs({ options: {
     long:{type:'boolean'}, unseen: {type:'boolean'}, live: {type:'boolean'}, run:{type:'string'}, part:{type:'string',default:'1/1'},
-    only:{type:'string'}, split:{type:'string'},
+    only:{type:'string'}, split:{type:'string'}, field:{type:'boolean'}, local:{type:'boolean'},
   }});
-  const cases = suite(v.unseen, v.long);
+  if (v.field && (v.unseen || v.long)) throw Error('Choose exactly one suite');
+  if (v.local && v.live) throw Error('Use --local for local Ollama and local SDK traces, or --live for Claude and hosted traces');
+  const cases = v.field ? fieldSuite() : suite(v.unseen, v.long);
   const [part,total] = v.part!.split('/').map(Number);
   if (!part || !total || !/^[1-4]\/[1-4]$/.test(v.part!) || part > total) throw Error('Use --part 1/2 or similar');
   const selected = cases.filter(c => (!v.only || v.only.split(',').includes(c.name)) &&
     (!v.split || v.split.split(',').includes(c.split))).filter((_, i) => i % total === part - 1);
   if (!selected.length) throw Error('No matching cases');
   console.log(selected.length, 'cases,', selected.reduce((n,c)=>n+c.messages.length,0), 'messages. Suite', sha(JSON.stringify(cases)));
-  if (!v.live) return;
+  if (!v.live && !v.local) return;
   if (!v.run || !/^[a-z][a-z0-9-]{0,31}$/.test(v.run)) throw Error('Use a short public run label with --run');
-  if (existsSync('.env')) process.loadEnvFile('.env');
-  const dsn = process.env.SENTRY_DSN?.trim();
-  if (!dsn) throw Error('Hosted benchmark requires SENTRY_DSN');
-  const model = anthropicProvider('claude-haiku-5-5');
+  if (v.live && existsSync('.env')) process.loadEnvFile('.env');
+  const dsn = v.live ? process.env.SENTRY_DSN?.trim() : undefined;
+  if (v.live && !dsn) throw Error('Hosted benchmark requires SENTRY_DSN');
+  const model = v.live ? anthropicProvider('claude-haiku-5-5') : ollamaProvider('qwen3.5:4b', true);
   const dir = '.runs/bench/' + v.run;
   mkdirSync(dir, {recursive:true, mode:0o700});
   let failed = 0;
@@ -108,7 +111,7 @@ async function main() {
     const ok = result.score?.exact && result.traced;
     if (!ok) failed++;
     console.log(c.split === 'holdout' ? 'held out' : c.name + ' ' + (result.error || (ok ? 'PASS' : 'FAIL')),
-      result.trace.traceId, result.trace.flushed ? 'accepted' : 'delivery failed');
+      result.trace.traceId, result.trace.flushed ? (dsn ? 'accepted' : 'local') : 'delivery failed');
     if (/HTTP (401|403|429)/.test(result.error ?? '')) throw Error('Check API access or rate limit before resuming.');
   }
   if (failed) process.exitCode = 1;

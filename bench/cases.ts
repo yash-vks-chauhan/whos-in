@@ -43,6 +43,27 @@ export function validate(c: Scenario) {
   if (!isDeepStrictEqual(Object.fromEntries(counts), c.expected.counts))
     throw Error(c.name + ' counts disagree with roster ' + JSON.stringify(Object.fromEntries(counts)));
   for (const q of c.expected.review) if (!pos.has(q.split(' ')[0]!)) throw Error(c.name + ' invalid review ' + q);
+  if (new Set(c.expected.review).size !== c.expected.review.length) throw Error(c.name + ' duplicate review');
+}
+
+export function fieldSuite(): Scenario[] {
+  const names = new Set<string>();
+  const sources = new Set<string>();
+  const cases: Scenario[] = [];
+  for (const split of ['development', 'holdout'] as const) {
+    const size = split === 'development' ? 100 : 50;
+    const items = z.array(schema).length(size).parse(read('scenarios/field/' + split + '.json'));
+    for (const item of items) {
+      const c = { ...item, group: 'field', split };
+      const messages = JSON.stringify(item.messages);
+      if (names.has(c.name) || sources.has(messages)) throw Error('Duplicate case or chat ' + c.name);
+      validate(c);
+      cases.push(c);
+      names.add(c.name);
+      sources.add(messages);
+    }
+  }
+  return cases;
 }
 
 export function longSuite(): Scenario[] {
