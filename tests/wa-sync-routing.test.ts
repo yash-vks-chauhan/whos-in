@@ -64,17 +64,19 @@ let reader: Reader;
 let sync: GroupSync;
 let first: string;
 let second: string;
+const notice = vi.fn<(line: string) => void>();
 
 function restart(chats = catalog) {
   sync?.close();
   consent = new Consent(dir);
-  sync = new GroupSync(consent, reader, chats, () => now);
+  sync = new GroupSync(consent, reader, chats, () => now, notice);
 }
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'wa-grants-'));
   account = me;
   now = 1_000_123;
+  notice.mockClear();
   reader = {
     account: () => account,
     chat: vi.fn<Reader['chat']>().mockRejectedValue(Error('Unexpected history read')),
@@ -446,8 +448,8 @@ test('private, malformed and duplicate catalog entries cannot be selected, and p
   expect(sync.groups()[0]?.selected).toBe(false);
 });
 
-test.each([me, '1234:2@c.us', other, 'malformed'])(
-  'leave or ambiguous account identifier %s disables the group before more content can arrive',
+test.each([me, '1234:2@c.us'])(
+  'leave of the own account %s disables the group before more content can arrive',
   (id) => {
     sync.select(first);
     sync.leave(a, me, ['9999@c.us'], 'remove');
@@ -458,6 +460,149 @@ test.each([me, '1234:2@c.us', other, 'malformed'])(
     expect(sync.groups()[0]?.selected).toBe(false);
   },
 );
+
+test.each([[[other]], [['malformed']], [['9999@c.us', other]], [[]]])(
+  'an ambiguous leave of %j asks for the group list, which decides if the group goes on',
+  (recipients) => {
+    sync.select(first);
+    expect(sync.leave(a, me, recipients, 'remove')).toBe(true);
+    // Clear, or not selected
+    expect(sync.leave(a, me, ['9999@c.us'], 'remove')).toBe(false);
+    expect(sync.leave(b, me, recipients, 'remove')).toBe(false);
+    sync.refresh(catalog);
+    expect(sync.live(message(), 'create')).toBe(true);
+    expect(notice).not.toHaveBeenCalled();
+    sync.refresh([group(b)]);
+    expect(sync.live(tripwire(message('later')), 'create')).toBe(false);
+    expect(notice).toHaveBeenCalledOnce();
+  },
+);
+
+test('every stop without a command prints one line that says why', () => {
+  const stop = (how: () => unknown) => {
+    sync.refresh(catalog);
+    sync.select(first);
+    notice.mockClear();
+    how();
+    expect(sync.live(tripwire(message()), 'create')).toBe(false);
+    expect(notice).toHaveBeenCalledOnce();
+    return notice.mock.calls[0]![0];
+  };
+  const start = `Stopped syncing "Trip" (${first}). `;
+  expect(stop(() => sync.leave(a, me, [other, me], 'remove'))).toBe(
+    start + 'You left the group or were removed.',
+  );
+  expect(stop(() => sync.removed(a))).toBe(start + 'The chat was deleted in WhatsApp.');
+  expect(stop(() => sync.refresh([group(b)]))).toBe(
+    start + 'It is missing from your group list. Select it again if it comes back.',
+  );
+  expect(stop(() => sync.refresh([group(a), group(a)]))).toBe(start + 'Your group list shows it twice.');
+  // The chat of a group can stay in the list after you left it.
+  expect(stop(() => sync.refresh([{ ...group(a), participants: [{ id: '5678@c.us' }] }]))).toBe(
+    start + 'You left the group or were removed.',
+  );
+
+  sync.refresh(catalog);
+  sync.select(first);
+  sync.live(message(), 'create');
+  notice.mockClear();
+  // Unclear lists of members, commands and groups that are not selected print nothing.
+  for (const participants of [[], [{ id: other }], [{ id: '5678@c.us' }, { id: '1234:7@c.us' }]])
+    sync.refresh([{ ...group(a), participants }, group(b)]);
+  sync.removed(b);
+  sync.pause(first);
+  sync.select(first);
+  expect(notice).not.toHaveBeenCalled();
+  restart([group(b)]);
+  expect(notice.mock.calls).toEqual([
+    [
+      `Stopped syncing a group (${first}). It is missing from your group list. ` +
+        `Select it again if it comes back. Type forget ${first} to erase its saved messages.`,
+    ],
+  ]);
+});
+
+test('a failed write of the selection stops all groups and says so', () => {
+  sync.select(first);
+  vi.spyOn(consent, 'replace').mockImplementationOnce(() => {
+    throw Error('Disk full');
+  });
+  expect(() => sync.select(second)).toThrow();
+  expect(sync.groups().some((g) => g.selected)).toBe(false);
+  expect(notice.mock.calls).toEqual([['Could not store your selection. No group is being synced now.']]);
+});
+
+test('a group that is gone from the list can still be erased, also after a restart', () => {
+  for (const [code, remote] of [
+    [first, a],
+    [second, b],
+  ] as const) {
+    sync.select(code);
+    sync.live(message('x', remote), 'create');
+  }
+  expect(sync.left()).toEqual([]);
+  sync.leave(a, me, [me], 'leave');
+  expect(sync.left()).toEqual([{ code: first, name: 'Trip', stored: 1, latest: 1001 }]);
+  restart([group(b)]);
+  expect(sync.left()).toEqual([{ code: first, name: undefined, stored: 1, latest: 1001 }]);
+  for (const code of ['', '0'.repeat(12), first.slice(1), a]) expect(() => sync.forget(code)).toThrow();
+  sync.forget(first);
+  expect(sync.left()).toEqual([]);
+  expect(() => sync.forget(first)).toThrow();
+  restart();
+  expect(sync.groups().map((g) => g.stored)).toEqual([0, 1]);
+});
+
+test('a skipped poll is mentioned once, and only for a selected group', async () => {
+  const poll = (id: string, remote = a, timestamp = 1001) =>
+    message(id, remote, { type: 'poll_creation', timestamp });
+  sync.select(first);
+  sync.live(tripwire(poll('p1', b)), 'create');
+  sync.live(poll('p2', a, 900), 'create');
+  sync.live(poll('p3'), 'delete');
+  expect(notice).not.toHaveBeenCalled();
+  expect(sync.live(poll('p4'), 'create')).toBe(false);
+  sync.live(poll('p5'), 'create');
+  const line =
+    'Skipped a poll in "Trip". Polls and votes are not saved, so replies to a poll miss their question.';
+  expect(notice.mock.calls).toEqual([[line]]);
+  restart();
+  const fetchMessages = async () => [tripwire(poll('p1', b)), poll('p2', a, 900), message('x')];
+  vi.mocked(reader.chat).mockResolvedValue({ ...group(a), fetchMessages });
+  await sync.history(first, 10, 'catchup');
+  expect(notice).toHaveBeenCalledOnce();
+  await sync.history(first, 10, 'explicit');
+  await sync.history(first, 10, 'explicit');
+  expect(notice.mock.calls).toEqual([[line], [line]]);
+});
+
+test('history brings an edit that was missed while paused, but no older text than a live edit', async () => {
+  const history = async (body: string, latestEditSenderTimestampMs?: number) => {
+    const fetchMessages = async () => [message('x', a, { body, latestEditSenderTimestampMs })];
+    vi.mocked(reader.chat).mockResolvedValue({ ...group(a), fetchMessages });
+    const result = await sync.history(first, 10, 'explicit');
+    return [result?.changed, ...sync.snapshot(first).draft.messages.map((m) => m.text)];
+  };
+  sync.select(first);
+  sync.live(message('x', a, { body: 'I am in' }), 'create');
+  sync.pause(first);
+  expect(sync.live(message(), 'edit', 'I cannot come')).toBe(false);
+  sync.select(first);
+  const old = sync.snapshot(first);
+  expect(await history('I am in')).toEqual([0, 'I am in']);
+  expect(old.current()).toBe(true);
+  expect(await history('I cannot come')).toEqual([1, 'I cannot come']);
+  expect(old.current()).toBe(false);
+  sync.live(message('x', a, { latestEditSenderTimestampMs: 5000 }), 'edit', 'Maybe');
+  expect(await history('I am in')).toEqual([0, 'Maybe']);
+  expect(await history('I cannot come', 4000)).toEqual([0, 'Maybe']);
+  restart();
+  expect(await history('I cannot come', 4000)).toEqual([0, 'Maybe']);
+  expect(await history('I am in after all', 6000)).toEqual([1, 'I am in after all']);
+  sync.live(message(), 'delete');
+  sync.live(message('y'), 'create');
+  expect(await history('I am back', 7000)).toEqual([0, 'Sample text']);
+});
 
 test('private consent cannot be loaded through a symlink or from a corrupt or group-readable file', () => {
   sync.close();

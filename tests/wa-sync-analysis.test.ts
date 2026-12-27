@@ -1,5 +1,6 @@
 import { expect, test, vi } from 'vitest';
 import type { Provider } from '../src/contracts.js';
+import { LocalModelLimit } from '../src/providers.js';
 import { prepare } from '../src/client/imports/index.js';
 import { analyzeDraft, previewDraft } from '../src/client/wa-sync/analysis.js';
 
@@ -85,6 +86,16 @@ test('approved local analysis includes quoted context, masks sensitive text and 
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
   }
+});
+
+test('a chat that is too long for the local model says so', async () => {
+  const provider: Provider = {
+    ...fake().provider,
+    complete: async () => {
+      throw new LocalModelLimit('context');
+    },
+  };
+  await expect(analyzeDraft(example(), 1, provider)).rejects.toThrow('This chat is too long for the local model.');
 });
 
 test('invalid input, unresolved reviewed parents and cloud providers fail before model access', async () => {

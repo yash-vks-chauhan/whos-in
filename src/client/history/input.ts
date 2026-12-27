@@ -2,6 +2,9 @@ import { z } from 'zod';
 import { checkDraft, redactor, type Draft } from '../imports/index.js';
 import { digest, makeChat, partition, type Row, type Window } from '../../history/windows.js';
 
+// Texts for the organizer. They name row IDs at most, never a person or a quote.
+export class HistoryError extends Error {}
+
 export const groupKey = z.string().regex(/^[a-zA-Z0-9_-]{1,48}$/);
 export type HistorySource = ReturnType<typeof stageHistory>;
 
@@ -84,10 +87,19 @@ export function previewHistory(value: unknown, group: string) {
 }
 
 export function requireApproval(src: HistorySource, approval: string) {
-  if (approval !== src.review) throw Error('The review changed. Preview the group again.');
-  if (src.blocked.length) throw Error('Resolve or exclude blocked rows before analysis.');
-  if (!src.rows.length) throw Error('Choose at least one included message.');
-  if (src.truncated) throw Error('The snapshot omits older messages. Use complete exports instead.');
+  if (approval !== src.review) throw new HistoryError('The review changed. Preview the group again.');
+  if (src.blocked.length) throw new HistoryError('Resolve or exclude blocked rows before analysis.');
+  if (!src.rows.length) throw new HistoryError('Choose at least one included message.');
+  if (src.truncated)
+    throw new HistoryError('The snapshot omits older messages. Use complete exports instead.');
+}
+
+// The messages that a row quotes, nearest first. A parent always comes earlier.
+export function quotedBy(src: Pick<HistorySource, 'rows' | 'positions'>, id: string) {
+  const parent = (key: string) => src.rows[src.positions.get(key)!]!.parent;
+  const chain: string[] = [];
+  for (let next = parent(id); next && next !== 'missing'; next = parent(next)) chain.push(next);
+  return chain;
 }
 
 // Include explicit older parents as sparse context, never as extra targets.

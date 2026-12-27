@@ -18,6 +18,9 @@ export function observe(chat: Chat, roster: Roster) {
         }),
       )
       .sort(),
-    review: roster.questions.map((q) => from(q.messageId, q.participant) + ' ' + q.reason).sort(),
+    review: roster.questions
+      // "P2 can't make it" is a message about somebody else.
+      .map((q) => (!q.participant || ids.names.has(q.participant) ? '' : 'unknown-person-') + q.messageId + ' ' + q.reason)
+      .sort(),
   };
 }

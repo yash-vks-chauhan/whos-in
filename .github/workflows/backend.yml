@@ -26,6 +26,7 @@ jobs:
       - run: node --import tsx scripts/check-tracked.ts
       - run: npm run stage:demo
       - run: npm run typecheck
+      - run: npm run build:web
       - run: npm test -- --maxWorkers=2
       - run: npm run demo
       - name: PostgreSQL and serverless handler

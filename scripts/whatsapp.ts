@@ -18,7 +18,7 @@ import { appendWhatsApp } from '../src/client/imports/whatsapp.js';
 const usage = [
   'npm run whatsapp -- <group-code> --clipboard [--date-order dmy|mdy]',
   'npm run whatsapp -- <group-code> --stdin [--date-order dmy|mdy]',
-  'Use a separate, non-identifying group code for each chat. Day-first is the default.',
+  'Use a separate, non-identifying group code for each chat. The date order is detected. Day first is used when it stays unclear.',
   'Copy only consented messages including dates, times and senders. No background monitoring.',
   'The local review contains original text. No messages are sent or added to an agreed plan.',
 ].join('\n');
@@ -88,7 +88,7 @@ function main() {
       throw new ImportError('Expected a regular review file.');
     const before = existsSync(path) ? readLocal(path, 64 * 1024 * 1024) : undefined;
     const result = appendWhatsApp(before === undefined ? undefined : JSON.parse(before), text, order);
-    const { draft, added, overlap, dateOrder } = result;
+    const { draft, added, overlap, dateOrder, notes } = result;
     if (added) {
       const json = JSON.stringify(draft, null, 2) + '\n';
       if (Buffer.byteLength(json) > 64 * 1024 * 1024)
@@ -111,6 +111,7 @@ function main() {
         added,
         overlap,
         dateOrder,
+        ...(notes.length ? { notes } : {}),
         records: draft.messages.length,
         needsReview: count('review'),
         excluded: count('exclude'),

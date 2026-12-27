@@ -24,6 +24,8 @@ export type ModelRequest = {
   tools: ToolSpec[];
   history: Turn[];
   outputSchema: Record<string, unknown>;
+  /** Ends the call when nobody waits for the answer any more. */
+  signal?: AbortSignal;
 };
 export type Provider = {
   name: 'openai' | 'ollama' | 'anthropic';

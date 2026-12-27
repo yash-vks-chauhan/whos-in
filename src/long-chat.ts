@@ -1,7 +1,8 @@
 import type { retrieveEvidence } from './chat.js';
 import { OutputLimit, type ModelReply, type ModelRequest } from './contracts.js';
 import { interpretation, proposalSchema, type Proposal } from './interpret.js';
-import { auditSources, auditExcerpt, auditPrompt } from './recheck.js';
+import { LocalModelLimit } from './providers.js';
+import { auditSources, auditExcerpt, auditPrompt, intent } from './recheck.js';
 
 type Evidence = ReturnType<typeof retrieveEvidence>;
 export type Batch = { offset:number; length:number; recheck:boolean; audit?:boolean };
@@ -9,7 +10,9 @@ type Ask = (request: ModelRequest, batch?: Batch) => Promise<ModelReply>;
 
 export function parseProposal(reply: ModelReply): Proposal {
   if (reply.calls.length) throw new Error('Model exceeded the lookup limit.');
-  try { return proposalSchema.parse(JSON.parse(reply.text)); }
+  // Some models put the report in a Markdown code block.
+  const text = reply.text.replace(/^\s*`+\s*\w*|`+\s*$/gu, '');
+  try { return proposalSchema.parse(JSON.parse(text)); }
   catch { throw new Error('Model returned an invalid attendance report.'); }
 }
 
@@ -24,29 +27,45 @@ Check what people are actually responding to. Read replies to the message before
 // to exactly one output batch. No local renumbering or duplicated decisions.
 const maxTarget = 210;
 
+// Words that messages share by chance. They never make a burst longer.
+const filler = new Set(('this that with from your have will would they them then there here what when ' +
+  'where which please anyone everyone just also some about').split(' '));
+
 // A well-formed answer can still skip a whole burst of replies. Look for
 // multiple participants quoting a poll or repeating its distinctive topic
-// in an otherwise empty region. This only triggers a reread, never an RSVP.
-function missingBurst(evidence: Evidence, proposal: Proposal, position:Map<string,number>) {
+// in an otherwise empty region. This only triggers a reread or a question,
+// never an RSVP. The burst ends after ten messages about something else.
+function passedOver(evidence: Evidence, proposal: Proposal, position:Map<string,number>) {
   const words = (s:string) => s.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) ?? [];
-  const claimed = new Set([...proposal.activities, ...proposal.updates].map(a=>a.id));
-  for (const activity of proposal.activities) {
+  const invitations = new Set(proposal.activities.map(a=>a.id));
+  const claimed = new Set(proposal.updates.map(u=>u.id));
+  return proposal.activities.flatMap(activity => {
     const poll = position.get(activity.id)!;
     const topic = new Set(words(evidence[poll]!.text));
     const matches = new Map<string,Set<string>>();
-    for (const m of evidence.slice(poll+1, poll+11)) {
-      if (claimed.has(m.id)) break;
-      const hits = words(m.text).filter(w=>topic.has(w));
+    const replies: {id:string; activityId:string}[] = [];
+    let empty = true, burst = false;
+    for (let i=poll+1, last=poll; i<evidence.length && i-last<=10; i++) {
+      const m = evidence[i]!;
+      const near = i <= poll+10;
+      if (invitations.has(m.id)) break;
+      if (claimed.has(m.id)) { empty = false; continue; }
+      const hits = words(m.text).filter(w=>topic.has(w) && (near || !filler.has(w)));
       if ('replyTo' in m && m.replyTo.id === activity.id) hits.push('#reply');
-      for (const hit of hits) {
+      if (hits.length) last = i;
+      for (const hit of near && empty ? hits : []) {
         const authors = matches.get(hit) ?? new Set<string>();
         if (m.speaker) authors.add(m.speaker);
-        if (authors.size >= 4) return true;
+        if (authors.size >= 4) burst = true;
         matches.set(hit,authors);
       }
+      // Questions go on after the first answers, and hosts talk about their own event.
+      if (!empty && /[?？]/u.test(m.text)) continue;
+      if (intent.test(m.text) || (hits.length && m.speaker !== evidence[poll]!.speaker))
+        replies.push({id:m.id,activityId:activity.id});
     }
-  }
-  return false;
+    return burst ? replies : [];
+  });
 }
 
 export async function extractLong(evidence: Evidence, base: ModelRequest, first: ModelReply, ask: Ask) {
@@ -70,7 +89,9 @@ export async function extractLong(evidence: Evidence, base: ModelRequest, first:
     try {
       reply = await ask(req, { offset: start, length: end-start, recheck });
     } catch (err) {
-      if (!(err instanceof OutputLimit) || depth >= 2 || end-start < 2) throw err;
+      // Every batch carries the whole chat, so a split shortens only the answer.
+      const clipped = err instanceof OutputLimit && !(err instanceof LocalModelLimit && err.kind === 'context');
+      if (!clipped || depth >= 2 || end-start < 2) throw err;
       splits++;
       const mid = start + Math.floor((end-start)/2);
       await extract(start,mid,depth+1,recheck);
@@ -88,8 +109,7 @@ export async function extractLong(evidence: Evidence, base: ModelRequest, first:
     const scoped = {
       activities:proposal.activities.filter(owned), updates:proposal.updates.filter(owned),
     };
-    if (missingBurst(evidence.slice(0,end), scoped, position)) {
-      if (recheck) throw new Error('Multiple possible replies were left unresolved. Review a shorter excerpt.');
+    if (!recheck && passedOver(evidence.slice(0,end), scoped, position).length) {
       rechecks++;
       await extract(start,end,depth,true);
       return;
@@ -114,6 +134,7 @@ export async function extractLong(evidence: Evidence, base: ModelRequest, first:
     activities:parts.flatMap(p=>p.proposal.activities),
     updates:parts.flatMap(p=>p.proposal.updates),
   };
+  const open = passedOver(evidence,proposal,position);
   const flagged = [...auditSources(evidence,proposal)];
   let audits=0, recovered=0, reductions=0;
   for (let i=0; i<flagged.length; i+=24) {
@@ -141,11 +162,23 @@ export async function extractLong(evidence: Evidence, base: ModelRequest, first:
     proposal.updates = proposal.updates.filter(u=>!revised.has(u.id) &&
       !(targets.has(u.id) && u.status==='unclear')).concat(replacements);
   }
+  // A reread passed over these replies as well. Ask once per person and invitation,
+  // unless another message holds the answer. Prefer a statement to a question.
+  const row = (id:string) => evidence[position.get(id)!]!;
+  const answer = (u:{id:string; activityId:string|null}) => row(u.id).speaker+' '+u.activityId;
+  const settled = new Set(proposal.updates.flatMap(u=>[u.id,answer(u)]));
+  let passed = 0;
+  for (const reply of [...open.filter(r=>!/[?？]/u.test(row(r.id).text)),...open]) {
+    if (settled.has(reply.id) || settled.has(answer(reply))) continue;
+    settled.add(answer(reply));
+    proposal.updates.push({...reply,status:'unclear',guests:0});
+    passed++;
+  }
   proposal.updates.sort((a,b)=>position.get(a.id)!-position.get(b.id)!);
   return {
     proposal,
     checks:{ 'plan.batches':parts.length, 'plan.splits':splits, 'plan.rechecks':rechecks,
       'plan.audits':audits, 'plan.audit_sources':flagged.length, 'plan.audit_reductions':reductions,
-      'plan.recovered':recovered, 'plan.out_of_range':skipped },
+      'plan.recovered':recovered, 'plan.out_of_range':skipped, 'plan.passed_over':passed },
   };
 }

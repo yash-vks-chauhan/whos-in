@@ -1,7 +1,7 @@
 import type { Client } from 'whatsapp-web.js';
 import type { Consent } from './account.js';
 import { groupId, jid } from './routing.js';
-import { GroupSync } from './sync.js';
+import { GroupSync, selfLeft } from './sync.js';
 
 export interface ConnectionHooks {
   qr: (value: string) => void;
@@ -18,6 +18,10 @@ export function attach(client: Client, consent: Consent, hooks: ConnectionHooks)
   let generation = 0;
   let sync: GroupSync | undefined;
   let pending: Set<string> | undefined;
+  // Somebody left while the group list was loading, so the list may be too old.
+  let stale = false;
+  // Linking again cleared the selection.
+  let cleared = false;
   const account = () => jid(client.info?.wid);
   function release() {
     generation++;
@@ -53,7 +57,10 @@ export function attach(client: Client, consent: Consent, hooks: ConnectionHooks)
     const removed = (pending ??= new Set<string>());
     let chats;
     try {
-      chats = await client.getChats();
+      do {
+        stale = false;
+        chats = await client.getChats();
+      } while (stale && !stopped && token === generation);
     } catch {
       if (stopped || token !== generation) return;
       pending = undefined;
@@ -64,7 +71,10 @@ export function attach(client: Client, consent: Consent, hooks: ConnectionHooks)
     if (!self || account() !== self) return stop('logout');
     const available = chats.filter((c) => c.isGroup === true && !removed.has(jid(c.id) ?? ''));
     if (sync) sync.refresh(available);
-    else sync = new GroupSync(consent, { account, chat: (remote) => client.getChatById(remote) }, available);
+    else {
+      const reader = { account, chat: (remote: string) => client.getChatById(remote) };
+      sync = new GroupSync(consent, reader, available, undefined, hooks.notice);
+    }
     return sync;
   }
   async function resume(current: GroupSync) {
@@ -86,7 +96,7 @@ export function attach(client: Client, consent: Consent, hooks: ConnectionHooks)
     safe(() => {
       release();
       // Newly scanned credentials never inherit the previous session's grants.
-      consent.reset();
+      if (consent.reset()) cleared = true;
       hooks.qr(value);
     }),
   );
@@ -97,6 +107,8 @@ export function attach(client: Client, consent: Consent, hooks: ConnectionHooks)
       .then((current) => {
         if (!current || stopped || current !== sync) return;
         hooks.ready(current);
+        if (cleared) hooks.notice('This browser was linked again. Select your groups again.');
+        cleared = false;
         return resume(current);
       })
       .catch(() => stop('offline'));
@@ -116,8 +128,18 @@ export function attach(client: Client, consent: Consent, hooks: ConnectionHooks)
   );
   client.on('group_leave', (n) =>
     safe(() => {
-      if (groupId(n.chatId)) pending?.add(n.chatId);
-      sync?.leave(n.chatId, n.author, n.recipientIds, n.type);
+      const self = account();
+      if (pending && self && groupId(n.chatId)) {
+        const left = selfLeft(self, n.author, n.recipientIds, n.type);
+        if (left) pending.add(n.chatId);
+        else if (left === undefined) stale = true;
+      }
+      // It may have been this account. If the group is still in the list, syncing goes on.
+      if (sync?.leave(n.chatId, n.author, n.recipientIds, n.type) && !pending)
+        discovery().catch(() => {
+          if (!stopped)
+            hooks.notice('Someone left a selected group. Could not check the group list. Type refresh.');
+        });
     }),
   );
   client.on('auth_failure', () => stop('logout'));

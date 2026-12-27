@@ -1,4 +1,5 @@
 // Paste a personal link through standard input, never through command-line arguments.
+// Both forms work: the one from the API and the /invite link from the web app.
 // The token stays in the fragment until the client moves it to Authorization.
 import { readFileSync } from 'node:fs';
 
@@ -7,7 +8,7 @@ async function run() {
   const link = new URL(readFileSync(0, 'utf8').trim(), base);
   if (
     link.origin !== base.origin ||
-    link.pathname !== '/api/participant' ||
+    !['/api/participant', '/invite'].includes(link.pathname) ||
     link.search ||
     link.username ||
     link.password ||
@@ -16,8 +17,7 @@ async function run() {
   )
     throw Error();
   const headers = { authorization: 'Bearer ' + link.hash.slice(1) };
-  link.hash = '';
-  const response = await fetch(link, { headers, redirect: 'error' });
+  const response = await fetch(new URL('/api/participant', base), { headers, redirect: 'error' });
   if (!response.ok) throw Error();
   console.log(JSON.stringify(await response.json(), null, 2));
 }

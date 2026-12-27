@@ -31,7 +31,9 @@ export function buildRequest(
     .parse(options.batch);
   const local = matchImport(draft, plan, options);
   if (!options.approve) return { local };
-  const chat = exportChat(draft, options);
+  const senders = new Map(Object.entries(local.mapping.approved).map(([sender, person]) => [person, sender]));
+  const planPeople = Object.values(plan.participants).map((p) => ({ name: p.name, sender: senders.get(p.id) }));
+  const chat = exportChat(draft, { ...options, planPeople });
   const activities = z.record(id, id).parse(options.activities ?? {});
   if (Object.entries(activities).some(([k, v]) => !local.references[k] || !Object.hasOwn(plan.activities, v)))
     throw Error('Unknown activity mapping');

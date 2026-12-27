@@ -87,8 +87,11 @@ export class Consent {
     if (this.state.owner !== owner) throw Error('Account changed.');
     this.save({ ...this.state, allowed: Object.fromEntries(groups) });
   }
+  /** Returns whether a group was selected before. */
   reset() {
+    const selected = Object.keys(this.state.allowed).length > 0;
     this.ticket = Symbol();
     this.save({ ...this.state, owner: null, allowed: {} });
+    return selected;
   }
 }

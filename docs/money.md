@@ -42,7 +42,11 @@ Historical payments still count when a share is reduced to zero or removed. That
 
 ## Revised prices
 
-To preview a revised quote for an existing bill, include `{"kind":"split","expense":"room","newTotal":620000}` in `changes`. The preview returns both `previousTotal` and `total` for a price change. Omit `shares` for equal shares among confirmed participants or supply the exact allocation. Keep the original payer and currency.
+To preview a revised quote for an existing bill, include `{"kind":"split","expense":"room","newTotal":620000}` in `changes`. The preview returns both `previousTotal` and `total` for a price change. Omit `shares` for equal shares or supply the exact allocation. Keep the original payer and currency.
+
+Without `shares`, a request for a new price splits the bill equally among everybody who is going. That includes a person who must confirm a changed date again. The preview warns if this replaces unequal shares or leaves out somebody who has not said yes. To keep a different split, send `shares`.
+
+A changed reply follows another rule, because nobody asked for a new price. The people who already share the bill keep sharing it until they say no. If the organizer previews a “maybe” for somebody, the preview offers a split without that person, and the organizer can leave it unselected. People who joined the activity in the same preview share it too. Somebody who only confirmed the activity, and never shared this bill, is not added silently. The preview and the list of open points name that person. A bill with unequal shares is never replaced with equal ones. Its new shares have to be entered.
 
 Each proposed price replaces any pending offer for the same expense. Its votes and one-time codes stay bound to the old version, even for a participant whose proposed amount is identical. The agreed price, shares and confirmed transfers stay in place until approval.
 
@@ -57,6 +61,8 @@ Each receipt includes a unique ID, its expense ID, `from`, `to`, positive `amoun
 | `payment` | Contributor reimburses the expense payer. |
 | `refund` | Expense payer sends money back to another participant. |
 | `adjustment` | Reverse part or all of an earlier confirmed payment or refund on the same expense. Set `adjusts` to that receipt's ID and swap the endpoints. |
+
+The API asks before it saves an unusual report. `review_overpayment` means a payment is higher than the share that is still open, and `review_refund` means more is returned than was paid. Send `excess:true` after checking. A correction above the original amount is refused with `correction_too_large`. Corrections that still wait for confirmation count too. A wrong report that nobody has confirmed yet can be withdrawn with `DELETE /plans/{id}/payments/{payment}`. Confirmed money needs a correction instead.
 
 A reported transfer changes no balances. Confirmed corrections preserve the original record. Cumulative reversals cannot exceed its amount, and an adjustment cannot reverse another adjustment. For a mistaken 500-unit payment that was actually 450, record one confirmed 50-unit adjustment in the opposite direction. Use a refund for money actually returned, so the same return is not counted twice.
 

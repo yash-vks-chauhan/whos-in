@@ -1,5 +1,6 @@
 // Rerun only the deterministic roster code on saved synthetic proposals.
 // This makes zero API calls and cannot substitute for a fresh full evaluation.
+import '../scripts/plain-errors.js';
 import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { createHash } from 'node:crypto';

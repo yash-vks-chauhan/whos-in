@@ -176,6 +176,20 @@ test('duplicate and changed proof, currency and rollback checks preserve pending
       409,
     );
     expect(await req('')).toEqual(saved);
+    // "I paid Rahul ₹500 and Priya ₹300" is one message about two payments.
+    const say = async (id: string, expense: string, to: string, amount: number, from = 'neha') => {
+      const { revision } = ((await req('')).data as { plan: { revision: number } }).plan;
+      const { status, data } = await req('/import-payment', {
+        ...input, revision, id, expense, from, to, amount, proof: [{ ref: 'w9', app: 'whatsapp' }],
+      });
+      return status === 200 ? 'saved' : (data as { error: string }).error;
+    };
+    expect(await say('n1', 'room', 'rahul', 50000)).toBe('saved');
+    expect(await say('n2', 'taxi', 'priya', 30000)).toBe('saved');
+    expect(await say('n3', 'taxi', 'priya', 10000)).toBe('duplicate_payment');
+    expect(await say('n4', 'taxi', 'priya', 10000, 'aman')).toBe('duplicate_payment');
+    const { plan } = (await req('')).data as { plan: { paymentSources: object } };
+    expect(plan.paymentSources).toMatchObject({ n2: ['w9'] });
   } finally {
     await db.close();
   }

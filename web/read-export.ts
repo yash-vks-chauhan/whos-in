@@ -1,11 +1,9 @@
 import { Unzip,UnzipInflate } from 'fflate';
-import { ImportError,parseSource,type ImportOptions,type Source } from '../src/client/imports/parse.js';
+import { decodeText,ImportError,parseSource,type ImportOptions,type Source } from '../src/client/imports/parse.js';
 import { prepare,preview,type Draft } from '../src/client/imports/review.js';
-import type { Reference } from './api.js';
+import type { Plan,Reference } from './api.js';
 
 export const maxFile=20*1024*1024;
-const maxRecords=20_000;
-const utf8=(bytes:Uint8Array)=>new TextDecoder('utf-8',{fatal:true}).decode(bytes);
 // No archive paths are opened. Only one plain-text transcript may be decoded,
 // with an independent bound on actual output even for a forged ZIP header.
 export function readZip(bytes:Uint8Array){
@@ -32,7 +30,7 @@ export function readZip(bytes:Uint8Array){
   const out=new Uint8Array(decoded);
   let offset=0;
   for(const chunk of parts){out.set(chunk,offset);offset+=chunk.length}
-  return utf8(out);
+  return decodeText(out);
 }
 export async function readExport(files:File[],pasted:string,options:ImportOptions,screenshot?:Source){
   const sources:Source[]=[];
@@ -43,16 +41,38 @@ export async function readExport(files:File[],pasted:string,options:ImportOption
     if(!/\.(txt|json|zip)$/i.test(file.name))throw new ImportError('Choose TXT, JSON or a WhatsApp ZIP.');
     const bytes=new Uint8Array(await file.arrayBuffer());
     const zip=/\.zip$/i.test(file.name);
-    const text=zip?readZip(bytes):utf8(bytes);
+    const text=zip?readZip(bytes):decodeText(bytes);
     sources.push(parseSource(text,{...options,format:zip?'whatsapp':options.format}));
   }
-  if(pasted.trim())sources.push(parseSource(pasted,options));
-  const size=sources.reduce((n,s)=>n+s.records.length,0);
-  if(size>maxRecords)throw new ImportError('This selection exceeds 20,000 records. Use a smaller export or the full local history tool.');
+  if(pasted.trim())sources.push(parseSource(pasted,{...options,pasted:true}));
   return prepare(sources);
 }
+/** Why a message needs a look, or why it is left out. */
+const reasons:Record<string,string>={
+  'verify-paste':'Check who wrote this',
+  'unsupported-line':'The app cannot read the sender or the date of this line',
+  'time-out-of-order':'The time does not fit. This may be a line of the message above, or the messages were copied in another order',
+  'invalid-date':'This date or time does not exist',
+  'unclear-date':'Day and month may be swapped',
+  'another-name-inside':'This may contain the message of another person',
+  'forwarded-text':'Forwarded. Somebody else may have written it',
+  'ambiguous-sender':'Two people may have this name',
+  'verify-content-or-sender':'The sender or the text is missing',
+  'verify-ocr':'Compare this line with the picture',
+  'low-confidence':'Hard to read. Compare this line with the picture',
+  cropped:'Cut off at the edge of the picture',
+  'conflicting-id':'This import has two versions of this message',
+  'possible-duplicate':'The same message is in another file',
+  'duplicate-id':'Already in this import',
+  'repeated-export':'This chat was added twice',
+  'media-only':'Photo or file without text',
+  'system-media-or-deleted':'Notice, media or deleted message',
+  'service-or-unsent':'Notice, call or deleted message',
+};
+export const why=(reason:string)=>reasons[reason]??reason.replaceAll('-',' ');
 export type Masked=ReturnType<typeof preview>;
-export function excerpt(draft:Draft,rows:string[],redact:string,links:Record<string,string>){
+/** The selected messages without names. People of the plan are hidden too, also when they wrote nothing here. */
+export function excerpt(draft:Draft,rows:string[],redact:string,links:Record<string,string>,people:Plan['participants']={}){
   const phonebook=new Map<string,string>();
   const participants=draft.participants.map(p=>{
     const id=links[p.id];
@@ -62,9 +82,10 @@ export function excerpt(draft:Draft,rows:string[],redact:string,links:Record<str
     return {...p,aliasOf:main===p.id?null:main};
   });
   const phrases=redact.split('\n').map(s=>s.trim()).filter(Boolean);
-  return preview({...draft,participants,redact:phrases,aliasesReviewed:true},{rows});
+  const planPeople=Object.values(people).map(({id,name})=>({name,sender:phonebook.get(id)}));
+  return preview({...draft,participants,redact:phrases,aliasesReviewed:true},{rows,planPeople});
 }
-export function approvedPayload(draft:Draft,masked:Masked,links:Record<string,string>,mapping:Record<string,string>,batch:string){
+export function approvedPayload(draft:Draft,masked:Masked,links:Record<string,string>,mapping:Record<string,string>,batch:string,edited:string[]=[]){
   if(!masked.chat||masked.blocked.length)throw new ImportError('Review the highlighted rows before continuing.');
   const people:Record<string,string>={},activities:Record<string,string>={},provenance:Record<string,Reference[]>={};
   const byId=new Map(draft.messages.map(r=>[r.id,r]));
@@ -77,7 +98,7 @@ export function approvedPayload(draft:Draft,masked:Masked,links:Record<string,st
     if(person)people[alias]=person;
     if(activity)activities[message]=activity;
     const reply=parent.get(message);
-    provenance[message]=[{ref:references.get(message)!,app:apps.get(entry.source)!,batch,...(reply&&references.has(reply)?{parent:references.get(reply)}:{})}];
+    provenance[message]=[{ref:references.get(message)!,app:edited.includes(row)?'manual':apps.get(entry.source)!,batch,...(reply&&references.has(reply)?{parent:references.get(reply)}:{})}];
   }
   return {chat:masked.chat,people,activities,provenance};
 }

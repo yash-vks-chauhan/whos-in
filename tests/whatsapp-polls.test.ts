@@ -151,9 +151,10 @@ test('distant unlinked RSVPs require topic evidence while linked and named respo
 
 test.each([
   '9-9.15: Meet at gate\n09:15-10.00: Check-in\n10.00-11:20: Warmup',
+  '9.30-10.00: Check in',
   '12/10/26- Meet downtown\n13/10/26- Train to village',
   '1.10.26, First round\n2.10.26, Second round\nSee you there',
-])('a repeated schedule stays with its speaker and the next response stays separate (%#)', (lines) => {
+])('a schedule stays with its speaker and the next response stays separate (%#)', (lines) => {
   const source = parseSource('25/12/26, 9:30 am - Alex: Plan\n' + lines + '\n25/12/26, 9:31 am - Sam: Great');
   expect(source.records).toHaveLength(2);
   expect(source.records[0]).toMatchObject({ author: 'Alex', text: 'Plan\n' + lines });
@@ -161,13 +162,13 @@ test.each([
 });
 
 test.each([
-  '9.30-10.00: Check in',
   '12/10/26- Kai: private\n13/10/26- Sam: private',
   '12/10/26, 10:15 - Sam: private\n12/10/26, 10:16 - Kai: private',
   '12/10/26, 25:61 - Sam: private',
   '9.30-10.00: Kai: private\n10.00-11.00: Sam: private',
-])('a single ambiguous boundary or another sender cannot be joined into the preceding body (%#)', (line) => {
-  const draft = prepare([parseSource('12/10/26, 9:00 am - Rae: Plan\n' + line)]);
+])('a line of another sender cannot be joined into the preceding body (%#)', (line) => {
+  const more = '\n14/10/26, 9:00 am - Kai: Hi\n14/10/26, 9:01 am - Sam: Hi';
+  const draft = prepare([parseSource('12/10/26, 9:00 am - Rae: Plan\n' + line + more)]);
   expect(draft.messages[0]?.text).toBe('Plan');
   expect(preview(draft, { rows: ['r1'] }).chat?.messages[0]?.text).toBe('Plan');
 });

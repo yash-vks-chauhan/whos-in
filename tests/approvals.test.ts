@@ -131,6 +131,21 @@ describe('demo approval codes', () => {
     expect((await d.read()).plan.expenses.room!.version).toBe(1);
   });
 
+  it('adds up the wrong codes for one person across new links and codes, without blocking others', async () => {
+    const d = await demo(),
+      deal = await d.propose();
+    for (let round = 0; round < 2; round++) {
+      const neha = await d.link('neha'),
+        { code } = await d.inbox(neha, deal);
+      for (let n = 0; n < 5; n++)
+        await error(d.confirm(neha, deal, code === '000000' ? '111111' : '000000'), 403, 'invalid_or_expired_code');
+    }
+    await error(d.start(await d.link('neha'), deal), 429, 'too_many_wrong_codes');
+    await d.verify(await d.link('priya'), { ...deal, amount: updated.priya });
+    d.tick(3600000);
+    await d.verify(await d.link('neha'), deal);
+  });
+
   it('expires both the delivered code and unconsumed proof at the original five-minute deadline', async () => {
     const d = await demo(),
       actor = await d.link('neha'),
@@ -142,7 +157,7 @@ describe('demo approval codes', () => {
     d.tick(299999);
     await ok(d.confirm(actor, deal, second.code));
     d.tick(1);
-    await error(d.vote(actor, deal), 403, 'verification_required');
+    await error(d.vote(actor, deal), 403, 'verification_expired');
     expect((await d.read()).plan.proposals[0]!.votes).toEqual([]);
   });
 
@@ -207,6 +222,7 @@ describe('personal links and financial actions', () => {
       routine = await d.link('neha', 'routine'),
       finance = await d.link('neha', 'finance');
     const aman = await d.link('aman');
+    await ok(d.edit('activities', { activity: { id: 'train', title: 'Night train', date: '2027-01-14' } }));
     await ok(d.edit('questions', { id: 'q1', person: 'aman', question: 'Who has the keys?' }));
     await ok(d.edit('questions', { id: 'q2', person: 'neha', question: 'What time is your flight?' }));
     const deal = await d.propose();
@@ -220,12 +236,18 @@ describe('personal links and financial actions', () => {
     });
     for (const key of ['payments', 'charges', 'balances', 'participants'])
       expect(itinerary).not.toHaveProperty(key);
+    const { activities } = itinerary as { activities: { id: string }[] };
+    expect(activities.map((row) => row.id)).toEqual(['train', 'fri', 'sat', 'ride']);
     const bills = await ok(d.get(finance));
     expect(bills).toMatchObject({
       person: 'Neha',
       payments: [],
-      charges: expect.arrayContaining([{ title: 'Friday hotel', amount: 150000, currency: 'INR' }]),
-      proposals: [{ id: deal.proposal, amount: 200000, was: 150000, increase: 50000 }],
+      charges: expect.arrayContaining([
+        { title: 'Friday hotel', amount: 150000, currency: 'INR', total: 600000, sharing: 4, payer: 'Rahul' },
+      ]),
+      proposals: [
+        { id: deal.proposal, amount: 200000, was: 150000, increase: 50000, total: 600000, payer: 'Rahul' },
+      ],
     });
     for (const key of ['tasks', 'questions', 'activities', 'participants', 'preference'])
       expect(bills).not.toHaveProperty(key);
@@ -234,7 +256,7 @@ describe('personal links and financial actions', () => {
       tasks: [{ title: 'Check-in' }],
       proposals: [],
       questions: [{ id: 'q1' }],
-      payments: [{ id: 'deposit', incoming: false }],
+      payments: [{ id: 'deposit', incoming: false, person: 'Rahul' }],
     });
     await error(d.get(aman, d.path), 403, 'not_permitted');
     await error(d.start(routine, deal), 403, 'not_permitted');

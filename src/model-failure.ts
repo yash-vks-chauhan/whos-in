@@ -11,7 +11,6 @@ export function reasonFor(err: unknown) {
   if (m.includes('Duplicate or unknown')) return 'evidence';
   if (m.includes('Unknown evidence')) return 'reference';
   if (m.includes('invalid attendance')) return 'schema';
-  if (m.includes('multiple possible') || m.includes('Multiple possible')) return 'missed_burst';
   if (m.includes('trace')) return 'trace';
   return 'unknown';
 }

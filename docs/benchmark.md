@@ -12,7 +12,7 @@ Open **Agent Activity → Timeline** in a benchmark trace. Select the root or th
 
 | Chat and span | Original observation | Diagnosis and change | Final observation |
 | --- | --- | --- | --- |
-| [Pottery switch](../scenarios/changes.json), root | `result=mismatch`, `extra_seats=1`, seven updates | Extraction supplied only the new booking. Both the prompt and the validator now allow one source to affect two distinct invitations. Conflicting duplicates on one invitation still fail. | `pass`, zero extra seats, eight updates. Saturday and Sunday each have one person. |
+| [Pottery switch](../scenarios/changes.json), root | `result=mismatch`, `extra_seats=1`, seven updates | Extraction supplied only the new booking. Both the prompt and the validator now allow one source to affect two distinct invitations. Two different answers for one invitation become a question. | `pass`, zero extra seats, eight updates. Saturday and Sunday each have one person. |
 | Adoption clinic, `detect_conflicts` | Two confirmation claims became one confirmed seat and three tentative people. | The model understood “Maybe was my answer this morning. It's a definite yes now.” Local code overrode the correction and a separate cancellation. Narrowing the uncertainty rule preserved both decisions. | Two confirmed, one tentative, one cancelled. |
 | [Interleaved threads](../scenarios/threads.json), conflict check | Short nested sign-ups got lost. A reply about equipment could trigger a follow-up. | Process messages in source order. An accepted RSVP can anchor a nested “me too”. Side discussions and a switch involving several invites cannot supply a single reliable target. Never copy another speaker’s party size. | All ten thread cases matched in each final pass. |
 | [Race weekend](../scenarios/changes.json), first revision | “We're both out for brunch” still left two reserved seats and a guest-name question. | Recognize a direct whole-party withdrawal on the speaker’s existing linked party. Exclude conditional or quoted statements from this fallback. | The brunch booking and its guest question disappeared. |
@@ -76,7 +76,20 @@ npm run bench -- --unseen --live --run new-two
 npm run compare -- --unseen new-one new-two
 ```
 
-The commands above measure repeatability of the current code. To compare versions, use the same harness and dependency versions for each build, replacing only `src/` in a disposable copy with the version from `git archive <revision> src`. Use `b2bd785` for the baseline, `6a36350` for the first revision and `767b1d5` for the final agent. Run each stage in a fresh Node process. The recorded comparisons used three processes with `--part 1/3`, `--part 2/3` and `--part 3/3` sharing a stage name, with sequential calls per process.
+The commands above measure repeatability of the current code. To compare versions, use the same harness and dependency versions for each build. The current harness needs source files that the old versions do not have. Take the harness from `9a1cc74` instead and replace only `src/`. Use `b2bd785` for the baseline, `6a36350` for the first revision and `767b1d5` for the final agent, each in its own disposable copy. Run these commands from the root of a checkout with the full Git history.
+
+```sh
+rev=b2bd785
+mkdir ../whos-in-$rev
+git archive 9a1cc74 | tar -xf - -C ../whos-in-$rev
+rm -r ../whos-in-$rev/src
+git archive $rev src | tar -xf - -C ../whos-in-$rev
+cd ../whos-in-$rev
+npm ci
+npm run bench
+```
+
+The last command is free and must print `36 cases, 420 messages`. Add `-- --live --run old-before` for a paid run, and `--unseen` for the six fresh chats. To compare the stages, copy their folders from `.runs/bench/` into one of the copies and run `npm run compare` there. Run each stage in a fresh Node process. The recorded comparisons used three processes with `--part 1/3`, `--part 2/3` and `--part 3/3` sharing a stage name, with sequential calls per process.
 
 The following offline commands use the saved reports in `.runs/bench/<stage>/`. For a fresh checkout, restore the evidence archive’s `reports/` contents there. The comparator checks case fingerprints, consistent builds within each stage, the same evaluator within a suite, distinct traces, root scores and observed answers. The separate six-case run added a suite selection flag, so its evaluator fingerprint differs from the original suite. Both pairs use identical agent versions across suites.
 

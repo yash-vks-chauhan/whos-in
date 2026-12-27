@@ -274,6 +274,77 @@ test('refresh drops removed selections, does not grant a reused title, and handl
   expect(sync.groups().map((g) => g.code)).not.toContain(code);
 });
 
+// WhatsApp uses newer IDs in some groups. They do not say if the account that left is the own one.
+const someone = { chatId: first, type: 'leave', author: '303@lid', recipientIds: ['303@lid'] };
+test('another member leaves: the group list is loaded again and syncing goes on', async () => {
+  const code = await previousGrant();
+  const { client, hooks, ready } = connect();
+  const sync = await ready();
+  client.emit('group_leave', someone);
+  client.emit('message_create', message('meanwhile'));
+  await settle();
+  client.emit('message_create', message('after'));
+  expect(client.getChats).toHaveBeenCalledTimes(2);
+  expect(sync.groups()[0]).toMatchObject({ code, selected: true, stored: 3 });
+  // Not needed for groups that are not selected, or when it is clear who left.
+  client.emit('group_leave', { ...someone, chatId: other });
+  client.emit('group_leave', { ...someone, author: friend, recipientIds: [friend] });
+  await settle();
+  expect(client.getChats).toHaveBeenCalledTimes(2);
+  expect(sync.groups()[0]).toMatchObject({ code, selected: true, stored: 3 });
+  expect(hooks.notice).not.toHaveBeenCalled();
+});
+
+test('every way to lose a selected group is announced', async () => {
+  const code = await previousGrant();
+  const { client, hooks, link, ready } = connect();
+  const sync = await ready();
+  const lines = () => hooks.notice.mock.calls.splice(0).flat();
+  const rest = `Type forget ${code} to erase its saved messages.`;
+  client.getChats.mockRejectedValueOnce(Error('PRIVATE-CHAT'));
+  client.emit('group_leave', someone);
+  await settle();
+  expect(lines()).toEqual(['Someone left a selected group. Could not check the group list. Type refresh.']);
+  expect(sync.groups()[0]?.selected).toBe(true);
+
+  client.getChats.mockResolvedValueOnce([chat(other)]);
+  client.emit('group_leave', someone);
+  await settle();
+  const missing = 'It is missing from your group list. Select it again if it comes back. ';
+  expect(lines()).toEqual([`Stopped syncing "Weekend" (${code}). ` + missing + rest]);
+  await link.refresh();
+  sync.select(code);
+  client.emit('group_leave', { ...someone, recipientIds: [self] });
+  expect(lines()).toEqual([`Stopped syncing "Weekend" (${code}). You left the group or were removed. ` + rest]);
+  await link.refresh();
+  sync.select(code);
+  client.emit('chat_removed', chat(first));
+  expect(lines()).toEqual([`Stopped syncing "Weekend" (${code}). The chat was deleted in WhatsApp. ` + rest]);
+  await link.refresh();
+  sync.select(code);
+  client.emit('qr', 'fresh-code');
+  await ready();
+  expect(lines()).toEqual(['This browser was linked again. Select your groups again.']);
+});
+
+test('somebody who leaves while the list is loading does not end the sync', async () => {
+  const code = await previousGrant();
+  const { client, hooks } = connect();
+  const wait = pending<ReturnType<typeof chat>[]>();
+  client.getChats.mockReturnValueOnce(wait.promise);
+  client.emit('ready');
+  client.emit('group_leave', { ...someone, author: friend, recipientIds: [friend] });
+  client.emit('group_leave', someone);
+  wait.resolve([chat(first)]);
+  await settle();
+  // The first list may be older than the unclear event.
+  expect(client.getChats).toHaveBeenCalledTimes(2);
+  const sync = hooks.ready.mock.calls.at(-1)![0];
+  expect(sync.groups().map((g) => g.selected)).toEqual([true, false]);
+  expect(sync.groups()[0]?.code).toBe(code);
+  expect(hooks.notice).not.toHaveBeenCalled();
+});
+
 test.each(['resolve', 'reject'])('a stale discovery cannot %s over a newer QR pairing', async (action) => {
   const { client, hooks, ready } = connect();
   const old = pending<ReturnType<typeof chat>[]>();

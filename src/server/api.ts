@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import type { Store, SQL } from './db.js';
-import { Access, token, email, digits, type Delivery, type Sender } from './auth.js';
+import { Access, token, email, digits, visitor, type Delivery, type Sender } from './auth.js';
 import { goa, id, makePlan, Problem, requireThat, type Plan } from '../domain/plan.js';
 import {
   decide,
@@ -11,9 +11,10 @@ import {
   simulate,
   simulation,
 } from '../domain/proposals.js';
-import { ask, ledger, organizer, personal, reply } from './workspace.js';
+import { ask, ledger, organizer, personal, reply, withdrawPayment } from './workspace.js';
 import { analyze, AnalysisFailure, readCrop, runReceipt, type Vision } from './analysis.js';
 import type { Provider } from '../contracts.js';
+import { validDsn } from '../telemetry.js';
 
 import type { OrganizerLogin } from './supabase.js';
 import { showcase } from './showcase.js';
@@ -40,13 +41,21 @@ type Input = {
   operation?: string;
   body?: unknown;
   address?: string;
+  /** Ends a running analysis when the browser has disconnected. */
+  signal?: AbortSignal;
 };
 type Result = { status: number; data: unknown };
 const version = z.int().positive();
 const verify = z
   .strictObject({ proposal: id, version, amount: z.int().positive() })
   .or(z.strictObject({ payment: id, amount: z.int().positive() }));
-const vote = z.strictObject({ version, amount: z.int().positive().optional(), accept: z.boolean() });
+const vote = z.strictObject({
+  version,
+  amount: z.int().positive().optional(),
+  accept: z.boolean(),
+  /** The organizer has seen that this replaces the person's own reply. */
+  resolve: z.boolean().optional(),
+});
 const scopes = z.enum(['routine', 'finance', 'all']);
 const link = z.strictObject({
   person: id,
@@ -77,7 +86,7 @@ async function save(sql: SQL, p: Plan, actor: string, verb: string) {
     JSON.stringify(p),
   ]);
 }
-async function read(sql: SQL, plan: Plan, query: URLSearchParams) {
+async function read(sql: SQL, plan: Plan, query: URLSearchParams, own: (email: string) => boolean) {
   const target = query.get('revision');
   if (target) {
     const found = await sql.one<{ snapshot: Plan }>(
@@ -92,11 +101,18 @@ async function read(sql: SQL, plan: Plan, query: URLSearchParams) {
     [plan.id, plan.revision],
   );
   const snippets = new Map(rows.map((r) => [r.ref, r.body]));
+  const contacts = await sql.rows<{ person: string; email: string }>(
+    'select person,email from whos.contacts where plan_id=$1 order by person',
+    [plan.id],
+  );
   return {
     plan,
     readOnly: !!target,
     balances: ledger(plan),
     excerpts: Object.fromEntries(Object.keys(plan.evidence).map((k) => [k, snippets.get(k) ?? null])),
+    // Who can receive codes. Never send the addresses themselves.
+    contacts: contacts.map((c) => c.person),
+    organizerContact: contacts.find((c) => own(c.email))?.person,
   };
 }
 
@@ -107,6 +123,11 @@ export function createApi(db: Store, config: Config) {
     throw Error('Local sandbox cannot use external services.');
   }
   const auth = new Access(config.secret, config.now ?? Date.now, config.sender);
+  let dsn = config.dsn?.trim();
+  if (dsn && !validDsn(dsn)) {
+    console.error('SENTRY_DSN is not a valid Sentry address. Analyses run without Sentry until it is corrected.');
+    dsn = undefined;
+  }
   const run = async (req: Input): Promise<Result> => {
     const [raw = '', args] = req.path.split('?'),
       query = new URLSearchParams(args);
@@ -136,13 +157,18 @@ export function createApi(db: Store, config: Config) {
       requireThat(await admit(db, auth, req.address ?? 'unknown', raw), 'retry_later', 429);
     if (config.login && post && (raw === '/api/auth/start' || raw === '/api/auth/confirm')) {
       const v = z.strictObject({ email, code: digits.optional() }).parse(body);
+      const owner = auth.digest('account', v.email),
+        tries = auth.tries(owner, req.address);
+      await db.transaction((sql) => auth.guard(sql, tries));
       if (key === 'start') {
         await config.login.start(v.email);
         return success({ mode: 'email', destination: v.email[0] + '***@' + v.email.split('@')[1] });
       }
-      requireThat(v.code && (await config.login.confirm(v.email, v.code)), 'invalid_or_expired_code', 403);
-      const owner = auth.digest('account', v.email);
-      return success({ token: await db.transaction((sql) => auth.issue(sql, owner)) });
+      if (!v.code || !(await config.login.confirm(v.email, v.code))) {
+        await db.transaction((sql) => auth.miss(sql, tries));
+        throw new Problem(403, 'invalid_or_expired_code');
+      }
+      return success({ token: await db.transaction((sql) => auth.signIn(sql, owner)) });
     }
     let delivery: Delivery | undefined;
     let background: (() => Promise<unknown>) | undefined;
@@ -150,26 +176,28 @@ export function createApi(db: Store, config: Config) {
       if (post && (raw === '/api/auth/start' || raw === '/api/auth/confirm')) {
         const v = z.strictObject({ email, code: digits.optional() }).parse(body);
         const owner = auth.digest('account', v.email),
-          binding = auth.digest('login', owner);
+          login = { binding: auth.digest('login', owner), tries: auth.tries(owner, req.address), login: true };
         if (key === 'start') {
-          const mail = await auth.start(sql, binding, v.email, null, false);
+          const mail = await auth.start(sql, login, v.email, null, false);
           delivery = mail.delivery;
           return success(mail.result);
         }
-        if (!v.code || !(await auth.confirm(sql, binding, v.code, true)))
+        if (!v.code || !(await auth.confirm(sql, login, v.code)))
           return { status: 403, data: { error: 'invalid_or_expired_code' } };
-        return success({ token: await auth.issue(sql, owner) });
+        return success({ token: await auth.signIn(sql, owner) });
       }
       if (post && raw === '/api/demos') {
         empty.parse(body);
-        const owner = token(),
+        const guest = config.publicDemo ? auth.digest('visitor', visitor(req.address)) + '.' : '',
+          owner = guest + token(),
           plan = goa(token());
-        const ends = config.publicDemo ? await reserveDemo(sql, auth.now()) : undefined;
+        const ends = guest ? await reserveDemo(sql, auth.now(), guest) : undefined;
         await insert(sql, owner, plan, ends);
         const session = await auth.issue(sql, owner, null, null, null, ends ? demoLifetime : undefined);
         return success({ id: plan.id, token: session, demo: true, ...(ends ? { expires: ends } : {}) });
       }
       const session = await auth.identify(sql, bearer);
+      await auth.extend(sql, session);
       const { owner, person, scope, digest } = session;
       const actor = person ?? 'organizer';
       const operation = () => id.parse(req.operation);
@@ -191,14 +219,18 @@ export function createApi(db: Store, config: Config) {
       };
       if (post && raw === '/api/logout') {
         await sql.rows('delete from whos.sessions where digest=$1', [digest]);
+        // The visitor cannot open this trip again. Free its place for somebody else.
+        if (owner && config.publicDemo) await sql.rows('delete from whos.plans where owner_id=$1', [owner]);
         return success({ closed: true });
       }
       if (raw === '/api/plans' && owner) {
         if (get)
           return success(
             await sql.rows(
-              "select id,revision,demo,state->>'title' as title from whos.plans where owner_id=$1 and " +
-                (config.publicDemo ? 'demo and demo_ends>$2' : 'demo_ends is null'),
+              "select id,p.revision,demo,state->>'title' as title from whos.plans p " +
+                'left join whos.decisions d on d.plan_id=p.id and d.revision=p.revision where owner_id=$1 and ' +
+                (config.publicDemo ? 'demo and demo_ends>$2' : 'demo_ends is null') +
+                ' order by recorded desc nulls last,id',
               config.publicDemo ? [owner, auth.now()] : [owner],
             ),
           );
@@ -227,7 +259,7 @@ export function createApi(db: Store, config: Config) {
           'sign_in_required',
           403,
         );
-        background = () => readCrop(body, config.vision, config.dsn);
+        background = () => readCrop(body, config.vision, dsn);
         return success({});
       }
       const planId = owner ? (area === 'plans' ? key : query.get('plan')) : session.plan;
@@ -250,7 +282,8 @@ export function createApi(db: Store, config: Config) {
       if (get) {
         if (person && raw === '/api/participant') return success(personal(plan, person, scope!));
         requireThat(admin && !ref, 'not_permitted', 403);
-        if (!verb) return success(await read(sql, plan, query));
+        if (!verb)
+          return success(await read(sql, plan, query, (to) => auth.digest('account', to) === owner));
         if (verb === 'history') {
           return success(await history(sql, plan, query));
         }
@@ -296,7 +329,7 @@ export function createApi(db: Store, config: Config) {
                 ]),
               );
             try {
-              const out = await analyze(plan, body, provider, config.dsn);
+              const out = await analyze(plan, body, provider, dsn, req.signal);
               await persist({
                 ...runReceipt(out.trace),
                 usage: out.usage,
@@ -307,7 +340,12 @@ export function createApi(db: Store, config: Config) {
               return { run, ...out };
             } catch (error) {
               if (error instanceof AnalysisFailure)
-                await persist({ ...error.report, status: 'failed', elapsed: auth.now() - start });
+                await persist({
+                  ...error.report,
+                  ...(req.signal?.aborted ? { reason: 'stopped' } : {}),
+                  status: 'failed',
+                  elapsed: auth.now() - start,
+                });
               throw error;
             }
           };
@@ -319,13 +357,13 @@ export function createApi(db: Store, config: Config) {
       if (post && area === 'verification' && finance && !verb && (key === 'start' || key === 'confirm')) {
         const { code, ...target } = z.object({ code: digits.optional() }).passthrough().parse(body);
         const v = verify.parse(target),
-          hash = binding(v);
+          approval = { binding: binding(v), tries: auth.tries(plan.id + ':' + person, req.address) };
         if ('proposal' in v) {
           const p = openProposal(plan, v.proposal, v.version, person, v.amount);
           requireThat(requiresVerification(p.item), 'not_financial');
         } else receipt(plan, v.payment, person, v.amount);
         if (key === 'confirm') {
-          if (!code || !(await auth.confirm(sql, hash, code)))
+          if (!code || !(await auth.confirm(sql, approval, code)))
             return { status: 403, data: { error: 'invalid_or_expired_code' } };
           return success({ verified: true, decided: false });
         }
@@ -333,7 +371,7 @@ export function createApi(db: Store, config: Config) {
           'select email from whos.contacts where plan_id=$1 and person=$2',
           [plan.id, person],
         );
-        const sent = await auth.start(sql, hash, contact?.email, plan.id, plan.demo);
+        const sent = await auth.start(sql, approval, contact?.email, plan.id, plan.demo);
         delivery = sent.delivery;
         return success(sent.result);
       }
@@ -366,6 +404,7 @@ export function createApi(db: Store, config: Config) {
             new Date(auth.now()).toISOString(),
             v.amount,
             verified,
+            v.resolve,
           ),
         };
         action = 'decision_' + p.item.kind;
@@ -376,7 +415,7 @@ export function createApi(db: Store, config: Config) {
         p.status = 'confirmed';
         data = { status: p.status };
       } else if (post && raw === '/api/participant/response' && person && scope !== 'finance') {
-        reply(plan, person, body);
+        reply(plan, person, body, new Date(auth.now()).toISOString());
       } else {
         requireThat(admin && verb, 'not_permitted', 403);
         if (post && verb === 'links' && !ref) {
@@ -396,6 +435,16 @@ export function createApi(db: Store, config: Config) {
             'contact_unavailable',
             409,
           );
+          // One mailbox must not be able to approve for two people.
+          requireThat(
+            !(await sql.one('select person from whos.contacts where plan_id=$1 and email=$2 and person<>$3', [
+              plan.id,
+              v.email,
+              v.person,
+            ])),
+            'contact_in_use',
+            409,
+          );
           await sql.rows(
             'insert into whos.contacts(plan_id,person,email) values($1,$2,$3) on conflict(plan_id,person) do update set email=excluded.email',
             [plan.id, v.person, v.email],
@@ -405,6 +454,10 @@ export function createApi(db: Store, config: Config) {
           requireThat(revision.parse(body).revision === plan.revision, 'refresh_plan', 409);
           await sql.rows('delete from whos.excerpts where plan_id=$1 and ref=$2', [plan.id, ref]);
           action = 'remove_excerpt';
+        } else if (del && verb === 'payments' && ref) {
+          requireThat(revision.parse(body).revision === plan.revision, 'refresh_plan', 409);
+          withdrawPayment(plan, ref);
+          action = 'withdraw_payment';
         } else if (post && verb === 'reset' && plan.demo && !ref) {
           requireThat(revision.parse(body).revision === plan.revision, 'refresh_plan', 409);
           await sql.rows('delete from whos.plans where id=$1', [plan.id]);
@@ -434,9 +487,11 @@ export function createApi(db: Store, config: Config) {
       try {
         await auth.sender!(d.to, d.code);
       } catch {
-        await db.transaction((s) =>
-          s.rows('delete from whos.challenges where binding=$1 and verifier=$2', [d.binding, d.verifier]),
-        );
+        // An earlier mail with the same code may have arrived. Do not cancel that one.
+        if (!d.again)
+          await db.transaction((s) =>
+            s.rows('delete from whos.challenges where binding=$1 and verifier=$2', [d.binding, d.verifier]),
+          );
         throw new Problem(503, 'delivery_unavailable');
       }
     }
@@ -448,6 +503,9 @@ export function createApi(db: Store, config: Config) {
       return await run(req);
     } catch (e) {
       if (e instanceof Problem) return { status: e.status, data: { error: e.code } };
+      // PostgreSQL cannot store a zero character or half an emoji.
+      if (['22021', '22P02', '22P05'].includes((e as { code?: string }).code ?? ''))
+        return { status: 400, data: { error: 'invalid_input' } };
       if (e instanceof z.ZodError)
         return {
           status: 400,
@@ -479,6 +537,7 @@ function slice(plan: Plan, k: string) {
     activity: plan.activities[k],
     tasks: Object.values(plan.tasks).filter((t) => t.activity === k),
     expenses,
+    left: expenses.map((e) => plan.left?.[e.id]),
     proposals: plan.proposals.filter((p) => p.item.activity === k),
     payments: plan.payments
       .filter((p) => expenses.some((e) => e.id === p.expense))

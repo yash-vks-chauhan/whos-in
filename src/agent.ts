@@ -2,7 +2,7 @@ import { OutputLimit, type ModelReply, type ModelRequest, type Provider } from '
 import { type Chat, resolveIdentity, retrieveEvidence } from './chat.js';
 import { interpretation, modelRequest, type Proposal } from './interpret.js';
 import { extractLong, parseProposal, type Batch } from './long-chat.js';
-import { detectConflicts, isSharedList } from './roster.js';
+import { detectConflicts, isSharedList, readProposal } from './roster.js';
 import { createTelemetry, type Telemetry } from './telemetry.js';
 import { isExportedPoll } from './whatsapp.js';
 import { reservationReplies } from './signup-runs.js';
@@ -62,10 +62,10 @@ export async function runAgent(chat: Chat, model: Provider, trace: Telemetry,
       }
     }
     const roster = trace.tool('detect_conflicts', () => {
-      // A single message cannot be both an invitation and its own reply.
+      // Without its invitation, a single reply is easily taken for one.
       // Only the plan-aware importer can route this case for independent
-      // review. Keep the original proposal for diagnosis, discard every
-      // model claim in this case, and never relax general evidence checks.
+      // review. Keep the original proposal for diagnosis and discard every
+      // model claim in this case.
       const only=chat.messages.length===1?chat.messages[0]:undefined;
       const selfReply=only && !only.replyTo && proposal.activities.length===1 &&
         proposal.activities[0]?.id===only.id && proposal.updates.length===1 &&
@@ -113,7 +113,12 @@ export async function runAgent(chat: Chat, model: Provider, trace: Telemetry,
       output: replies.reduce((n, r) => n + r.usage.output, 0),
       cached: replies.reduce((n, r) => n + (r.usage.cached ?? 0), 0),
     };
-    return { roster, usage, model: replies.at(-1)!.model, provider: model.name, proposal };
+    // A saved history keeps invitations apart from replies. If an invitation holds
+    // an answer as well, the rules find it in the text again and ask about it.
+    const { activities, updates } = readProposal(chat, proposal);
+    const replied = updates.filter(u => !activities.some(a => a.id === u.id));
+    return { roster, usage, model: replies.at(-1)!.model, provider: model.name,
+      proposal: { activities, updates: replied } };
   });
 }
 

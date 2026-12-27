@@ -1,9 +1,28 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { expect, test } from 'vitest';
 import { supabaseLogin } from '../src/server/supabase.js';
 import { createApi } from '../src/server/api.js';
 import { database } from '../src/server/db.js';
 import { token } from '../src/server/auth.js';
 import { route } from '../api/index.js';
+
+test('hosted files import only files that the release step copies', () => {
+  // scripts/stage-demo.ts copies these folders and nothing else from src.
+  const copied = ['src', 'src/server', 'src/domain'].flatMap((dir) =>
+    readdirSync(dir)
+      .filter((name) => /^[a-z][a-z0-9-]*\.ts$/u.test(name))
+      .map((name) => join(dir, name)),
+  );
+  const files = new Set(['api/index.ts', 'src/history/observation.ts', ...copied]);
+  const missing = [...files].flatMap((file) =>
+    [...readFileSync(file, 'utf8').matchAll(/(?:from|import\()\s*'(\.[^']+)\.js'/gu)]
+      .map(([, path]) => join(dirname(file), path + '.ts'))
+      .filter((path) => !files.has(path))
+      .map((path) => file + ' needs ' + path),
+  );
+  expect(missing).toEqual([]);
+});
 
 test('serverless handler and actual Supabase SDK with injected offline transport, no auth fallback', async () => {
   const requests: string[] = [];

@@ -2,6 +2,7 @@ import { expect, test } from 'vitest';
 import { addPerson, goa } from '../src/domain/plan.js';
 import { exportChat, parseSource, prepare, type Source } from '../src/client/imports/index.js';
 import { matchImport } from '../src/client/imports/match.js';
+import { buildRequest } from '../src/client/imports/request.js';
 
 const telegram = () =>
   parseSource(
@@ -132,4 +133,19 @@ test('aliases require review and inconsistent approvals cannot silently merge tw
   expect(linked.people).toEqual({ P2: 'aman' });
   expect(linked.mapping.approved).toEqual({ u2: 'aman' });
   expect(matchImport(draft, plan, { saved: linked.mapping, rows: ['r5'] }).people).toEqual({ P1: 'aman' });
+});
+
+test('an approved request hides everybody in the plan and keeps the alias of matched senders', () => {
+  const plan = goa('trip');
+  plan.participants.rahul!.name = 'Rahul Verma';
+  const draft = prepare([
+    parseSource('Aman K: I paid Rahul ₹1500\nR V: Priya and @Neha owe me', { format: 'paste' }),
+  ]);
+  const texts = (approved: Record<string, string>) =>
+    buildRequest(draft, plan, { batch: 'b1', approve: true, approved }).request!.chat.messages.map((m) => m.text);
+  expect(texts({ u2: 'rahul' })).toEqual(['I paid P2 ₹1500', '[name] and [name] owe me']);
+  expect(texts({})).toEqual(['I paid [name] ₹1500', '[name] and [name] owe me']);
+  // Rahul is matched to a sender who is not part of this selection.
+  const alone = buildRequest(draft, plan, { batch: 'b1', approve: true, rows: ['r1'], approved: { u2: 'rahul' } });
+  expect(alone.request!.chat.messages[0]!.text).toBe('I paid [name] ₹1500');
 });

@@ -4,6 +4,9 @@ import type { Proposal } from './interpret.js';
 type Evidence = ReturnType<typeof retrieveEvidence>;
 type Update = Proposal['updates'][number];
 
+// Words of a personal decision, in any chat.
+export const intent = /\b(?:count me|one more for|just (?:me|myself)|i (?:can|will|need|want)|i['’]ll (?:come|do|join|take)|put me|sign me|remove me|cancel|i['’]m (?:in|out)|for sure|definitely|confirm(?:ed)?|reserve|add me|book me|scratch my|drop my|take me off|can't make it|back in)\b/iu;
+
 // Heuristics only request a second reading. They never set attendance.
 export function auditSources(evidence: Evidence, proposal: Proposal) {
   const polls = new Set(proposal.activities.map(a=>a.id));
@@ -26,7 +29,6 @@ export function auditSources(evidence: Evidence, proposal: Proposal) {
     if (!actions.length) {
       const self = parent && parent.speaker === m.speaker && updates.has(parent.id);
       const topic = (parent && polls.has(parent.id)) || terms(m.text).some(w=>topics.has(w));
-      const intent = /\b(?:count me|one more for|just (?:me|myself)|i (?:can|will|need|want)|i['’]ll (?:come|do|join|take)|put me|sign me|remove me|cancel|i['’]m (?:in|out)|for sure|definitely|confirm(?:ed)?|reserve|add me|book me|scratch my|drop my|take me off|can't make it|back in)\b/iu;
       if ((self || topic) && intent.test(m.text) && !/[?？“”"]/u.test(m.text)) flagged.add(m.id);
     } else {
       // A follow-up from a speaker who just withdrew can be a sign-off.

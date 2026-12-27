@@ -83,3 +83,30 @@ test('CPU mode uses the whole 15 minute allowance, loopback, bounded context and
     server.close();
   }
 });
+
+test('CPU mode closes the connection as soon as nobody waits for the answer', async () => {
+  const original = http.request;
+  const server = http.createServer(() => {});
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const address = server.address();
+  if (!address || typeof address === 'string') throw Error('no port');
+  const transport = vi
+    .spyOn(http, 'request')
+    .mockImplementation(((options: http.RequestOptions, cb: (r: http.IncomingMessage) => void) =>
+      original({ ...options, port: address.port }, cb)) as typeof http.request);
+  try {
+    const left = new AbortController();
+    const call = provider.complete({ ...request, signal: left.signal });
+    call.catch(() => {});
+    const [, answer] = (await once(server, 'request')) as [http.IncomingMessage, http.ServerResponse];
+    const closed = once(answer, 'close');
+    left.abort();
+    await closed;
+    await expect(call).rejects.toThrow(/^Ollama/);
+  } finally {
+    transport.mockRestore();
+    server.closeAllConnections();
+    server.close();
+  }
+});

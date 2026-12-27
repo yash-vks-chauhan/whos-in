@@ -11,7 +11,34 @@ This is a follow-up to the [published experiment](accuracy.md). All inputs here 
 | `stress-two-days-long` | The initial extraction proposed both changes. A focused reread retained the Saturday booking but dropped Friday's withdrawal. Without a thread, the distance check then rejected Saturday. The counts were 2 and 0. | Check the request against the sender's existing reservation and both original offers. Accept a verified move as one change. Preserve the other person's booking. The counts are 1 and 1. |
 | `stress-copy-list` | A cyclist pasted a three-person roster. The model produced no signups, which was correct. The app also missed the required attribution question. | Identify role-based signup lists near an invitation or in a direct reply. Ask who confirmed individually. A shopping list or an equipment list for cyclists stays out of the roster. |
 
-A move needs a clear first-person instruction, a named resource, a confirmed solo booking and one matching offer per weekday from the same host in the current conversation. An elliptical offer such as “Who needs one?” must immediately follow the equivalent offer naming the resource. The model must also identify the new booking. A proposed transfer with conflicting evidence stays pending. Weekdays alone remain insufficient to link old messages.
+The model can lose one half of a move. The app completes it only with a clear first-person instruction, a named resource, a confirmed solo booking and one matching offer per weekday from the same host in the current conversation. An elliptical offer such as “Who needs one?” must immediately follow the equivalent offer naming the resource. If the model returns both halves and they fit the days of their invitations, everyday wording such as “Move me from Friday to Saturday” is enough. If it returns one half, the wrong way round or nothing at all, the app asks which booking should change. Weekdays alone remain insufficient to link old messages.
+
+### When the app asks instead of counting
+
+The planner compares the words of a message with the answer of the model. Apart from a short yes in reply to the invitation, a reminder or another yes, it counts nobody whom the model did not read as coming. When the two disagree, or when the answer format has no room for what was said, the organizer gets a question.
+
+| Message | What happens |
+| --- | --- |
+| Three or more numbered or bulleted names, under any title | Nobody on the list is counted. The app asks who signed up personally. When a list goes round and grows, it asks about the latest copy only from the third copy on. A list of things stays out of the roster, and so do bullet points in a personal answer. |
+| “Dinner is cancelled guys, rain” from the person who invited | All answers stay as they are, and the app asks “Is Dinner still happening?” So does “Let’s postpone” when the host has only one open event. “I have to cancel” still gives up one seat. |
+| One message that invites to a movie and a brunch | Replies to it are not counted. The app asks who is coming to which one. |
+| “Priya can’t make it, she has fever” from somebody else | The answer of the writer stays. The app asks about Priya, or who is meant if the name is not in the chat. |
+| “No” read as a yes | The app asks the sender. In reply to “Who can’t make it?”, a short “Me” means no. |
+| “Me and my wife” read as one seat, or “Yes” to “Are you bringing Karl?” | The sender is counted, and the app asks how many places they need. |
+| “Yes I am in” after “Me +1” | The guest stays until the sender says otherwise. |
+| “We’re out, reaching in 10 mins” from a party of two | Both seats stay. |
+| “Out” that the model missed, also after a pause of more than three hours | The app asks the sender. |
+| “I’m in” in reply to “Last call for dinner” or to one’s own “Maybe” | The answer counts if there is only one open event that it can mean. |
+| “Yes” or 👍 after ten other people said yes | The answer counts. After other talk, a short “ok” needs a check. From somebody who is coming already it changes nothing. |
+| “Can’t, sorry” right after “Ada, can you bring your speaker?” | It is about the speaker. Ada’s seat stays. If the model reads it as a no to the event, the app asks Ada. |
+| “Anyone else?” or “Reminder: dinner on Friday, who else is coming?” | It asks about the same event again. “Who wants to watch the match after?” may be a second event, so a “me” after it needs a check. |
+| “In for both” or “Cab and dinner please”, read as one answer | The app asks which events are meant. |
+| “Is Ada coming?” read as a yes, or “I can’t find the place” read as a no | The answers stay as they are, and the app asks the sender. |
+| “Sorry, can’t come anymore” that the model passed over | The seat stays, and the app asks the sender. |
+
+These rules know common English and Hinglish wording. They cannot notice every unusual sentence that the model misreads.
+
+A slip in one row of the model's answer no longer costs everybody else's reply. A repeated row is dropped, an event name longer than 100 characters is shortened, and two different answers for the same message and event become a question.
 
 ### Reading the trace
 

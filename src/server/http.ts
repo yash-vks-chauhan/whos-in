@@ -1,12 +1,14 @@
 import { createServer } from 'node:http';
 import type { createApi } from './api.js';
+import { foreign } from './site.js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
 export function httpServer(api: ReturnType<typeof createApi>, site?: (req: IncomingMessage, res: ServerResponse) => boolean) {
   const buckets = new Map<string, { until: number; count: number }>();
   return createServer({ requestTimeout: 30000, headersTimeout: 10000 }, async (req, res) => {
     const path = req.url ?? '',
-      method = req.method ?? '';
+      // Node leaves out the content of an answer to HEAD.
+      method = req.method === 'HEAD' ? 'GET' : (req.method ?? '');
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -16,6 +18,7 @@ export function httpServer(api: ReturnType<typeof createApi>, site?: (req: Incom
     };
     try {
       if (site?.(req, res)) return;
+      if (!site && foreign(req)) return send(403, { error: 'not_permitted' });
       const address = req.socket.remoteAddress ?? 'unknown',
         now = Date.now();
       for (const [key, b] of buckets) if (b.until <= now) buckets.delete(key);
@@ -40,7 +43,12 @@ export function httpServer(api: ReturnType<typeof createApi>, site?: (req: Incom
             return value;
           })
         : {};
+      const left = new AbortController();
+      res.once('close', () => {
+        if (!res.writableFinished) left.abort();
+      });
       const result = await api({
+        signal: left.signal,
         address,
         method,
         path,

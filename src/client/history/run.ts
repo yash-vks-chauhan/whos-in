@@ -7,7 +7,14 @@ import { signupRuns } from '../../signup-runs.js';
 import { isExportedPoll } from '../../whatsapp.js';
 import { completed, type Cache, type Completed } from './checkpoints.js';
 import { historyDiagnostic, type HistoryDiagnostic } from './diagnostics.js';
-import { requireApproval, segment, stageHistory, type HistorySource } from './input.js';
+import {
+  HistoryError,
+  quotedBy,
+  requireApproval,
+  segment,
+  stageHistory,
+  type HistorySource,
+} from './input.js';
 import { reconcile, type Extraction } from './reconcile.js';
 import { startLocalAnalysis } from './lock.js';
 
@@ -17,6 +24,7 @@ export const historyVersion = 1;
 export type Progress = {
   processed: number;
   selected: number;
+  unread: number;
   attempts: number;
   failures: number;
   reused: number;
@@ -57,6 +65,10 @@ function checkpointUpdates(part: Segment, proposal: Pick<Completed, 'activities'
   return updates;
 }
 
+// Nothing is saved for the rows that failed, so the next run tries them again.
+const incomplete = (reason: string, advice: string) =>
+  new HistoryError('Local history analysis incomplete. ' + reason + ' Finished windows are saved. ' + advice);
+
 function unpack(cached: Completed, part: Segment): Extraction {
   const packet = completed.parse(cached);
   const original = (id: string) => {
@@ -90,7 +102,7 @@ function unpack(cached: Completed, part: Segment): Extraction {
 async function collect(src: HistorySource, options: HistoryOptions, model: Provider) {
   const assertFresh = () => {
     if (options.current && !options.current())
-      throw Error('History review expired. Preview the source again.');
+      throw new HistoryError('History review expired. Preview the source again.');
   };
   assertFresh();
   const safe: Provider = {
@@ -105,6 +117,7 @@ async function collect(src: HistorySource, options: HistoryOptions, model: Provi
   const progress: Progress = {
     processed: 0,
     selected: src.rows.length,
+    unread: 0,
     attempts: 0,
     failures: 0,
     reused: 0,
@@ -118,6 +131,8 @@ async function collect(src: HistorySource, options: HistoryOptions, model: Provi
   const seen = new Set<string>();
   const broad: Extraction[] = [],
     focus: Extraction[] = [];
+  const unread = new Set<string>();
+  let failing = 0; // unread rows in a row
   const memo = options.cache;
 
   async function run(w: Window, narrow = false, widened = false, depth = 0): Promise<void> {
@@ -159,7 +174,8 @@ async function collect(src: HistorySource, options: HistoryOptions, model: Provi
       receipt = completed.parse(hit);
       progress.reused++;
     } else {
-      let outcome;
+      let outcome,
+        answered = false;
       for (let i = 0; i < 2; i++) {
         assertFresh();
         progress.attempts++;
@@ -180,6 +196,8 @@ async function collect(src: HistorySource, options: HistoryOptions, model: Provi
           progress.output += span.usage?.output ?? 0;
         }
         if (outcome.ok) break;
+        // The first short call asks for the messages. It never depends on them.
+        answered ||= outcome.trace.spans.some((s) => s.op === 'gen_ai.execute_tool');
         progress.failures++;
         const code = outcome.issue;
         progress.issues[code] = (progress.issues[code] ?? 0) + 1;
@@ -205,17 +223,35 @@ async function collect(src: HistorySource, options: HistoryOptions, model: Provi
           });
           return;
         }
-        if (
-          outcome &&
-          size > 1 &&
-          !['provider', 'timeout', 'trace', 'lookup', 'unknown'].includes(outcome.issue)
-        ) {
-          memo?.write(key, { kind: 'split' });
-          return split();
+        const issue = outcome?.issue ?? 'unknown';
+        const first = src.rows[w.start]!.id,
+          last = src.rows[w.end - 1]!.id;
+        if (!answered || issue === 'provider' || issue === 'trace')
+          throw incomplete(
+            'The local model did not answer for ' + (size > 1 ? first + ' to ' + last : first) + '.',
+            'Check that Ollama works, then run the same command again.',
+          );
+        if (size > 1) {
+          // A slow computer can recover. Keep that split only when all of it is done.
+          if (issue !== 'timeout') memo?.write(key, { kind: 'split' });
+          await split();
+          if (issue === 'timeout') memo?.write(key, { kind: 'split' });
+          return;
         }
-        throw Error(
-          'Local history analysis incomplete. Successful windows are reusable. Check the local model and retry.',
-        );
+        // One message must not hold up the rest. A reply can fail because of the
+        // unread message that it quotes. Many other failures in a row mean that
+        // the model does not work, or that the computer is too slow for it now.
+        if (!quotedBy(src, first).some((id) => unread.has(id))) failing++;
+        unread.add(first);
+        seen.add(first);
+        progress.unread++;
+        options.progress?.(structuredClone(progress));
+        if (failing >= (issue === 'timeout' ? 5 : 20))
+          throw incomplete(
+            'The local model failed on ' + failing + ' messages in a row, up to ' + first + '.',
+            'Check the model and other programs that keep the computer busy, then run the same command again.',
+          );
+        return;
       }
       receipt = completed.parse({
         kind: 'done',
@@ -239,6 +275,7 @@ async function collect(src: HistorySource, options: HistoryOptions, model: Provi
         seen.add(id);
       }
       broad.push(extracted);
+      failing = 0;
       progress.processed += size;
       progress.batches++;
     }
@@ -247,6 +284,11 @@ async function collect(src: HistorySource, options: HistoryOptions, model: Provi
   for (const w of src.ranges) await run(w);
   if (seen.size !== src.rows.length || src.rows.some((r) => !seen.has(r.id)))
     throw Error('Incomplete history.');
+  if (!broad.length)
+    throw incomplete(
+      'The local model could not read ' + [...unread].join(', ') + '.',
+      'Check the model, then run the same command again.',
+    );
   // Read consecutive unthreaded sign-ups by themselves when the wide read
   // missed a question or its replies. Never use proximity as consent.
   const messages = src.rows.map((r) => ({ id: r.id, author: r.speaker, text: r.text, replyTo: r.parent }));
@@ -273,7 +315,12 @@ async function collect(src: HistorySource, options: HistoryOptions, model: Provi
     await run(windowFor(src.rows, start, end, false), true);
   }
   assertFresh();
-  return { ...reconcile(src, broad, focus), progress, model: model.model, mode: 'local' as const };
+  return {
+    ...reconcile(src, broad, focus, [...unread]),
+    progress,
+    model: model.model,
+    mode: 'local' as const,
+  };
 }
 
 // Deliberately does not read .env. This entry point has no cloud transport.

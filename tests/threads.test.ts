@@ -83,9 +83,11 @@ test('a day change uses the same source for both actions, regardless of proposal
   expect(result.questions).toEqual([]);
 });
 
-test('a conflicting duplicate for the same source and invitation stays invalid', () => {
-  expect(() => resolve([message('1','Tao','Joining Thursday')], [row('1','a'), row('1','a','cancelled')]))
-    .toThrow('Duplicate');
+test('two different answers from the same source to one invitation become a question', () => {
+  const r = resolve([message('1','Tao','Joining Thursday'), message('2','Ben','Joining Friday')],
+    [row('1','a'), row('1','a','cancelled'), row('2','b')]);
+  expect(r.activities.map(a=>a.count)).toEqual([0,1]);
+  expect(r.questions).toMatchObject([{messageId:'1',activityId:'a',reason:'unclear'}]);
 });
 
 test('nested replies can anchor to an accepted RSVP without inheriting its party size', () => {
@@ -121,12 +123,16 @@ test('a nested me too cannot assume that a withdrawal means attendance', () => {
 });
 
 test('the context of a side conversation beats a short yes or thumbs-up', () => {
-  const r = resolve([
+  const messages = [
     message('1','Francis','Can I park by the exit?','a'), message('2','Jay','Yes','1'),
     message('3','Francis','👍','2'), message('4','Jay','Can I help arrange chairs?','b'),
-  ], [row('2',null,'unclear')]);
-  expect(r.activities.map(a=>a.count)).toEqual([0,0]);
-  expect(r.questions).toEqual([]);
+  ];
+  // Also when the model itself is unsure.
+  for (const updates of [[], [row('2',null,'unclear')]]) {
+    const r = resolve(messages, updates);
+    expect(r.activities.map(a=>a.count)).toEqual([0,0]);
+    expect(r.questions).toEqual([]);
+  }
 });
 
 test('unlinked acknowledgements to side questions can be omitted without losing sign-ups', () => {

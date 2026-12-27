@@ -4,16 +4,16 @@ import { smtp } from '../src/server/auth.js';
 import { supabaseLogin } from '../src/server/supabase.js';
 import { getProvider } from '../src/runtime.js';
 import { claudeVision } from '../src/server/analysis.js';
+import { demoOnly } from '../src/server/public-demo.js';
 import { showcase } from '../src/server/showcase.js';
 import { isIP } from 'node:net';
 
 type Api = ReturnType<typeof createApi>;
 let app: Promise<Api> | undefined;
-async function boot() {
+async function boot(demo: boolean) {
   const { DATABASE_URL: url, ACCESS_SECRET: secret, API_PROVIDER: provider } = process.env;
   if (!url || !secret || secret.length < 32) throw Error();
-  if (process.env.API_DEMO_ONLY === 'yes')
-    return createApi(await database({ url }), { secret, publicDemo: true });
+  if (demo) return createApi(await database({ url }), { secret, publicDemo: true });
   return createApi(await database({ url }), {
     secret,
     rateLimit: true,
@@ -58,7 +58,12 @@ async function readBody(request: Request, limit: number) {
     reader.releaseLock();
   }
 }
-export async function route(request: Request, api?: Api) {
+export async function route(request: Request, api?: Api): Promise<Response> {
+  if (request.method === 'HEAD') {
+    // The same answer as for GET, without its content.
+    const { status, headers } = await route(new Request(request.url, { headers: request.headers }), api);
+    return new Response(null, { status, headers });
+  }
   const url = new URL(request.url);
   if (url.pathname.length + url.search.length > 2048) return response(414, { error: 'shorten_path' });
   const rewrite = url.searchParams.get('route');
@@ -72,8 +77,8 @@ export async function route(request: Request, api?: Api) {
   const path = url.pathname + url.search;
   const example = showcase(request.method, path);
   if (example) return response(example.status, example.data);
-  const limit =
-    process.env.API_DEMO_ONLY === 'yes' ? 8192 : url.pathname === '/api/vision' ? 1450000 : 350000;
+  const demo = demoOnly(process.env.API_DEMO_ONLY);
+  const limit = demo !== false ? 8192 : url.pathname === '/api/vision' ? 1450000 : 350000;
   if (Number(request.headers.get('content-length')) > limit) return response(413, { error: 'select_less' });
   const bytes = await readBody(request, limit);
   if (!bytes) return response(413, { error: 'select_less' });
@@ -89,14 +94,20 @@ export async function route(request: Request, api?: Api) {
   } catch {
     return response(400, { error: 'invalid_input' });
   }
+  if (!api && demo === undefined) {
+    // Never guess here. The private API would be open to everybody.
+    console.error('Set API_DEMO_ONLY to yes or no. The API stays closed until then.');
+    return response(503, { error: 'configure_demo_only' });
+  }
   const address = request.headers.get('x-vercel-forwarded-for')?.split(',')[0]?.trim();
   const handler =
     api ??
-    (await (app ??= boot().catch((error) => {
+    (await (app ??= boot(demo!).catch((error) => {
       app = undefined;
       throw error;
     })));
   const result = await handler({
+    signal: request.signal,
     path,
     address: address && isIP(address) ? address : 'unknown',
     method: request.method,

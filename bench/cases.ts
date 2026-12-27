@@ -33,7 +33,7 @@ export function validate(c: Scenario) {
   for (const line of c.expected.people) {
     const [invite, source, status, extra] = line.split(' ');
     const key = invite + ':' + ids.speakers.get(source!);
-    if (seen.has(key) || !counts.has(invite!) || !pos.has(source!) || pos.get(invite!)! >= pos.get(source!)!)
+    if (seen.has(key) || !counts.has(invite!) || !pos.has(source!) || pos.get(invite!)! > pos.get(source!)!)
       throw Error(c.name + ' invalid source or duplicate person ' + line);
     seen.add(key);
     if (status === 'confirmed') counts.set(invite!, counts.get(invite!)! + 1 + Number(extra ?? 0));

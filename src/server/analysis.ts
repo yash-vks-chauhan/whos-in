@@ -9,8 +9,10 @@ import { extractFacts } from '../domain/planning.js';
 import { id, requireThat, type Plan, Problem } from '../domain/plan.js';
 import { paymentClaims } from '../domain/payment-claims.js';
 import { changeOfStay } from '../domain/changes.js';
+import { type Note, suggest } from '../domain/suggestions.js';
 import { references } from '../domain/evidence.js';
 import { reasonFor } from '../model-failure.js';
+import { showsContact } from '../numbers.js';
 import { simulate, type Preview } from '../domain/proposals.js';
 
 // Run history stores only an allowlisted timeline. Never persist provider
@@ -54,7 +56,7 @@ async function exclusive<T>(run: () => Promise<T>) {
     busy = false;
   }
 }
-export function analyze(plan: Plan, body: unknown, provider: Provider, dsn?: string) {
+export function analyze(plan: Plan, body: unknown, provider: Provider, dsn?: string, signal?: AbortSignal) {
   const v = analysis.parse(body);
   requireThat(!v.planId || v.planId === plan.id, 'wrong_plan', 409);
   const selected = new Set(v.chat.messages.map((m) => m.id));
@@ -78,7 +80,7 @@ export function analyze(plan: Plan, body: unknown, provider: Provider, dsn?: str
         (m) =>
           m.author === ids.speakers.get(m.id) &&
           /^[mqr][0-9]{1,12}$/.test(m.id) &&
-          !/[\w.-]+@[\w.-]+\.\w+|(?:\d[ ()+-]*){10}/.test(m.text),
+          !showsContact(m.text),
       ),
       'review_redactions',
     );
@@ -93,19 +95,25 @@ export function analyze(plan: Plan, body: unknown, provider: Provider, dsn?: str
       preview: ReturnType<typeof simulate> | undefined,
       changes: Preview['changes'] = [];
     const review: string[] = [];
+    const notes: Note[] = [];
+    const hold = (note: Note) => {
+      notes.push(note);
+      review.push(...note.sources.filter((id) => !review.includes(id)));
+    };
     const trace = createTelemetry(dsn);
     let summary: TraceSummary;
     const capped: Provider = {
       ...provider,
       complete(req) {
         requireThat(++calls <= 6, 'select_shorter_excerpt');
-        return provider.complete(req);
+        return provider.complete(signal ? { ...req, signal } : req);
       },
     };
     const facts = extractFacts(v.chat);
     const provenance = (refs: string[]) => [...new Set(refs)].flatMap((k) => v.provenance[k] ?? []);
     const apps = Object.fromEntries(Object.entries(v.provenance).map(([key, refs]) => [key, refs[0]!.app]));
-    const claims = paymentClaims(v.chat, apps).map((c) => {
+    const bills = new Set(Object.values(plan.expenses).map((e) => e.currency));
+    const claims = paymentClaims(v.chat, apps, bills.size === 1 ? [...bills][0] : undefined).map((c) => {
       const from = v.people[c.participant];
       const to = c.recipient ? v.people[c.recipient] : undefined;
       const needsReview = c.review || !from || !!(c.recipient && !to);
@@ -114,38 +122,32 @@ export function analyze(plan: Plan, body: unknown, provider: Provider, dsn?: str
     const citations: string[][] = [];
     let rejectedSelfReply=false;
     const stay = changeOfStay(plan, v.chat, v.people);
-    review.push(...stay.review);
+    if (stay.review.length)
+      hold({
+        text: 'This message changes which night someone stays, but it does not fit exactly two confirmed nights of one person. Record it under People.',
+        sources: stay.review,
+      });
     try {
       const { roster, usage, model } = await runAgent(v.chat, capped, trace, (roster, t) => {
         if (stay.changes.length) {
           changes.push(...stay.changes);
           citations.push(stay.sources);
         }
-        for (const a of stay.changes.length || stay.review.length ? [] : roster.activities) {
-          for (const p of a.people) {
-            const person = v.people[p.participant],
-              activity = v.activities[a.id];
-            if (
-              !person ||
-              !activity ||
-              p.guests ||
-              roster.questions.some((q) => q.participant === p.participant)
-            ) {
-              review.push(p.evidence.at(-1) ?? a.id);
-              continue;
-            }
-            if (plan.activities[activity]?.attendance[person]?.status !== p.status) {
-              changes.push({ kind: 'attendance', person, activity, after: p.status });
-              citations.push(p.evidence);
-            }
-          }
+        if (!stay.changes.length && !stay.review.length) {
+          const found = suggest(plan, v.chat, roster, v);
+          changes.push(...found.changes);
+          citations.push(...found.citations);
+          found.notes.forEach(hold);
         }
         if (changes.length) {
           try {
             preview = simulate(plan, { revision: v.revision, changes }, t);
           } catch (e) {
             if (!(e instanceof Problem)) throw e;
-            review.push(e.code);
+            hold({
+              text: 'These changes could not be previewed together. Record them under People.',
+              sources: citations.flat(),
+            });
             changes = [];
             citations.length = 0;
           }
@@ -170,6 +172,9 @@ export function analyze(plan: Plan, body: unknown, provider: Provider, dsn?: str
         claims,
         rejectedSelfReply,
         review,
+        notes,
+        // This suggestion comes from a fixed rule for changed nights, not from the model.
+        fixedRule: stay.changes.length > 0,
         changes,
         citations: citations.map((sources) => ({ sources, proof: provenance(sources) })),
         preview,

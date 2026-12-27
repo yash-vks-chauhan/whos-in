@@ -15,7 +15,7 @@ export const help = [
   'select CODE            Start syncing new text from this group',
   'history CODE N         Also import up to N recent messages (1–500, including older history)',
   'pause CODE | pause-all Stop collection, keep existing local records',
-  'forget CODE            Stop and erase this group from the local sync database',
+  'forget CODE            Stop and erase this group from the local sync database, even if you left it',
   'preview CODE N         Privately review up to N messages and their context (1–180)',
   'analyze CODE           Send that exact preview to local Ollama, with local-only Sentry',
   'preview-all CODE       Review all stored messages for one selected group locally',
@@ -27,11 +27,18 @@ export const help = [
 
 export function list(sync: GroupSync, selected = false) {
   const rows = sync.groups().filter((g) => !selected || g.selected);
-  return (
+  const listed =
     rows
       .map((g) => [g.code, g.selected ? 'ON ' : 'off', g.stored, JSON.stringify(g.name)].join('  '))
-      .join('\n') || (selected ? 'No selected groups.' : 'No groups available.')
-  );
+      .join('\n') || (selected ? 'No selected groups.' : 'No groups available.');
+  if (selected) return listed;
+  // Names are not stored, so after a restart only the date tells which group it was.
+  const day = (seconds: number) => 'last message ' + new Date(seconds * 1000).toISOString().slice(0, 10);
+  const left = sync
+    .left()
+    .map((g) => [g.code, 'left', g.stored, g.name ? JSON.stringify(g.name) : day(g.latest ?? 0)].join('  '));
+  const title = 'Not in your group list any more. Use forget CODE to erase the saved messages:';
+  return left.length ? [listed, title, ...left].join('\n') : listed;
 }
 
 // Keep a revision check, never a cached copy of the reviewed messages.
@@ -62,7 +69,12 @@ export function commands(sync: GroupSync, refresh: () => Promise<unknown>, analy
         return 'All groups paused.';
       }
     }
-    if (!code || !/^[a-f0-9]{12}$/.test(code) || !sync.groups().some((g) => g.code === code)) return usage;
+    if (!code || !/^[a-f0-9]{12}$/.test(code)) return usage;
+    if (!sync.groups().some((g) => g.code === code)) {
+      if (!sync.left().some((g) => g.code === code)) return usage;
+      if (action !== 'forget' || parts.length !== 2)
+        return 'This group is not in your group list any more. You can only use forget ' + code + '.';
+    }
     if (parts.length === 2) {
       if (action === 'select') {
         sync.select(code);

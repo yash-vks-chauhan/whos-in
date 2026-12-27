@@ -1,11 +1,11 @@
-import { lazy,Suspense,useState } from 'react';
-import { Activity,ArrowRight,ArrowUpFromLine,Bell,CalendarDays,Check,ChevronDown,ChevronRight,CircleCheck,Clock3,Coins,FlaskConical,FolderOpen,History,Inbox,LayoutGrid,Link2,MapPin,MessageCircle,MessagesSquare,Plus,RefreshCw,Settings,ShieldCheck,Sparkles,Upload,UserPlus,Users,Wallet } from 'lucide-react';
-import { dates,money,pending,planURL,schedule,statuses,who,type Simulation } from '../api.js';
-import { Avatar,AvatarGroup,Brand,Button,Caption,DialogTitle,Empty,ErrorLine,IconButton,Loading,Message,PanelTitle,RowLink,Tag,sections,usePlan,useResource } from '../ui.js';
+import { lazy,Suspense,useEffect,useRef,useState } from 'react';
+import { Activity,ArrowRight,ArrowUpFromLine,Bell,CalendarDays,ChevronDown,ChevronRight,CircleCheck,CircleX,ClipboardCheck,Clock3,Coins,History,LayoutGrid,MapPin,MessageCircle,MessagesSquare,ShieldCheck,Sparkles,UserPlus,Users,Wallet,type LucideIcon } from 'lucide-react';
+import { dates,money,pending,people,planURL,schedule,statuses,todo,type Simulation,type Todo } from '../api.js';
+import { Avatar,AvatarGroup,Brand,Button,Caption,DialogTitle,Empty,ErrorLine,IconButton,Loading,Message,PanelTitle,RowLink,Tag,sections,useKeptFocus,usePlan,useResource } from '../ui.js';
 import { Account,AddPerson,Invite,Plans } from './manage.js';
-import { DecisionList,Review } from './decisions.js';
-import { ExpenseSummary,Ledger } from './expenses.js';
-import { Attendance,Itinerary,People,Tasks } from './itinerary.js';
+import { DecisionDetails,DecisionList,Review } from './decisions.js';
+import { BillDetails,ExpenseSummary,Ledger } from './expenses.js';
+import { ActivityDetails,Assign,Attendance,Itinerary,Member,People,Tasks } from './itinerary.js';
 import { PlanHistory,Planner } from './assistant.js';
 import { Spans } from './traces.js';
 
@@ -28,7 +28,7 @@ export function HotelSource(){
       <p>{m.text}</p></div>)}</div>
     <Button size="sm" onClick={()=>setDebug(!debug)}><Activity size={16}/>{debug?'Hide':'Inspect'} recorded Sentry trace <ChevronDown size={16}/></Button>
     {debug&&<Spans recording={hotel.recording}/>}
-    {canReviewSample&&<Button tone="primary" onClick={()=>show(reviewHotel(pivot.text),{wide:true})}>Review changes <ArrowRight size={15}/></Button>}
+    {canReviewSample&&<Button tone="primary" onClick={()=>show(reviewHotel(pivot.text),{wide:true,stack:true})}>Review changes <ArrowRight size={15}/></Button>}
   </div>;
 }
 function Updates(){
@@ -64,38 +64,70 @@ function Updates(){
   </section>;
 }
 
+const kinds:Record<Todo['kind'],[string,LucideIcon]>={
+  conflict:['Conflicting replies',Users],reconfirm:['Needs a fresh confirmation',CalendarDays],approval:['Waiting for a decision',ShieldCheck],
+  closed:['Not agreed',CircleX],share:['Share to review',Wallet],guest:['Guest to check',Users],owner:['Needs an owner',ClipboardCheck],
+  question:['Waiting for an answer',MessageCircle],payment:['Waiting for a receipt',Coins],reply:['Waiting for replies',Clock3],
+};
+/** Each open point leads to the place where it can be settled. */
+function TodoRows({items}:{items:Todo[]}){
+  const {plan,show,visit}=usePlan();
+  const open=(x:Todo)=>{
+    const person=x.people[0]!;
+    if(x.kind==='payment')visit('Expenses');
+    else if(x.kind==='question')show(<Member p={plan.participants[person]!}/>);
+    else if(x.kind==='owner')show(<Assign task={plan.tasks[x.task!]!}/>);
+    else if(x.kind==='share')show(<BillDetails bill={plan.expenses[x.expense!]!}/>);
+    else if(x.proposal)show(<DecisionDetails id={x.proposal}/>);
+    else if(x.people.length>1&&x.kind!=='guest')show(<ActivityDetails a={plan.activities[x.activity!]!}/>);
+    else show(<Attendance person={person} aid={x.activity!}/>);
+  };
+  return <div className="rows">{items.map((x,i)=>{
+    const [title,Icon]=kinds[x.kind];
+    return <RowLink key={i} icon={Icon} title={title} detail={x.text} onClick={()=>open(x)}/>;
+  })}</div>;
+}
 function Notifications(){
-  const {plan,visit,sample,show}=usePlan();
-  const open=pending(plan);
-  const conflicts=schedule(plan).flatMap(a=>Object.entries(a.attendance).filter(([,r])=>r.disputed||r.reconfirm).map(([id])=>({a,id})));
+  const {plan,visit,sample,canReviewSample,show}=usePlan();
+  const items=todo(plan);
   return <div className="col"><DialogTitle>Updates</DialogTitle>
-    {!sample&&!open.length&&!conflicts.length&&<Empty icon={CircleCheck} title="You’re up to date">New requests and conflicting replies will show up here.</Empty>}
-    <div className="rows">
-      {sample&&<RowLink icon={MessagesSquare} title="Aman changed his plans" detail="Review the Friday hotel split" onClick={()=>visit('Overview')}/>}
-      {open.length>0&&<RowLink icon={ShieldCheck} title={open.length+' pending decision'+(open.length===1?'':'s')} onClick={()=>visit('Decisions')}/>}
-      {conflicts.map(({a,id})=><RowLink key={a.id+id} icon={Users} title={who(plan,id)+' · '+a.title} detail={a.attendance[id]?.disputed?'Resolve replies':'Needs confirmation'} onClick={()=>show(<Attendance person={id} aid={a.id}/>)}/>)}
-    </div>
+    {!sample&&!items.length&&<Empty icon={CircleCheck} title="You’re up to date">New requests, missing answers and conflicting replies will show up here.</Empty>}
+    {sample&&<div className="rows"><RowLink icon={MessagesSquare} title="Aman changed his plans" detail="Review the Friday hotel split" onClick={()=>visit('Overview')}/></div>}
+    {canReviewSample&&!sample&&<div className="rows"><RowLink icon={MessagesSquare} title="Aman changed his plans" detail="Dismissed. Open the chat to review it" onClick={()=>show(<HotelSource/>,{drawer:true})}/></div>}
+    <TodoRows items={items}/>
     <Button onClick={()=>show(<PlanHistory/>,{drawer:true})}><History size={16}/>Plan history</Button>
   </div>;
 }
-function Ready(){
-  const {show,plan,config,hotel}=usePlan();
-  const conflicts=schedule(plan).flatMap(a=>Object.entries(a.attendance).filter(([,r])=>r.disputed||r.reconfirm).map(([id])=>({a,id})));
-  return <section className="card col">
-    {conflicts.length?<><PanelTitle title="Replies to check" end={<Tag tone="amber">{conflicts.length}</Tag>}/>
-      <div className="rows">{conflicts.map(({a,id})=><RowLink key={a.id+id} icon={Users} title={who(plan,id)+' · '+a.title} detail={a.attendance[id]?.disputed?'Conflicting replies':'Needs a fresh confirmation'} onClick={()=>show(<Attendance person={id} aid={a.id}/>)}/>)}</div></>:
-      <><PanelTitle title={<><CircleCheck size={21}/>Up to date</>}/><p>There are no pending decisions. Ask about the plan or preview a change.</p>
-      <div className="actions left"><Button onClick={()=>show(<Planner full/>)}><Sparkles size={16}/>Try a what-if</Button>
-      {hotel&&<Button onClick={()=>show(<HotelSource/>,{drawer:true})}>View chat</Button>}</div></>}
+function Ready({items,total}:{items:Todo[];total:number}){
+  const {show,hotel}=usePlan();
+  if(items.length)return <section className="card col">
+    <PanelTitle title={items.every(x=>x.kind==='reply')?'Waiting for replies':'To check'} end={items.length>4?
+      <Button tone="plain" size="sm" onClick={()=>show(<Notifications/>,{drawer:true})}>View all {total} <ChevronRight size={14}/></Button>:<Tag tone="amber">{items.length}</Tag>}/>
+    <TodoRows items={items.slice(0,4)}/>
   </section>;
+  return <section className="card col"><PanelTitle title={<><CircleCheck size={21}/>Up to date</>}/><p>There are no pending decisions. Ask about the plan or preview a change.</p>
+    <div className="actions left"><Button onClick={()=>show(<Planner full/>)}><Sparkles size={16}/>Try a what-if</Button>
+    {hotel&&<Button onClick={()=>show(<HotelSource/>,{drawer:true})}>View chat</Button>}</div></section>;
 }
+let visited=false;
 export function Organizer(){
+  const page=useRef<HTMLElement>(null);
+  const keep=useKeptFocus(page);
+  useEffect(()=>{
+    // Another plan replaces the whole page, also the button that opened it.
+    if(visited&&document.activeElement===document.body)page.current?.focus({preventScroll:true});
+    visited=true;
+  },[]);
   const {plan,section,visit,show,config,sample,trace,hotel}=usePlan();
-  const people=Object.values(plan.participants);
+  const everyone=people(plan);
   const activities=schedule(plan);
   const place=activities.find(a=>a.destination)?.destination;
   const count=pending(plan).length;
-  const alert=sample||count>0||activities.some(a=>Object.values(a.attendance).some(r=>r.disputed||r.reconfirm));
+  const items=todo(plan);
+  // Missing replies are normal while the group answers. They are listed, but do not raise the bell.
+  const alert=sample||items.some(x=>x.kind!=='reply');
+  // Pending decisions have a list of their own next to these.
+  const open=items.filter(x=>x.kind!=='approval');
   const openHistory=()=>show(<PlanHistory/>,{drawer:true});
   const openImport=()=>config.mode==='public'?show(<HotelSource/>,{drawer:true}):
     show(<Suspense fallback={<Loading label="Opening the importer…"/>}><ImportFlow/></Suspense>,{wide:true});
@@ -114,7 +146,7 @@ export function Organizer(){
         <button className="profile" aria-label="Workspace settings" onClick={()=>show(<Account/>)}><Avatar name="Organizer"/><ChevronDown size={15}/></button>
       </div>
     </div></header>
-    <main id="content" className="shell">
+    <main id="content" className="shell" onFocus={keep}>
       <div className={'cover'+(hotel||plan.activities.fri?.destination==='Goa'?'':' custom')}>
         <div className="cover-copy">
           <h1><button onClick={()=>show(<Plans/>,{wide:false})} title="Switch plans">{plan.title}<ChevronDown size={22}/></button></h1>
@@ -123,11 +155,11 @@ export function Organizer(){
             {place&&<span><MapPin size={17}/>{place==='Goa'?'Goa, India':place}</span>}
           </div>
           <div className="cover-actions">
-            {!!people.length&&<button className="inline" onClick={()=>visit('People')}>
-              <AvatarGroup names={people.map(p=>p.name)} limit={4}/>
-              <b>{people.length} {people.length===1?'person':'people'}</b>
+            {!!everyone.length&&<button className="inline" onClick={()=>visit('People')}>
+              <AvatarGroup names={everyone.map(p=>p.name)} limit={4}/>
+              <b>{everyone.length} {everyone.length===1?'person':'people'}</b>
             </button>}
-            <Button size="sm" onClick={()=>show(people.length?<Invite/>:<AddPerson/>)}><UserPlus size={15}/>{people.length?'Invite':'Add people'}</Button>
+            <Button size="sm" onClick={()=>show(everyone.length?<Invite/>:<AddPerson/>)}><UserPlus size={15}/>{everyone.length?'Invite':'Add people'}</Button>
           </div>
         </div>
       </div>
@@ -141,12 +173,12 @@ export function Organizer(){
             {config.mode==='public'?<><MessageCircle size={16}/>Sample chat</>:<><ArrowUpFromLine size={17}/>Import chat</>}</Button>
         </div>
       </div>
-      <section className="dashboard" aria-label={section}>
+      <section className="dashboard" aria-label={section} ref={page} tabIndex={-1}>
         {section==='Overview'?<>
           <div className="stack primary-stack">
             {sample&&<Updates/>}
             {count>0&&<DecisionList compact/>}
-            {!sample&&!count&&activities.length>0&&people.length>0&&<Ready/>}
+            {(open.length>0||!sample&&!count&&activities.length>0&&everyone.length>0)&&<Ready items={open} total={items.length+Number(sample)}/>}
             <Itinerary compact/>
             {activities.length>0&&<Tasks/>}
           </div>

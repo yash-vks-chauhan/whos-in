@@ -142,6 +142,62 @@ test('an early edit survives the late original while revocations beat every deli
   expect(store.put('other', poll, 'create')).toBe(true);
 });
 
+test('history replaces a saved text with an edited one, but not a later edit, another author or a deletion', () => {
+  const text = () => store.draft(group)?.messages[0]?.text;
+  const put = (text: string, more: Partial<Entry> = {}) => store.put(group, { ...poll, text, ...more }, 'history');
+  store.put(group, poll, 'create');
+  expect(put(poll.text)).toBe(false);
+  expect(put('Bus to the station?')).toBe(true);
+  expect(put('Spam', { author: 'someoneElse' })).toBe(false);
+  expect(put('Spam', { timestamp: poll.timestamp + 1 })).toBe(false);
+  store.put(group, { ...poll, text: 'Train?', edited: 2000 }, 'edit');
+  reopen();
+  expect(put('Bus to the station?')).toBe(false);
+  expect(put('Taxi?', { edited: 1999 })).toBe(false);
+  expect(text()).toBe('Train?');
+  expect(put('Taxi?', { edited: 2001 })).toBe(true);
+  expect(store.put(group, { ...poll, text: 'Duplicate', edited: 9000 }, 'create')).toBe(false);
+  expect(text()).toBe('Taxi?');
+  store.remove(group, poll.id);
+  expect(put('Taxi?', { edited: 9000 })).toBe(false);
+  expect(store.count(group)).toBe(0);
+  const inspection = new DatabaseSync(file, { readOnly: true });
+  try {
+    expect(inspection.prepare('SELECT edited FROM messages').all()).toEqual([{ edited: null }]);
+  } finally {
+    inspection.close();
+  }
+});
+
+test('a database of an older version keeps its messages', () => {
+  store.close();
+  rmSync(file);
+  const old = new DatabaseSync(file);
+  try {
+    old.exec(`CREATE TABLE messages (seq INTEGER PRIMARY KEY, grp TEXT NOT NULL, id TEXT NOT NULL, author TEXT,
+        timestamp INTEGER, body TEXT, quoted TEXT, UNIQUE (grp, id)) STRICT;
+      INSERT INTO messages(grp,id,author,timestamp,body) VALUES ('private_group','x','someone',1800000000,'Older')`);
+  } finally {
+    old.close();
+  }
+  chmodSync(file, 0o600);
+  store = new SyncStore(dir);
+  reopen();
+  expect(store.put(group, poll, 'create')).toBe(true);
+  expect(store.draft(group)?.messages.map((m) => m.text)).toEqual(['Older', poll.text]);
+});
+
+test('lists every group with saved rows', () => {
+  expect(store.groups()).toEqual([]);
+  store.put(group, poll, 'create');
+  store.put(group, reply, 'create');
+  store.put('other', poll, 'create');
+  store.remove('third', poll.id);
+  expect(store.groups().sort()).toEqual(['other', group, 'third']);
+  store.purge(group);
+  expect(store.groups().sort()).toEqual(['other', 'third']);
+});
+
 test('revocation clears the body and author, preserves a missing link and purge stays within the selected group', () => {
   const marker = 'only-this-message-945399';
   store.put(group, { ...poll, text: marker.repeat(250) }, 'history');

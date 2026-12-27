@@ -1,11 +1,23 @@
 import { Consent } from './account.js';
-import { groupId, ingest, jid, personId, route, type Envelope, type EventType, type Wid } from './routing.js';
+import {
+  groupId,
+  includesSelf,
+  ingest,
+  isPoll,
+  jid,
+  personId,
+  route,
+  type Envelope,
+  type EventType,
+  type Wid,
+} from './routing.js';
 import { SyncStore } from './store.js';
 
 export interface GroupMeta {
   id: Wid;
   isGroup: boolean;
   name: string;
+  participants?: { id: Wid }[];
 }
 export interface Reader {
   readonly account: () => string | undefined;
@@ -24,6 +36,10 @@ interface Grant {
   revision: number;
 }
 export const cleanText = (value: string) => value.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, ' ');
+/** Did this account leave the group? Undefined when WhatsApp does not say it clearly. */
+export const selfLeft = (self: string, author: string, recipients: Wid[], type: string) =>
+  includesSelf(self, recipients?.length ? recipients : type === 'leave' ? [author] : []);
+const youLeft = 'You left the group or were removed.';
 
 // No selection by display name, approximate matches, wildcards or phone numbers.
 // Every asynchronous history read holds a revocable grant, checked again on completion.
@@ -34,12 +50,16 @@ export class GroupSync {
   private readonly store: SyncStore;
   private catalog = new Map<string, Group>();
   private active = new Map<string, Grant>();
+  // Only for this session. Group names are never written to disk.
+  private readonly names = new Map<string, string>();
   private closed = false;
+  private pollSkipped = false;
   constructor(
     private readonly consent: Consent,
     private readonly reader: Reader,
     groups: GroupMeta[],
     private readonly now = Date.now,
+    private readonly notice: (line: string) => void = () => {},
   ) {
     const self = reader.account();
     if (!personId(self)) throw Error('Missing linked account.');
@@ -68,15 +88,26 @@ export class GroupSync {
       this.consent.replace(this.owner, new Map([...next].map(([k, v]) => [k, v.since])));
     } catch (error) {
       // A failed preference write must never leave a previous live grant enabled.
+      if (this.active.size) this.notice('Could not store your selection. No group is being synced now.');
       this.active.clear();
       throw error;
     }
     this.active = next;
   }
+  /** Syncing never stops without a line that says why. */
+  private stopped(key: string, reason: string) {
+    const code = key.slice(0, 12);
+    const name = this.names.get(key);
+    this.notice(
+      `Stopped syncing ${name ? JSON.stringify(name) : 'a group'} (${code}). ${reason}` +
+        (this.store.count(key) ? ` Type forget ${code} to erase its saved messages.` : ''),
+    );
+  }
   refresh(chats: GroupMeta[]) {
     if (!this.valid()) throw Error('Session closed.');
     const catalog = new Map<string, Group>();
     const blocked = new Set<string>();
+    const left = new Set<string>();
     for (const c of chats) {
       if (c?.isGroup !== true) continue;
       const remote = jid(c.id);
@@ -84,17 +115,25 @@ export class GroupSync {
       const key = this.key(remote);
       const code = key.slice(0, 12);
       if (catalog.has(code)) blocked.add(code);
-      catalog.set(code, {
-        key,
-        code,
-        remote,
-        name: cleanText(String(c.name || 'Untitled group')).slice(0, 120),
-      });
+      const name = cleanText(String(c.name || 'Untitled group')).slice(0, 120);
+      catalog.set(code, { key, code, remote, name });
+      this.names.set(key, name);
+      // WhatsApp can keep the chat in the list after you left the group.
+      const members = this.active.has(key) ? c.participants : undefined;
+      if (members && includesSelf(this.self, members.map((p) => p.id)) === false) left.add(key);
     }
     for (const code of blocked) catalog.delete(code);
-    const next = new Map([...this.active].filter(([key]) => catalog.get(key.slice(0, 12))?.key === key));
-    if (next.size !== this.active.size) this.commit(next);
+    const lost = [...this.active.keys()].filter(
+      (key) => left.has(key) || catalog.get(key.slice(0, 12))?.key !== key,
+    );
+    if (lost.length) this.commit(new Map([...this.active].filter(([key]) => !lost.includes(key))));
     this.catalog = catalog;
+    for (const key of lost) {
+      const missing = blocked.has(key.slice(0, 12))
+        ? 'Your group list shows it twice.'
+        : 'It is missing from your group list. Select it again if it comes back.';
+      this.stopped(key, left.has(key) ? youLeft : missing);
+    }
   }
   groups() {
     if (!this.valid()) return [];
@@ -104,6 +143,21 @@ export class GroupSync {
       selected: this.active.has(key),
       stored: this.store.count(key),
     }));
+  }
+  private gone() {
+    if (!this.valid()) return [];
+    return this.store.groups().filter((key) => this.catalog.get(key.slice(0, 12))?.key !== key);
+  }
+  /** Groups that are not in the list any more, but still have saved messages. */
+  left() {
+    return this.gone()
+      .map((key) => ({
+        code: key.slice(0, 12),
+        name: this.names.get(key),
+        stored: this.store.count(key),
+        latest: this.store.latest(key),
+      }))
+      .filter((g) => g.stored);
   }
   private group(code: string) {
     const group = this.catalog.get(code);
@@ -132,47 +186,58 @@ export class GroupSync {
     this.commit(new Map());
   }
   forget(code: string) {
-    const { key } = this.group(code);
-    this.pause(code);
+    const [key, another] = this.catalog.has(code)
+      ? [this.group(code).key]
+      : this.gone().filter((key) => key.slice(0, 12) === code);
+    if (!key || another) throw Error('Unknown group code.');
+    if (this.active.has(key)) this.pause(code);
     this.store.purge(key);
   }
-  removed(remote?: string) {
+  removed(remote?: string, reason = 'The chat was deleted in WhatsApp.') {
     if (!this.valid() || !groupId(remote)) return;
-    const code = this.key(remote).slice(0, 12);
+    const key = this.key(remote);
+    const code = key.slice(0, 12);
     if (this.catalog.get(code)?.remote !== remote) return;
+    const active = this.active.has(key);
     this.pause(code);
     this.catalog.delete(code);
+    if (active) this.stopped(key, reason);
   }
+  /** Returns true when it is not clear who left. Load the group list again then. */
   leave(remote: string, author: string, recipients: Wid[], type: string) {
-    if (!groupId(remote) || !this.valid() || !this.active.has(this.key(remote))) return;
-    const affected = recipients?.length ? recipients.map(jid) : type === 'leave' ? [author] : [];
-    // When WhatsApp changes identifier schemes (phone to LID), fail closed.
-    const base = (id: string) => id.replace(/:\d+@/, '@');
-    if (
-      !affected.length ||
-      affected.some(
-        (id) => !personId(id) || base(id) === base(this.self) || id.split('@')[1] !== this.self.split('@')[1],
-      )
-    )
-      this.removed(remote);
+    if (!groupId(remote) || !this.valid() || !this.active.has(this.key(remote))) return false;
+    const left = selfLeft(this.self, author, recipients, type);
+    if (left) this.removed(remote, youLeft);
+    return left === undefined;
+  }
+  private take(
+    m: Envelope,
+    event: EventType,
+    { remote, key }: Pick<Group, 'remote' | 'key'>,
+    grant: Grant,
+    since: number,
+    newText?: string,
+  ) {
+    const received = event === 'create' || event === 'history';
+    if (received && !this.pollSkipped && isPoll(m, remote, since)) {
+      this.pollSkipped = true;
+      this.notice(
+        `Skipped a poll in ${JSON.stringify(this.names.get(key))}. Polls and votes are not saved, ` +
+          'so replies to a poll miss their question.',
+      );
+    }
+    const access = { remote, group: key, self: this.self, since };
+    const changed = ingest(m, event, access, this.store, this.consent, newText);
+    if (changed) grant.revision++;
+    return changed;
   }
   live(m: Envelope, event: Exclude<EventType, 'history'>, newText?: string) {
     if (!this.valid() || !this.active.size) return false;
     const remote = route(m);
     if (!remote) return false;
-    const group = this.key(remote);
-    const grant = this.active.get(group);
-    if (!grant) return false;
-    const changed = ingest(
-      m,
-      event,
-      { remote, group, self: this.self, since: grant.since },
-      this.store,
-      this.consent,
-      newText,
-    );
-    if (changed) grant.revision++;
-    return changed;
+    const key = this.key(remote);
+    const grant = this.active.get(key);
+    return !!grant && this.take(m, event, { remote, key }, grant, grant.since, newText);
   }
   async history(code: string, limit: number, mode: 'explicit' | 'catchup') {
     const { group, grant } = this.selected(code);
@@ -185,23 +250,7 @@ export class GroupSync {
     let changed = 0;
     for (const m of messages.slice(-limit)) {
       if (!current()) return;
-      if (
-        ingest(
-          m,
-          'history',
-          {
-            group: group.key,
-            remote: group.remote,
-            self: this.self,
-            since: mode === 'explicit' ? 0 : grant.since,
-          },
-          this.store,
-          this.consent,
-        )
-      ) {
-        changed++;
-        grant.revision++;
-      }
+      if (this.take(m, 'history', group, grant, mode === 'explicit' ? 0 : grant.since)) changed++;
     }
     return { changed, full: messages.length >= limit };
   }
@@ -220,6 +269,7 @@ export class GroupSync {
     this.closed = true;
     this.active.clear();
     this.catalog.clear();
+    this.names.clear();
     this.store.close();
   }
 }

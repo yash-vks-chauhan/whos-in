@@ -77,6 +77,64 @@ test('matching repeated messages count occurrences, and the same words on anothe
   expect(appendWhatsApp(draft, yes.replace('24/12', '25/12')).added).toBe(1);
 });
 
+test('an export with seconds and a copy without seconds are the same messages', () => {
+  const file = [
+    '[24/12/2026, 9:41:07] Lily: Who needs the cab?',
+    '[24/12/2026, 9:42:10] Bob: Me',
+    '[24/12/2026, 9:42:40] Bob: and one for Kim',
+  ].join('\n');
+  const copy = file.replace(/(9:4\d):\d\d/gu, '$1');
+  for (const [first, second] of [
+    [file, copy],
+    [copy, file],
+  ] as const) {
+    const { draft } = appendWhatsApp(undefined, first);
+    expect(appendWhatsApp(draft, second)).toMatchObject({ added: 0, overlap: 3 });
+  }
+  // Two exports have seconds. The same words 20 seconds later are a new message to check.
+  const { draft } = appendWhatsApp(undefined, file);
+  const later = appendWhatsApp(draft, '[24/12/2026, 9:42:30] Bob: Me');
+  expect(later).toMatchObject({ added: 1, overlap: 0 });
+  expect(later.draft.messages[2]).toMatchObject({ status: 'review', reason: 'possible-edit-or-repeat' });
+});
+
+test('a later copy corrects a date order that was only a guess', () => {
+  const first = appendWhatsApp(undefined, '[05/06/26, 9:41 AM] Lily: Cab?');
+  expect(first).toMatchObject({
+    dateOrder: 'dmy',
+    notes: [expect.stringContaining('05/06/26 was read as 5 June 2026')],
+  });
+  const next = appendWhatsApp(first.draft, '[05/28/26, 9:41 AM] Bob: Me');
+  expect(next.dateOrder).toBe('mdy');
+  expect(next.draft.messages.map((m) => m.at?.slice(0, 10))).toEqual(['2026-05-28', '2026-06-05']);
+  expect(next.notes).toContain(
+    'Earlier copies of this group were read as day / month / year. Check their dates.',
+  );
+  expect(next.draft.sources[0]!.notes).toEqual(expect.arrayContaining(next.notes));
+  const last = appendWhatsApp(next.draft, '[07/08/26, 9:41 AM] Bob: Bye');
+  expect(last.draft.messages.at(-1)!.at).toContain('2026-07-08');
+});
+
+test('many copies without a year never make the saved review invalid', () => {
+  let { draft } = appendWhatsApp(undefined, poll);
+  for (let i = 0; i < 60; i++)
+    draft = appendWhatsApp(draft, `[${13 + (i % 15)}/${1 + (i % 12)}, 9:41 am] Bob: Day ${i}`).draft;
+  expect(draft.messages).toHaveLength(61);
+  expect(draft.sources[0]!.notes!.length).toBeLessThanOrEqual(50);
+});
+
+test('an unreadable row stays behind the row before it when more copies are added', () => {
+  const { draft } = appendWhatsApp(undefined, [poll, '[9:45, today] Kim: private', correction].join('\n'));
+  const next = appendWhatsApp(draft, [yes, maybe].join('\n'));
+  expect(next.draft.messages.map((m) => m.text.slice(0, 5))).toEqual([
+    'Who n',
+    '[9:45',
+    'Yes f',
+    'Cance',
+    'Maybe',
+  ]);
+});
+
 test('sticky date order, ambiguous people, invalid sources and unstructured clipboard contents', () => {
   const sample = poll.replace('24/12', '05/06');
   const { draft } = appendWhatsApp(undefined, sample, 'mdy');

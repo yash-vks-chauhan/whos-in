@@ -31,7 +31,13 @@ For a task, `participant` identifies the source speaker and `owner` identifies t
 | What is my share of the cab? | The selected expense and the asking person's allocated share |
 | How much does Mei owe? | Net posted ledger per currency across the plan. If missing, the answer asks about payments. |
 | What was decided? | Supplied decisions and agreed facts |
-| What still needs review? | Open questions, unresolved attendance replies, unassigned tasks and conflicting schedule suggestions |
+| What still needs review? | Conflicting replies, people who must confirm a change again, open approvals, requests that were declined or expired, shares of people who are not going, guests without their host, tasks without an owner, open questions, unconfirmed payments and missing replies |
+| Who has not paid Rahul? | Everyone who still owes money, from the net ledger |
+| How many nights are we staying? | The first and last agreed date |
+
+The review list comes from [one function](../src/domain/attention.ts), which the browser uses too. A plan is up to date only when that list is empty. A declined or expired request stays on the list until the organizer sends a new one or dismisses it with `POST /plans/{id}/dismiss`.
+
+When a question names something the plan does not have, the answer says so and lists what it does have. It never answers about another day, person or bill instead. Two people with the same first name need a full name. A conflicting reply, or an old yes from before a change, is not counted as going.
 
 Supply amounts as integer minor units. The caller calculates `balances` using the validated ledger and supplies `balanceSources`. A positive balance means money is owed to that participant. Each currency is shown independently. The layer never converts currency, infers payment from a message or authorizes a cost increase.
 
@@ -45,7 +51,11 @@ The organizer's `/ask` endpoint recognizes a small set of English scenarios usin
 | What if Aman and Neha drop out of the trip? | Preview their confirmed activities and calculate each expense independently. Flag the check-in assignment for review. |
 | What if Aman cancels the cab? | Only the airport ride and its split change in the preview. |
 
-Arrival questions require two confirmed stays of the same type with adjacent weekday labels. A whole-trip cancellation covers confirmed activities only. The parser handles up to two people sharing a cancellation or two separate clauses. Unclear identities, uncertain rosters, dependent guests and unsupported instructions need clarification. Use a structured preview for other changes, such as a revised price. See [the API steps](backend.md) and [tests](../tests/what-if.test.ts).
+A question can name several people, several activities and more than one change, for example “What if Aman, Neha and Priya skip Friday and the cab?”. Days match the saved date or the title. “Isn't coming”, “can't make it” and “drops out” mean the same as “skips”.
+
+“Aman comes Saturday” works when Aman is confirmed for the stay on the night before. It cancels only the nights before the arrival. If Aman would also miss another activity on those days, the answer names it and asks for every activity that Aman skips. A whole-trip cancellation covers confirmed activities only.
+
+The answer says what is unclear instead of guessing, for example an unknown name, two matching activities, a person with conflicting replies or a guest whose host leaves. The preview also warns when a person gave the opposite answer directly. Use a structured preview for other changes, such as a revised price. See [the API steps](backend.md) and [tests](../tests/what-if.test.ts).
 
 ## Limits and checks
 

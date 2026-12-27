@@ -1,7 +1,9 @@
 import { z } from 'zod';
 import { chatSchema, MAX_MESSAGES, MAX_TEXT, type Chat } from '../../chat.js';
-import { ImportError, ocrSource, platforms, type OCRLine, type Source } from './parse.js';
-export { ImportError, parseSource, type Source, type OCRLine } from './parse.js';
+import { masker, readableNames } from './masking.js';
+import { ImportError, ocrSource, orderByTime, platforms, type OCRLine, type Source } from './parse.js';
+export { ChatChoice, ImportError, parseSource, type Source, type OCRLine } from './parse.js';
+export { showsContact } from '../../numbers.js';
 
 const sourceId = z.string().regex(/^s[1-9]\d*$/);
 const rowId = z.string().regex(/^r[1-9]\d*$/);
@@ -16,6 +18,7 @@ const draftSchema = z.strictObject({
         id: sourceId,
         platform: z.enum(platforms),
         warnings: z.array(reason),
+        notes: z.array(z.string().min(1).max(400)).max(50).optional(),
       }),
     )
     .min(1)
@@ -54,13 +57,35 @@ const draftSchema = z.strictObject({
 });
 export type Draft = z.infer<typeof draftSchema>;
 type Row = Draft['messages'][number];
-export type Selection = { from?: string; to?: string; rows?: string[]; localOnly?: boolean };
+export type Selection = {
+  from?: string;
+  to?: string;
+  rows?: string[];
+  localOnly?: boolean;
+  /** People of the plan. Their names are hidden too. `sender` is the sender they are matched to. */
+  planPeople?: { name: string; sender?: string }[];
+};
 export const CLOUD_SELECTION_LIMIT = 180;
 
+function checkSize(count: number) {
+  if (count > 20_000)
+    throw new ImportError(
+      `This selection has ${count.toLocaleString('en-US')} messages. The limit is 20,000. ` +
+        'Delete the oldest messages from the text file, or export a shorter period from Telegram, ' +
+        'Instagram or Messenger.',
+    );
+}
+
 export function checkDraft(value: unknown): Draft {
+  const given = (value as { messages?: unknown } | null | undefined)?.messages;
+  if (Array.isArray(given)) checkSize(given.length);
   const result = draftSchema.safeParse(value);
   if (!result.success)
-    throw new ImportError('Invalid local review. Check row fields, IDs, dates and selection statuses.');
+    throw new ImportError(
+      result.error.issues.every((issue) => issue.path[0] === 'redact')
+        ? 'Hide up to 200 words or phrases with up to 256 characters each.'
+        : 'Invalid local review. Check row fields, IDs, dates and selection statuses.',
+    );
   const { sources, participants, messages } = result.data;
   const sourceIds = new Set(sources.map((s) => s.id));
   const people = new Map(participants.map((p) => [p.id, p]));
@@ -96,6 +121,7 @@ export function prepareOCR(lines: OCRLine[]): Draft {
 // Keep native IDs and source identity out of the reviewed chat. Within one
 // import only, namespace native message IDs by their actual conversation.
 export function prepare(sources: Source[]): Draft {
+  checkSize(sources.reduce((n, source) => n + source.records.length, 0));
   const draft: Draft = {
     version: 1,
     sources: [],
@@ -115,7 +141,12 @@ export function prepare(sources: Source[]): Draft {
     const serialized = JSON.stringify(source);
     const previous = earlierExport.get(serialized);
     if (previous === undefined) earlierExport.set(serialized, draft.messages.length);
-    draft.sources.push({ id, platform: source.platform, warnings: source.warnings });
+    draft.sources.push({
+      id,
+      platform: source.platform,
+      warnings: [...source.warnings],
+      ...(source.notes ? { notes: [...source.notes] } : {}),
+    });
     const key = (msg: string) =>
       JSON.stringify([source.platform, source.namespace ?? null, source.namespace ? null : id, msg]);
     // Scan the entire source first. An anonymous message can precede the
@@ -195,23 +226,52 @@ export function prepare(sources: Source[]): Draft {
           row.reason = 'conflicting-id';
         }
       }
-      // A timestamp match alone is insufficient to merge two messages.
-      if (row.at && row.status === 'include' && row.sender) {
-        const fingerprint = JSON.stringify([row.at, entry.author, row.text]);
+      // A timestamp match alone is insufficient to merge two messages. Compare
+      // minutes, because copied messages have no seconds.
+      if (row.at && row.status !== 'exclude' && row.sender) {
+        const fingerprint = JSON.stringify([row.at.slice(0, 16), entry.author, row.text]);
         const old = repeats.get(fingerprint);
-        if (old && old.source !== row.source) {
+        if (!old) repeats.set(fingerprint, row);
+        else if (old.source !== row.source && row.status === 'include') {
           row.status = 'review';
           row.reason = 'possible-duplicate';
-        } else repeats.set(fingerprint, row);
+        }
       }
       draft.messages.push(row);
     }
   }
   for (const [message, link] of refs) message.replyTo = native.get(link)?.row.id ?? 'missing';
-  if (draft.messages.every((m) => m.at)) draft.messages.sort((a, b) => a.at!.localeCompare(b.at!));
+  const dated = new Set(draft.messages.flatMap((m) => (m.at ? m.source : [])));
+  const exact = draft.sources.some((s) => dated.has(s.id) && !s.warnings.includes('unzoned-times-as-utc'));
+  for (const source of draft.sources) {
+    const notes = [];
+    if (dated.size && draft.messages.some((m) => m.source === source.id && !m.at && m.status !== 'exclude')) {
+      source.warnings = [...new Set([...source.warnings, 'undated-preserve-file-order'])];
+      notes.push('Some rows have no time. They stay behind the row before them. Check their place.');
+    }
+    if (exact && source.warnings.includes('unzoned-times-as-utc'))
+      notes.push(
+        'The times in this chat have no time zone and were read as UTC. The order with the other files can ' +
+          'be wrong. Give the time zone of the phone (on the command line: --zone Asia/Kolkata).',
+      );
+    if (notes.length) source.notes = [...(source.notes ?? []), ...notes];
+  }
+  draft.messages = orderByTime(draft.messages, (m) => m.source);
   return checkDraft(draft);
 }
 
+// Words that decide an answer. With the contacts "Ravi T" and "Neha No 2" they are no names:
+// "can't" must not lose its "t", and a "no" must stay a "no".
+const answering = new Set(
+  `no not nope nah na nahi nahin nhi yes yeah yep ya yup ha haan han hu hoon ok okay sure maybe if in out
+  up on off me my mein main bhi hum i m d s t ll re ve can cant could dont wont come comes coming go going
+  join joining free plus and with one two three four half`.split(/\s+/u),
+);
+// "May" and "Will" are names only inside a sentence and with a capital letter.
+const alsoName = new Set(['may', 'will']);
+
+// The older masking, for the full history only. Saved history results belong to exactly this
+// text, so it keeps its rules. Selected messages use masker() instead.
 export function redactor(draft: Draft) {
   const names = new Set(
     draft.participants
@@ -222,10 +282,11 @@ export function redactor(draft: Draft) {
             .normalize('NFKC')
             .toLowerCase()
             .match(/[\p{L}\p{M}]+/gu) ?? [],
-      ),
+      )
+      .filter((word) => word.length > 1 && !answering.has(word)),
   );
   const extra = draft.redact
-    .map((s) => s.normalize('NFKC').replace(/[.*+?^$()|[\]\\]/gu, '\\$&'))
+    .map((s) => s.normalize('NFKC').replace(/[.*+?^$(){}|[\]\\]/gu, '\\$&'))
     .sort((a, b) => b.length - a.length);
   const manual = extra.length ? new RegExp(extra.join('|'), 'giu') : undefined;
   return (text: string) => {
@@ -240,7 +301,12 @@ export function redactor(draft: Draft) {
       .replace(/\b\d{4,6}\b/gu, (value, offset: number, source: string) =>
         /(?:₹|\$|€|\b(?:INR|USD|EUR|RS\.?))\s*$/iu.test(source.slice(0, offset)) ? value : '[number]',
       );
-    return cleaned.replace(/[\p{L}\p{M}]+/gu, (word) => (names.has(word.toLowerCase()) ? '[name]' : word));
+    return cleaned.replace(/[\p{L}\p{M}]+/gu, (word, at: number) => {
+      const key = word.toLowerCase();
+      if (!names.has(key)) return word;
+      const named = /^\p{Lu}/u.test(word) && /[\p{L}\p{M}\]],? $/u.test(cleaned.slice(0, at));
+      return alsoName.has(key) && !named ? word : '[name]';
+    });
   };
 }
 
@@ -258,7 +324,7 @@ export function preview(value: unknown, selection: Selection = {}) {
   const all = new Map(draft.messages.map((r) => [r.id, r]));
   const ids = selection.rows && new Set(selection.rows);
   if (ids && [...ids].some((id) => !all.has(id))) throw new ImportError('Unknown row in selection.');
-  const warnings = new Set(draft.sources.flatMap((s) => s.warnings));
+  const warnings = new Set(draft.sources.flatMap((s) => [...s.warnings, ...(s.notes ?? [])]));
   const chosen = new Set<string>();
   const blocked = new Set<string>();
   for (const row of draft.messages) {
@@ -305,22 +371,35 @@ export function preview(value: unknown, selection: Selection = {}) {
   )
     blocked.add('Review aliases before combining identities or sources');
   if (rows.some((r) => !r.at)) warnings.add('undated-preserve-file-order');
+  // Name everybody first, so that a message can mention somebody who writes later.
   const tokens = new Map<string, string>();
+  for (const row of rows) {
+    const key = speakers.get(row.sender!) ?? row.id;
+    if (!tokens.has(key)) tokens.set(key, 'P' + (tokens.size + 1));
+  }
+  const aliasOf = (sender?: string) => tokens.get(speakers.get(sender!)!);
+  // A sender with only notices, media or unclear lines may be no person, for example the name of
+  // the group. Such a name hides nothing and is listed for the organizer.
+  const writers = new Set(draft.messages.filter((m) => m.status === 'include').map((m) => m.sender));
+  const members = draft.participants.map((p) => ({
+    hidden: writers.has(p.id),
+    labels: [p.label, ...(p.otherLabels ?? [])],
+    alias: aliasOf(p.id),
+  }));
+  const planned = (selection.planPeople ?? []).map((p) => ({ labels: [p.name], alias: aliasOf(p.sender) }));
+  const mask = masker([...members.filter((p) => p.hidden || p.alias), ...planned], draft.redact);
   const idsOut = new Map(rows.map((r, i) => [r.id, 'm' + String(i + 1).padStart(3, '0')]));
-  const redact = redactor(draft);
   const reference: { row: string; sender: string; alias: string; message: string }[] = [];
   const messages = blocked.size
     ? []
     : rows.map((row) => {
-        const key = speakers.get(row.sender!) ?? row.id;
-        if (!tokens.has(key)) tokens.set(key, 'P' + (tokens.size + 1));
-        const alias = tokens.get(key)!;
+        const alias = tokens.get(speakers.get(row.sender!) ?? row.id)!;
         reference.push({ row: row.id, sender: row.sender!, alias, message: idsOut.get(row.id)! });
         return {
           id: idsOut.get(row.id)!,
           author: alias,
           participantId: alias,
-          text: redact(row.text),
+          text: mask(row.text),
           ...(row.replyTo ? { replyTo: idsOut.get(parents.get(row.id)!) ?? 'missing' } : {}),
         };
       });
@@ -337,6 +416,11 @@ export function preview(value: unknown, selection: Selection = {}) {
     warnings: [...warnings],
     blocked: [...blocked],
     reference,
+    /** Names of this chat or the plan that are still readable. Ask whether to hide them. */
+    visibleNames: readableNames(
+      [...members, ...planned].flatMap((p) => p.labels),
+      messages.map((m) => m.text),
+    ),
     chat: parsed.success && !blocked.size ? parsed.data : null,
   };
 }

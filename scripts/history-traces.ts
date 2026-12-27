@@ -20,9 +20,12 @@ function main() {
   if (positionals.length !== 1) throw Error();
   const supplied = [v.draft, v.report, v.group].some((x) => x !== undefined);
   if (supplied && !(v.draft && v.report && v.group)) throw Error();
-  const receipts = supplied
+  const report = supplied
     ? verifyHistory(safeRead(v.draft!, 64 * 1024 * 1024), safeRead(v.report!), groupKey.parse(v.group)).body
     : undefined;
+  // Messages that the model could not read have no finished run.
+  const unread = report?.questions.filter((q) => q.reason === 'unread').length ?? 0;
+  const receipts = report && { ...report, selected: report.selected - unread };
   const result = summarizeHistoryTraces(readHistoryTraces(positionals[0]!), receipts);
   console.log(JSON.stringify(result, null, 2));
 }

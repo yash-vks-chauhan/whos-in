@@ -5,8 +5,8 @@ import { formats, ImportError, readImport, readLocal, type ImportOptions } from 
 
 const help = [
   'npm run import -- prepare <files...> --out local/review.json',
-  '  --format ' + formats.join('|') + '  --thread N  --date-order dmy|mdy',
-  '  Use - for UTF-8 standard input. The private review contains original messages.',
+  '  --format ' + formats.join('|') + '  --thread N  --date-order dmy|mdy  --zone Asia/Kolkata',
+  '  Use - for standard input. The private review contains original messages.',
   'npm run import -- preview local/review.json [filters]',
   'npm run import -- export local/review.json [filters] --approve --out local/chat.json',
   '  --from YYYY-MM-DD  --to YYYY-MM-DD  --rows r1,r3,r8  --local-only',
@@ -34,6 +34,7 @@ function main() {
       format: { type: 'string' },
       thread: { type: 'string' },
       'date-order': { type: 'string' },
+      zone: { type: 'string' },
       from: { type: 'string' },
       to: { type: 'string' },
       rows: { type: 'string' },
@@ -63,7 +64,7 @@ function main() {
       v.approve
     )
       throw new ImportError('Check prepare inputs. Apply selection filters at preview and export.');
-    const options: ImportOptions = { format, dateOrder, thread };
+    const options: ImportOptions = { format, dateOrder, thread, zone: v.zone };
     const draft = prepare(files.map((file) => readImport(file, options)));
     save(v.out, draft);
     const n = (state: string) => draft.messages.filter((m) => m.status === state).length;
@@ -76,6 +77,8 @@ function main() {
         n('exclude') +
         ' excluded.',
     );
+    for (const [i, source] of draft.sources.entries())
+      for (const note of source.notes ?? []) console.log((files.length > 1 ? `File ${i + 1}: ` : '') + note);
     return;
   }
   if (
@@ -84,6 +87,7 @@ function main() {
     v.format ||
     v.thread ||
     v['date-order'] ||
+    v.zone ||
     (verb === 'preview' && (v.out || v.approve))
   )
     throw new ImportError('Check the command with npm run import -- --help.');

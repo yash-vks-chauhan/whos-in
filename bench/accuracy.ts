@@ -1,5 +1,6 @@
 // Offline audit of a single immutable run. Only the built-in fictional suites
 // are accepted. A partial directory is never presented as a complete result.
+import '../scripts/plain-errors.js';
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { isDeepStrictEqual, parseArgs } from 'node:util';

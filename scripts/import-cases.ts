@@ -1,3 +1,4 @@
+import './plain-errors.js';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { parseArgs } from 'node:util';

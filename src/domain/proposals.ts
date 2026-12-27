@@ -1,5 +1,17 @@
 import { z } from 'zod';
-import { id, label, requireThat, sources, status, type Plan, type Item, type Proposal } from './plan.js';
+import {
+  holdsPlace,
+  id,
+  label,
+  requireThat,
+  saveReply,
+  sources,
+  status,
+  type Item,
+  type Plan,
+  type Proposal,
+} from './plan.js';
+import { activityLabel, name, names, said } from './attention.js';
 import { expenseSchema, split, increases, validateShares } from './money.js';
 import type { Telemetry } from '../telemetry.js';
 import { sameSubject } from './subject.js';
@@ -45,7 +57,7 @@ function active(plan: Plan, activity: string) {
   const a = plan.activities[activity];
   requireThat(a, 'unknown_activity');
   requireThat(!Object.values(a.attendance).some((v) => v.disputed), 'resolve_attendance_first', 409);
-  return new Set(Object.keys(a.attendance).filter((key) => a.attendance[key]!.status === 'confirmed'));
+  return new Set(Object.keys(a.attendance).filter((key) => holdsPlace(a.attendance[key])));
 }
 function once(seen: Set<string>, key: string) {
   requireThat(!seen.has(key), 'duplicate_change');
@@ -61,6 +73,8 @@ export function simulate(plan: Plan, input: Preview, trace?: Telemetry) {
   const impact = new Map<string, Set<string>>();
   const warnings: string[] = [];
   const costs = input.changes.filter((c) => c.kind === 'split');
+  // People who share a bill that is split again only because the roster changed.
+  const sharing = new Map<string, string[]>();
   tool(trace, 'simulate_change', () => {
     for (const c of input.changes) {
       if (c.kind === 'attendance') {
@@ -70,8 +84,22 @@ export function simulate(plan: Plan, input: Preview, trace?: Telemetry) {
         const after = impact.get(a.id) ?? active(plan, a.id);
         if (c.after === 'confirmed') after.add(c.person);
         else after.delete(c.person);
-        const before = a.attendance[c.person]?.status;
-        requireThat(before !== c.after, 'unchanged_attendance');
+        const last = a.attendance[c.person],
+          before = last?.status;
+        requireThat(before !== c.after || last?.reconfirm, 'unchanged_attendance');
+        const who = name(plan, c.person);
+        if (last?.reconfirm && c.after === 'confirmed')
+          warnings.push(
+            activityLabel(plan, a.id) +
+              ` changed after ${who} said yes. Make sure this answer is about the new details.`,
+          );
+        else if (last?.actor === c.person && before !== c.after)
+          warnings.push(
+            (last.reconfirm
+              ? `${who} said yes before ${activityLabel(plan, a.id)} changed.`
+              : `${who} answered “${said[last.status]}” for ${activityLabel(plan, a.id)}.`) +
+              ` Check with ${who} before you change that.`,
+          );
         impact.set(a.id, after);
         rows.push({ ...c, before, version: a.version, rosterVersion: a.rosterVersion, required: [c.person] });
       } else if (c.kind === 'task') {
@@ -89,11 +117,38 @@ export function simulate(plan: Plan, input: Preview, trace?: Telemetry) {
       }
     }
     for (const e of Object.values(plan.expenses)) {
-      if (!impact.has(e.activity) || costs.some((c) => c.expense === e.id)) continue;
-      if (!impact.get(e.activity)!.size) {
-        warnings.push('No remaining participants for ' + e.id + '. Existing charge stays agreed.');
+      const going = impact.get(e.activity);
+      if (!going || costs.some((c) => c.expense === e.id)) continue;
+      const replies = Object.fromEntries(
+        Object.entries(plan.activities[e.activity]!.attendance).map(([key, row]) => [key, row.status]),
+      );
+      for (const r of rows)
+        if (r.kind === 'attendance' && r.activity === e.activity) replies[r.person] = r.after;
+      const changed = (key: string) =>
+        rows.some((r) => r.kind === 'attendance' && r.activity === e.activity && r.person === key);
+      // People leave a bill when they say no, not because someone else answered
+      // first. Whoever has not replied yet keeps the share they agreed to.
+      const paying = Object.keys(e.shares).filter((key) => e.shares[key]);
+      const next = [
+        ...paying.filter((key) => going.has(key) || (!changed(key) && replies[key] !== 'cancelled')),
+        ...[...going].filter((key) => changed(key) && !paying.includes(key)),
+      ];
+      if (!next.length) {
+        warnings.push(`Nobody is left to share ${e.title}. The agreed shares stay until you change them.`);
         continue;
       }
+      // Someone chose these amounts. An equal split would silently undo that.
+      const amounts = paying.map((key) => e.shares[key]!);
+      if (Math.max(...amounts) - Math.min(...amounts) > 1) {
+        warnings.push(`${e.title} has custom shares. Choose the new shares yourself.`);
+        continue;
+      }
+      const outside = [...going].filter((key) => !next.includes(key));
+      if (outside.length && ![...going].some((key) => plan.participants[key]?.host))
+        warnings.push(
+          `${names(plan, outside)} ${outside.length > 1 ? 'are' : 'is'} going but ${outside.length > 1 ? 'have' : 'has'} no share of ${e.title}. Split it equally to include everyone.`,
+        );
+      sharing.set(e.id, next);
       costs.push({ kind: 'split', expense: e.id });
     }
     for (const t of Object.values(plan.tasks))
@@ -103,7 +158,7 @@ export function simulate(plan: Plan, input: Preview, trace?: Telemetry) {
         !impact.get(t.activity)!.has(t.owner) &&
         !seen.has('task:' + t.id)
       )
-        warnings.push('Review owner of ' + t.id + '.');
+        warnings.push(`${name(plan, t.owner)} is responsible for ${t.title}. Choose a new owner if needed.`);
   });
   tool(trace, 'calculate_expenses', () => {
     for (const c of costs) {
@@ -114,15 +169,34 @@ export function simulate(plan: Plan, input: Preview, trace?: Telemetry) {
       const e = old ?? c.create!;
       const total = c.newTotal === undefined ? e.total : expenseSchema.shape.total.parse(c.newTotal);
       const a = plan.activities[e.activity];
-      const people = impact.get(e.activity) ?? active(plan, e.activity);
+      const going = impact.get(e.activity) ?? active(plan, e.activity);
+      const people = sharing.get(c.expense) ?? [...going];
       requireThat(plan.participants[e.payer] && a, 'unknown_payer');
-      if (!c.shares && [...people].some((key) => plan.participants[key]?.host)) {
+      if (!c.shares && [...going].some((key) => plan.participants[key]?.host)) {
         if (input.changes.includes(c)) requireThat(false, 'guest_shares_require_review');
-        warnings.push('Choose guest shares explicitly for ' + c.expense + '.');
+        warnings.push(`A guest is going. Choose the shares for ${e.title} yourself.`);
         continue;
       }
-      requireThat(c.shares ? Object.keys(c.shares).length : people.size, 'empty_contributors');
-      const after = c.shares ?? split(total, [...people]);
+      requireThat(c.shares ? Object.keys(c.shares).length : people.length, 'empty_contributors');
+      const after = c.shares ?? split(total, people);
+      // An equal split on request counts everybody who is going. Say whom it changes.
+      if (old && !c.shares && !sharing.has(c.expense)) {
+        const paying = Object.keys(old.shares).filter((key) => old.shares[key]);
+        const amounts = paying.map((key) => old.shares[key]!);
+        const leaves = (key: string) =>
+          input.changes.some(
+            (x) => x.kind === 'attendance' && x.activity === e.activity && x.person === key && x.after === 'cancelled',
+          );
+        const out = paying.filter(
+          (key) => !going.has(key) && a!.attendance[key]?.status !== 'cancelled' && !leaves(key),
+        );
+        if (Math.max(...amounts) - Math.min(...amounts) > 1)
+          warnings.push(`${e.title} had custom shares. This split makes them equal.`);
+        if (out.length)
+          warnings.push(
+            `${names(plan, out)} ${out.length > 1 ? 'have' : 'has'} not said yes to ${activityLabel(plan, e.activity)}, so this split leaves ${out.length > 1 ? 'them' : names(plan, out)} out.`,
+          );
+      }
       requireThat(
         Object.keys(after).every((key) => Object.hasOwn(plan.participants, key)),
         'unknown_contributor',
@@ -135,6 +209,11 @@ export function simulate(plan: Plan, input: Preview, trace?: Telemetry) {
         // A lower bill can still increase someone's share. Only a pure reduction reaches here.
         requireThat(total < old.total, 'invalid_reduction');
         required.push('organizer');
+        // The payer decides nothing here, but is owed less than before.
+        if (total - (after[e.payer] ?? 0) < old.total - (before[e.payer] ?? 0))
+          warnings.push(
+            `${name(plan, e.payer)} paid for ${e.title} and will get less back. Tell ${name(plan, e.payer)}.`,
+          );
       }
       rows.push({
         kind: 'split',
@@ -154,6 +233,21 @@ export function simulate(plan: Plan, input: Preview, trace?: Telemetry) {
       });
     }
   });
+  // One of the people without a clear yes may still answer no. Say so.
+  for (const item of rows) {
+    if (item.kind !== 'split') continue;
+    const roster = plan.activities[item.activity]!.attendance;
+    const open = Object.keys(item.after).filter(
+      (key) =>
+        item.after[key] &&
+        !(roster[key]?.status === 'confirmed' || roster[key]?.status === 'cancelled') &&
+        !rows.some((r) => r.kind === 'attendance' && r.activity === item.activity && r.person === key),
+    );
+    if (open.length)
+      warnings.push(
+        `${names(plan, open)} ${open.length > 1 ? 'have' : 'has'} not confirmed ${activityLabel(plan, item.activity)} yet. The new split of ${item.title} still counts them.`,
+      );
+  }
   return tool(trace, 'request_approval', () => ({
     revision: plan.revision,
     warnings,
@@ -239,6 +333,12 @@ export function requiresVerification(item: Item): boolean {
     )
   );
 }
+/** The person's own reply that an organizer would replace by accepting this proposal. */
+export function overruled(plan: Plan, item: Item) {
+  if (item.kind !== 'attendance') return;
+  const row = plan.activities[item.activity]?.attendance[item.person];
+  return row?.actor === item.person && !row.reconfirm && row.status !== item.after ? row.status : undefined;
+}
 export function openProposal(plan: Plan, key: string, version: number, actor: string, amount?: number) {
   invalidate(plan);
   const p = plan.proposals.find((p) => p.id === key);
@@ -266,9 +366,16 @@ export function decide(
   at: string,
   amount?: number,
   verifiedAt?: string,
+  resolve = false,
 ) {
   const p = openProposal(plan, id, version, actor, amount),
     i = p.item;
+  // An organizer may know better, but must see that the person said otherwise.
+  requireThat(
+    !accept || actor !== 'organizer' || resolve || !overruled(plan, i),
+    'review_direct_reply',
+    409,
+  );
   const verify = requiresVerification(i);
   if (verify) requireThat(verifiedAt, 'verification_required', 403);
   p.votes.push({
@@ -279,14 +386,16 @@ export function decide(
   });
   if (!accept) p.state = 'declined';
   else if (i.kind === 'attendance') {
-    const a = plan.activities[i.activity]!;
-    a.attendance[i.person] = {
+    const a = plan.activities[i.activity]!,
+      roster = a.rosterVersion;
+    p.state = 'applied';
+    saveReply(plan, i.activity, i.person, {
       actor,
       status: i.after,
       sources: [...new Set([...(a.attendance[i.person]?.sources ?? []), ...p.sources])],
-    };
-    a.rosterVersion++;
-    p.state = 'applied';
+    });
+    // A cost change that depends on this reply expects exactly one new version.
+    if (plan.proposals.some((x) => x.dependencies.includes(p.id))) a.rosterVersion = roster + 1;
   } else if (i.kind === 'task') {
     const t = plan.tasks[i.task]!;
     t.owner = i.after;

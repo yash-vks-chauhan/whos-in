@@ -54,7 +54,7 @@ test('a different trip, names, nights and task title use the actual plan records
 test('two people leaving the trip recomputes the hotel and cab with separate dependencies', () => {
   const r = response('What if Aman and Neha drop out of the trip?');
   expect(r.changes).toHaveLength(6);
-  expect(r.preview.warnings).toContain('Review owner of checkin.');
+  expect(r.preview.warnings).toContain('Aman is responsible for Check-in. Choose a new owner if needed.');
   const expenses = r.preview.items.filter((i) => i.item.kind === 'split');
   expect(expenses).toHaveLength(2);
   for (const { item, dependsOn } of expenses) {
@@ -127,6 +127,93 @@ test('ambiguous names, other Friday plans, unconfirmed guests and disputed atten
     edit(p);
     expect(ask(p, prompt)).toMatchObject({ clarification: true });
   }
+});
+
+const aman = (activity: string, after: 'cancelled' | 'confirmed' = 'cancelled') => ({
+  kind: 'attendance',
+  person: 'aman',
+  activity,
+  after,
+});
+const checkin = { kind: 'task', task: 'checkin', after: 'priya' };
+test.each([
+  ['Priya checks us in on Friday and Aman skips Friday', [checkin, aman('fri')]],
+  ['Priya takes over check-in and Aman comes Saturday', [checkin, aman('fri')]],
+  ['Aman doesn’t come on Friday', [aman('fri')]],
+  ["Aman can't make it on Friday", [aman('fri')]],
+  ['Aman is not coming on Friday', [aman('fri')]],
+  ['Aman skips the Friday night hotel', [aman('fri')]],
+  ['Aman skips 15 January', [aman('fri')]],
+  ['Aman skips Friday and Saturday', [aman('fri'), aman('sat')]],
+  ['Aman skips both hotels', [aman('fri'), aman('sat')]],
+  ['Aman skips both nights', [aman('fri'), aman('sat')]],
+  ['Aman skips Friday, and cancels the cab', [aman('fri'), aman('ride')]],
+  ['Aman skips the weekend', [aman('fri'), aman('sat'), aman('ride')]],
+  ['Aman, Neha and Priya skip Friday', ['aman', 'neha', 'priya'].map((person) => ({ ...aman('fri'), person }))],
+])('reads the natural wording “%s”', (q, changes) => {
+  expect(response('What if ' + q + '?').changes).toEqual(changes);
+});
+
+test.each([
+  ['Vikram skips Friday', 'I can’t find “Vikram” in this plan.'],
+  ['Aman skips Monday', 'I can’t find “Monday” in this plan.'],
+  ['Aman skips dinner on Friday', 'I can’t find “dinner on Friday” in this plan.'],
+  ['Aman skips the hotel', '“the hotel” matches Friday hotel and Saturday hotel. Name one of them.'],
+  ['Aman takes over check-in', 'Aman already has Check-in.'],
+  ['Priya takes over cooking', 'I can’t find the task “cooking”.'],
+  ['Aman comes on Friday', 'Aman is already going to Friday hotel. Name the activity that Aman would skip.'],
+  // He may still be there on Friday, so this is not the same as skipping it.
+  ['Aman leaves Friday', 'Does Aman skip that day or travel home on it?'],
+  ['Aman never skips Friday', 'For example: “What if Aman skips Friday hotel?”'],
+  ['nobody skips Friday', 'For example: “What if Aman skips Friday hotel?”'],
+])('says what is unclear about “%s”', (q, reason) => {
+  const r = ask(goa('trip'), 'What if ' + q + '?');
+  expect(r).toMatchObject({ clarification: true });
+  expect(r.answer).toContain(reason);
+});
+
+test('days come from saved dates, first names are enough and a declined place can be filled again', () => {
+  const p = goa('trip');
+  p.participants.aman!.name = 'Zoë Lee';
+  p.activities.fri!.title = 'Hotel night 1';
+  p.activities.sat!.title = 'Hotel night 2';
+  for (const q of ['Zoe comes Saturday', 'Zoë skips Friday', 'Zoe Lee skips hotel night 1'])
+    expect(response('What if ' + q + '?', p).changes).toEqual([aman('fri')]);
+  p.activities.fri!.attendance.aman!.status = 'cancelled';
+  expect(ask(p, 'What if Zoe skips Friday?').answer).toBe('Zoë Lee is already not going to Hotel night 1.');
+  const back = response('What if Zoe comes back on Friday?', p);
+  expect(back.changes).toEqual([aman('fri', 'confirmed')]);
+  expect(back.answer).toContain('Zoë Lee would join Hotel night 1.');
+  addPerson(p, { id: 'other', name: 'Zoe Khan' });
+  expect(ask(p, 'What if Zoe skips Saturday?').answer).toBe(
+    'Do you mean Zoë Lee or Zoe Khan? Use the full name.',
+  );
+  expect(response('What if Zoe Lee skips Saturday?', p).changes).toEqual([aman('sat')]);
+});
+
+test('guests, conflicts and other plans on the missed day are named instead of guessed', () => {
+  const p = goa('trip');
+  addPerson(p, { id: 'guest', name: 'Zoya', host: 'aman' });
+  p.activities.fri!.attendance.guest = { status: 'confirmed', actor: 'organizer', sources: [] };
+  expect(ask(p, 'What if Aman skips Friday?').answer).toContain('Zoya is a guest of Aman.');
+  expect(response('What if Aman and Zoya skip Friday?', p).changes).toHaveLength(2);
+  expect(response('What if Aman’s guest skips Friday?', p).changes).toMatchObject([{ person: 'guest' }]);
+  const other = response('What if Neha skips Friday?', p);
+  expect(other.preview.warnings).toEqual(['A guest is going. Choose the shares for Friday hotel yourself.']);
+
+  const c = goa('trip');
+  c.activities.fri!.attendance.rahul!.disputed = 'cancelled';
+  expect(ask(c, 'What if Aman skips Friday?').answer).toBe(
+    'Rahul has two different replies for Friday hotel. Resolve them first.',
+  );
+  expect(response('What if Aman skips the cab?', c).changes).toEqual([aman('ride')]);
+
+  const d = goa('trip');
+  addActivity(d, { id: 'dinner', title: 'Dinner', date: '2027-01-15' });
+  expect(ask(d, 'What if Aman comes Saturday?').answer).toContain(
+    'Aman may also miss Dinner. Name every activity that Aman skips',
+  );
+  expect(response('What if Aman skips Friday hotel and dinner?', d).changes).toEqual([aman('fri'), aman('dinner')]);
 });
 
 test('organizer-only preview expires on an actual roster edit and cannot be shared', async () => {

@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, test } from 'vitest';
+import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { route } from '../api/index.js';
 import { loadChat } from '../src/runtime.js';
@@ -9,7 +9,7 @@ import { checkTrace, score } from '../src/score.js';
 import { suite, assess } from '../bench/cases.js';
 import { Access, token } from '../src/server/auth.js';
 import { database, type Store } from '../src/server/db.js';
-import { admit, demoLifetime } from '../src/server/public-demo.js';
+import { admit, demoLifetime, demoOnly } from '../src/server/public-demo.js';
 import { createApi } from '../src/server/api.js';
 
 const base = 'https://example.invalid';
@@ -147,6 +147,47 @@ test('reject oversized streams before reading the rest, corrupted JSON and wrong
   expect((await post('{"__proto__":{}}')).status).toBe(400);
   expect((await post('{}', 'text/plain')).status).toBe(415);
 });
+test('HEAD gives the status and headers of GET without the content', async () => {
+  for (const path of ['/', '/api/replay', '/api/replay/pottery', '/api/replay/hotel?room=1.4', '/api/replay/other']) {
+    const [full, short] = [await get(path), await route(new Request(base + path, { method: 'HEAD' }))];
+    expect(short.status).toBe(full.status);
+    expect([...short.headers]).toEqual([...full.headers]);
+    expect(await short.text()).toBe('');
+  }
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
+test('the hosted function opens only with a clear yes or no', async () => {
+  for (const value of ['yes', ' Yes', 'YES\n', 'true', 'True ']) expect(demoOnly(value)).toBe(true);
+  for (const value of ['no', 'NO\r\n', 'false']) expect(demoOnly(value)).toBe(false);
+  for (const value of [undefined, '', ' ', 'y', '1', 'yes please', '"yes"', 'on']) expect(demoOnly(value)).toBeUndefined();
+  // Nothing listens here. Only the private API tries to reach its database for a sign-in.
+  vi.stubEnv('DATABASE_URL', 'postgres://planner@127.0.0.1:1/plans');
+  vi.stubEnv('ACCESS_SECRET', token());
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const ask = async (value: string | undefined, path = '/api/auth/start') => {
+    vi.stubEnv('API_DEMO_ONLY', value);
+    vi.resetModules();
+    const { default: hosted } = await import('../api/index.js');
+    const request = path.includes('auth')
+      ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"email":"a@example.invalid"}' }
+      : {};
+    const response = await hosted.fetch(new Request(base + path, request));
+    return [response.status, (await response.json()).error];
+  };
+  for (const value of ['yes', 'YES\n', 'true']) expect(await ask(value)).toEqual([404, 'demo_operation_unavailable']);
+  expect(await ask('no')).toEqual([503, 'service_unavailable']);
+  log.mockClear();
+  for (const value of [undefined, 'yes please']) {
+    expect(await ask(value)).toEqual([503, 'configure_demo_only']);
+    expect(await ask(value, '/api/health')).toEqual([503, 'configure_demo_only']);
+    expect(await ask(value, '/api/replay')).toEqual([200, undefined]);
+  }
+  expect(log.mock.calls).toEqual(Array(4).fill(['Set API_DEMO_ONLY to yes or no. The API stays closed until then.']));
+}, 30000);
 
 let db: Store;
 beforeAll(async () => {
@@ -236,3 +277,94 @@ test('isolate two public visitors, reset one, expire all its links and remove on
     (await normal({ method: 'GET', path: '/api/plans/' + privateDemo.id, bearer: privateDemo.token })).status,
   ).toBe(200);
 });
+test('the organizer of a public trip can settle two different replies', async () => {
+  const api = createApi(db, { secret: token(), publicDemo: true });
+  const send = async (path: string, bearer?: string, body?: unknown) =>
+    (await api({ method: body ? 'POST' : 'GET', path: '/api/' + path, bearer, body, operation: randomUUID() })) as {
+      status: number;
+      data: any;
+    };
+  const trip = (await send('demos', undefined, {})).data;
+  const page = 'plans/' + trip.id;
+  const link = (await send(page + '/links', trip.token, { person: 'neha' })).data.token;
+  const friday = (await send('participant', link)).data.activities.find((a: any) => a.id === 'fri');
+  const { version, rosterVersion } = friday;
+  const items = [{ activity: 'fri', version, rosterVersion, status: 'cancelled' }];
+  expect((await send('participant/response', link, { kind: 'attendance', items })).status).toBe(200);
+  const preview = async () => {
+    const { plan } = (await send(page, trip.token)).data;
+    return send(page + '/simulate', trip.token, {
+      revision: plan.revision,
+      changes: [{ kind: 'attendance', activity: 'fri', person: 'aman', after: 'cancelled' }],
+    });
+  };
+  expect(await preview()).toEqual({ status: 409, data: { error: 'resolve_attendance_first' } });
+  const settle = { activity: 'fri', person: 'neha', status: 'cancelled', revision: 3 };
+  expect((await send(page + '/attendance', trip.token, settle)).status).toBe(409);
+  expect((await send(page + '/attendance', trip.token, { ...settle, resolve: true })).status).toBe(200);
+  const { neha } = (await send(page, trip.token)).data.plan.activities.fri.attendance;
+  expect(neha.status).toBe('cancelled');
+  expect(neha).not.toHaveProperty('disputed');
+  expect((await preview()).status).toBe(200);
+  // Another visitor cannot use this action on the trip.
+  const other = (await send('demos', undefined, {})).data;
+  expect((await send(page + '/attendance', other.token, { ...settle, revision: 4, resolve: true })).status).toBe(404);
+});
+test('one visitor gets ten open trips, an IPv6 network counts once, and logging out frees a place', async () => {
+  const store = await database();
+  try {
+    let now = 300000;
+    const api = createApi(store, { secret: token(), now: () => now, publicDemo: true });
+    const send = async (path: string, address: string, bearer?: string, method = 'GET', body?: unknown) =>
+      (await api({ method, path: '/api/' + path, bearer, body, operation: randomUUID(), address })) as {
+        status: number;
+        data: any;
+      };
+    const open = (address: string) => {
+      // Stay below the limit of six new trips a minute.
+      now += 15000;
+      return send('demos', address, undefined, 'POST');
+    };
+    const full = { status: 429, data: { error: 'too_many_demos' } };
+    const home = '198.51.100.20';
+    const trips = [];
+    for (let n = 0; n < 10; n++) trips.push((await open(home)).data);
+    expect(await open(home)).toEqual(full);
+    expect(await open('::ffff:' + home)).toEqual(full);
+    const network = ['::1', '::2', ':ffff::3', ':a:b:c:d', '::5', '::6', '::7', '::8', '::9', '::a'];
+    for (const end of network) expect((await open('2001:db8:1:2' + end)).status).toBe(200);
+    expect(await open('2001:db8:1:2::b')).toEqual(full);
+    expect((await open('2001:db8:1:3::1')).status).toBe(200);
+    const owners = await store.transaction((sql) => sql.rows<{ owner_id: string }>('select owner_id from whos.plans'));
+    expect(owners).toHaveLength(21);
+    expect(JSON.stringify(owners)).not.toMatch(/198\.51|2001/);
+
+    const page = 'plans/' + trips[0].id;
+    const link = (await send(page + '/links', home, trips[0].token, 'POST', { person: 'neha' })).data.token;
+    expect((await send('participant', home, link)).status).toBe(200);
+    // Leaving through a personal link only closes that link.
+    const second = (await send(page + '/links', home, trips[0].token, 'POST', { person: 'priya' })).data.token;
+    expect((await send('logout', home, second, 'POST')).status).toBe(200);
+    expect(await open(home)).toEqual(full);
+    expect((await send('logout', home, trips[0].token, 'POST')).status).toBe(200);
+    expect((await send('participant', home, link)).status).toBe(401);
+    expect((await send('plans/' + trips[1].id, home, trips[1].token)).status).toBe(200);
+    expect((await open(home)).status).toBe(200);
+    expect(await open(home)).toEqual(full);
+    now += demoLifetime;
+    expect((await open(home)).status).toBe(200);
+  } finally {
+    await store.close();
+  }
+}, 30000);
+test('the public demo stops at 64 open trips for everybody', async () => {
+  const store = await database();
+  try {
+    const api = createApi(store, { secret: token(), publicDemo: true });
+    const open = (n: number) => api({ method: 'POST', path: '/api/demos', address: '203.0.113.' + n });
+    for (let n = 0; n < 64; n++) expect((await open(n)).status).toBe(200);
+    expect(await open(64)).toEqual({ status: 429, data: { error: 'demo_busy_use_replay' } });
+  } finally {
+    await store.close();
+  }
+}, 30000);

@@ -1,8 +1,14 @@
 import type { SQL, Store } from './db.js';
-import type { Access } from './auth.js';
+import { visitor, type Access } from './auth.js';
 import { requireThat } from '../domain/plan.js';
 
 export const demoLifetime = 2 * 60 * 60 * 1000;
+
+/** Reads the API_DEMO_ONLY setting. Anything but a clear yes or no is undefined and must keep a public site closed. */
+export function demoOnly(value: string | undefined) {
+  const word = value?.trim().toLowerCase();
+  return word === 'yes' || word === 'true' ? true : word === 'no' || word === 'false' ? false : undefined;
+}
 
 // Only an isolated trip, its participants and their approvals. A public deployment
 // cannot sign in, store chat excerpts, resolve contacts, upload files or call AI.
@@ -11,7 +17,7 @@ export function publicOperation(method: string, path: string) {
   if (method === 'DELETE') return /^\/api\/plans\/[\w-]+\/links\/[\w-]+$/.test(path);
   return (
     method === 'POST' &&
-    /^\/api\/(?:demos|logout|plans\/[\w-]+\/(?:ask|simulate|proposals|links|reset)|verification\/(?:start|confirm)|proposals\/[\w-]+\/decisions|participant\/response)$/.test(
+    /^\/api\/(?:demos|logout|plans\/[\w-]+\/(?:ask|simulate|proposals|dismiss|attendance|links|reset)|verification\/(?:start|confirm)|proposals\/[\w-]+\/decisions|participant\/response)$/.test(
       path,
     )
   );
@@ -22,7 +28,7 @@ export async function admit(db: Store, auth: Access, address: string, path: stri
   const end = (Math.floor(now / 60000) + 1) * 60000;
   const cost = path === '/api/demos' ? 'new' : /\/(?:start|analyze|vision)$/.test(path) ? 'slow' : 'normal';
   // Rotate even the keyed digest every minute. Commit failed attempts too.
-  const bucket = auth.digest('rate', end, cost, address);
+  const bucket = auth.digest('rate', end, cost, visitor(address));
   const maximum = cost === 'new' ? 6 : cost === 'slow' ? 20 : 240;
   return db.transaction(async (sql) => {
     const count = await sql.one<{ hits: number }>(
@@ -37,7 +43,8 @@ export async function admit(db: Store, auth: Access, address: string, path: stri
   });
 }
 
-export async function reserveDemo(sql: SQL, now: number) {
+/** The owner of a new public trip starts with this keyed digest, so that a visitor's open trips can be counted. */
+export async function reserveDemo(sql: SQL, now: number, guest: string) {
   // Serialize admission and cleanup across function instances, not ordinary reads.
   await sql.rows('select pg_advisory_xact_lock(1521310789)');
   await sql.rows(
@@ -46,9 +53,13 @@ export async function reserveDemo(sql: SQL, now: number) {
   ) delete from whos.sessions where owner_id in (select owner_id from expired)`,
     [now],
   );
-  const count = await sql.one<{ total: string }>(
-    'select count(*) as total from whos.plans where demo_ends is not null',
+  const open = await sql.one<{ all: string; own: string }>(
+    `select count(*) as all, count(*) filter (where starts_with(owner_id,$1)) as own
+    from whos.plans where demo_ends is not null`,
+    [guest],
   );
-  requireThat(count && Number(count.total) < 64, 'demo_busy_use_replay', 429);
+  // Every new tab opens a trip, and a whole office can share one address.
+  requireThat(open && Number(open.own) < 10, 'too_many_demos', 429);
+  requireThat(Number(open.all) < 64, 'demo_busy_use_replay', 429);
   return now + demoLifetime;
 }

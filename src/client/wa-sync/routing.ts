@@ -20,6 +20,7 @@ export type Envelope = {
   body: string;
   hasQuotedMsg?: boolean;
   protocolMessageKey?: MessageKey;
+  latestEditSenderTimestampMs?: number;
   rawData?: object;
 };
 export type EventType = 'create' | 'edit' | 'delete' | 'history';
@@ -32,6 +33,16 @@ export const groupId = (v?: string): v is string =>
   typeof v === 'string' && /^\d{1,40}(?:-\d{1,40})?@g\.us$/.test(v);
 export const personId = (v?: string): v is string =>
   typeof v === 'string' && /^\d{1,40}(?::\d+)?@(?:c\.us|lid)$/.test(v);
+// An ID can also name the device: 1234:2@c.us.
+const base = (id: string) => id.replace(/:\d+@/, '@');
+/** Is this account among these people? Undefined when WhatsApp does not say it clearly. */
+export function includesSelf(self: string, people: (Wid | undefined)[]) {
+  const ids = people.map(jid);
+  if (ids.some((id) => personId(id) && base(id) === base(self))) return true;
+  // Newer IDs (LID) cannot be compared with a phone number.
+  const clear = ids.every((id) => personId(id) && id.split('@')[1] === self.split('@')[1]);
+  return clear && ids.length ? false : undefined;
+}
 const stanza = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9_-]{1,256}$/.test(v);
 
 export function route(m: Envelope) {
@@ -42,6 +53,9 @@ export function route(m: Envelope) {
   if (opposite && opposite !== remote && !personId(opposite)) return;
   return remote;
 }
+/** A poll from a selected group. Only text is saved. */
+export const isPoll = (m: Envelope, remote: string, since: number) =>
+  route(m) === remote && stanza(m.id.id) && m.type === 'poll_creation' && m.timestamp >= since;
 
 export function ingest(
   m: Envelope,
@@ -86,9 +100,11 @@ export function ingest(
       : m.hasQuotedMsg || quoted
         ? 'missing'
         : undefined;
+  const at = m.latestEditSenderTimestampMs;
+  const edited = Number.isSafeInteger(at) ? at : undefined;
   return store.put(
     group,
-    { id, author: consent.key(group, 'sender', sender), timestamp: m.timestamp, text, parent },
+    { id, author: consent.key(group, 'sender', sender), timestamp: m.timestamp, text, parent, edited },
     event,
   );
 }

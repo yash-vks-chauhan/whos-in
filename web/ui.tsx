@@ -1,23 +1,47 @@
-import { createContext,useContext,useEffect,useRef,useState,type ReactNode,type ComponentProps,type FormEvent } from 'react';
+import { createContext,useContext,useEffect,useRef,useState,type ReactNode,type ComponentProps,type FormEvent,type RefObject } from 'react';
 import { Check, CircleAlert, ChevronRight, LoaderCircle, X, type LucideIcon } from 'lucide-react';
 import { errorText,type Snapshot,type Plan,type WebMode,type Session,type Hotel,type Method } from './api.js';
+import { useLayer,type Show } from './layer.js';
 
 export const sections=['Overview','Itinerary','People','Expenses','Decisions'] as const;
 export type Section=typeof sections[number];
-export type Show=(content:ReactNode,options?:{wide?:boolean;drawer?:boolean})=>void;
 export type Workspace={
   config:WebMode;session:Session; data:Snapshot; plan:Plan; hotel?:Hotel; section:Section;
-  show:Show; close:()=>void; visit:(section:Section)=>void; changePlan:(id:string)=>void;
+  show:Show;
+  /** Closes every open window. */
+  close:()=>void;
+  /** Closes only this window. A window that was kept below comes back. */
+  back:()=>void;
+  visit:(section:Section)=>void; changePlan:(id:string)=>void;
   refresh:()=>Promise<void>; notify:(message:string)=>void; logout:()=>void;
   asGuest:(token:string)=>void; trace:()=>void; dismissSample:()=>void;sample:boolean;canReviewSample:boolean;
   query:<T>(path:string,body?:unknown,signal?:AbortSignal)=>Promise<T>;
   write:<T=Record<string,unknown>>(path:string,body?:unknown,method?:Method)=>Promise<T>;
 };
 export const Context=createContext<Workspace|null>(null);
-export function usePlan(){
+export function usePlan():Workspace{
   const value=useContext(Context);
+  const layer=useLayer();
   if(!value)throw Error('Missing active plan.');
-  return value;
+  if(!layer)return value;
+  // Work that ends after its window was closed must not touch the window that is open now.
+  return {...value,show:layer.show,close:layer.close,back:layer.back,
+    visit:section=>{if(layer.open())value.visit(section)},
+    changePlan:id=>{if(layer.open())value.changePlan(id)}};
+}
+
+/**
+ * A pressed button can disappear with its row, and a window can close after its button is gone.
+ * The keyboard then continues here and not at the top of the page. Use the result as onFocus.
+ */
+export function useKeptFocus(fallback:RefObject<HTMLElement|null>){
+  const last=useRef<Element>(null);
+  useEffect(()=>{
+    if(!last.current||last.current.isConnected||document.querySelector('dialog[open]'))return;
+    last.current=null;
+    if(document.activeElement===document.body)fallback.current?.focus({preventScroll:true});
+  });
+  return (e:{target:Element})=>{last.current=e.target};
 }
 
 export function useAction(){
@@ -51,10 +75,11 @@ export function Brand({onClick}:{onClick?:()=>void}){
   return onClick?<button className="brand" onClick={onClick} aria-label="Who’s In? Home">{content}</button>:<span className="brand">{content}</span>;
 }
 
-export function Button({className='',tone='outline',size='md',busy,children,type='button',...props}:
+export function Button({className='',tone='outline',size='md',busy,children,type='button',onClick,...props}:
   ComponentProps<'button'>&{tone?:'primary'|'outline'|'plain'|'ink'|'danger'|'subtle'|'soft';size?:'sm'|'md'|'lg';busy?:boolean}){
-  return <button {...props} type={type} disabled={!!busy||props.disabled} aria-busy={busy||undefined}
-      className={`btn ${tone} ${size} ${className}`}>
+  // A busy button keeps the keyboard focus, so it is not disabled. It only ignores a press.
+  return <button {...props} type={type} aria-disabled={busy||undefined} aria-busy={busy||undefined}
+      onClick={e=>{if(busy)e.preventDefault();else onClick?.(e)}} className={`btn ${tone} ${size} ${className}`}>
     {busy?<LoaderCircle className="spin" aria-hidden="true" size={17}/>:null}{children}
   </button>;
 }
@@ -131,32 +156,18 @@ export function RowLink({icon:Icon,title,detail,onClick,children}:{icon?:LucideI
   return <button className="row-link" onClick={onClick}>{Icon&&<span className="tile"><Icon size={19}/></span>}
     <span className="grow"><b>{title}</b>{detail&&<small>{detail}</small>}</span>{children}<ChevronRight size={18}/></button>;
 }
-export type DialogState={node:ReactNode;wide?:boolean;drawer?:boolean;key:number};
-export function Dialog({state,dismiss}:{state:DialogState;dismiss:()=>void}){
-  const ref=useRef<HTMLDialogElement>(null);
-  useEffect(()=>{
-    const el=ref.current!;
-    const origin=document.activeElement;
-    el.showModal();
-    const target=el.querySelector<HTMLElement>('[data-focus]');
-    target?.focus();
-    return ()=>{
-      el.close();
-      if(origin instanceof HTMLElement && origin.isConnected)origin.focus({preventScroll:true});
-    };
-  },[]);
-  return <dialog ref={ref} className={state.drawer?'sheet':state.wide?'wide':''} aria-labelledby="dialog-title"
-    onCancel={e=>{e.preventDefault();dismiss()}} onClick={e=>{
-      if(e.target===e.currentTarget){
-        const box=e.currentTarget.getBoundingClientRect();
-        if(e.clientX<box.left||e.clientX>box.right||e.clientY<box.top||e.clientY>box.bottom)dismiss();
-      }
-    }}>
-    <div className="dialog-wrap"><IconButton label="Close" className="modal-x" icon={X} onClick={dismiss}/>{state.node}</div>
-  </dialog>;
-}
 export function DialogTitle({children,lead,mark}:{children:ReactNode;lead?:ReactNode;mark?:ReactNode}){
-  return <header className="dialog-title">{mark}<h2 id="dialog-title">{children}</h2>{lead&&<p>{lead}</p>}</header>;
+  const ref=useRef<HTMLHeadingElement>(null);
+  const id=useLayer()?.titleId??'dialog-title';
+  const box=()=>{const dialog=ref.current?.closest('dialog');return dialog?.open?dialog:undefined};
+  useEffect(()=>{box()?.scrollTo(0,0)},[]);
+  useEffect(()=>{
+    // The next step replaces the button that was pressed. Continue from its first field or its title.
+    const dialog=box(),active=document.activeElement;
+    if(dialog&&(!active||active===document.body||active===dialog))
+      (dialog.querySelector<HTMLElement>('[data-focus]')??ref.current)?.focus({preventScroll:true});
+  });
+  return <header className="dialog-title">{mark}<h2 id={id} ref={ref} tabIndex={-1}>{children}</h2>{lead&&<p>{lead}</p>}</header>;
 }
 export function Toast({message,close}:{message:string;close:()=>void}){
   useEffect(()=>{const id=setTimeout(close,4500);return()=>clearTimeout(id)},[message]);

@@ -7,12 +7,14 @@ import {
   writeFileSync,
   symlinkSync,
 } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
+import { pathToFileURL } from 'node:url';
+import { spawnSync } from 'node:child_process';
 import { test, expect } from 'vitest';
 import { summarizeHistoryTraces } from '../bench/history-traces.js';
 import { prepare, parseSource, preview, type Draft } from '../src/client/imports/index.js';
-import { analyzeHistory } from '../src/client/history/run.js';
+import { analyzeHistory, type HistoryReport } from '../src/client/history/run.js';
 import { checkpoints, memoryCheckpoints, safeRead } from '../src/client/history/checkpoints.js';
 import {
   diagnosticWriter,
@@ -77,6 +79,43 @@ function model(fn?: (data: Input, req: ModelRequest) => Proposal | void) {
   return { provider, calls };
 }
 const empty = { activities: [], updates: [] };
+
+// Dated messages: author, text, minutes after the start and the quoted message.
+function talk(...rows: [author: string, text: string, at: number, parent?: number][]) {
+  const records = rows.map(([author, text, at, parent], i) => ({
+    author,
+    text,
+    nativeId: String(i + 1),
+    at: new Date(Date.UTC(2026, 6, 1) + at * 60000).toISOString(),
+    ...(parent ? { parent: String(parent) } : {}),
+  }));
+  return prepare([{ platform: 'whatsapp', records, warnings: [] }]);
+}
+
+const van = {
+  title: 'Test',
+  participants: [{ id: 'guest', name: 'G' }],
+  activities: [{ id: 'ride', title: 'Van' }],
+};
+// Prepare the change for the first person of the first event in the report.
+function propose(draft: Draft, report: HistoryReport, choice: object = {}) {
+  const { id: invitation, people } = report.activities[0]!;
+  const { speaker, evidence, status } = people[0]!;
+  return historyProposal(draft, report, makePlan('trip', van), {
+    group,
+    report: report.fingerprint,
+    planId: 'trip',
+    revision: 1,
+    invitation,
+    speaker,
+    last: evidence.at(-1),
+    after: status,
+    activity: 'ride',
+    person: 'guest',
+    approve: true,
+    ...choice,
+  });
+}
 
 test.each([true, false])(
   'anonymous poll totals cannot invalidate or contaminate a checkpoint (poll is an invitation: %s)',
@@ -286,6 +325,111 @@ test('clipped results are split, fully rechecked and reused with no duplicate co
   const repeat = await analyzeHistory(d, { ...approve(d), provider: runner.provider, cache, diagnostic });
   expect(repeat.progress).toMatchObject({ attempts: 0, reused: 4, processed: 150 });
   expect(log).toHaveLength(7);
+});
+
+test('a wide window that passes over a group of sign-ups is read again in smaller parts', async () => {
+  const people = Array.from({ length: 5 }, (_, i): [string, string, number, number] => [
+    'Person ' + i,
+    'Count me in',
+    i + 1,
+    1,
+  ]);
+  const photos = Array.from({ length: 140 }, (_, i): [string, string, number] => ['Host', 'Hello', i + 9]);
+  const draft = talk(['Host', 'Who needs a van?', 0], ...people, ...photos);
+  const { provider } = model((rows) =>
+    rows.length > 100 ? { activities: [{ id: rows[0]!.id, label: 'Van' }], updates: [] } : undefined,
+  );
+  const out = await analyzeHistory(draft, { ...approve(draft), provider });
+  expect(Object.keys(out.progress.issues)).toEqual(['missed_burst']);
+  expect(out.activities[0]!.confirmedSpeakers).toBe(5);
+  expect(out.questions).toEqual([]);
+});
+
+const timeout = () => {
+  throw Error('Ollama timed out.');
+};
+const trouble = (fail: () => unknown) =>
+  model((rows) => (rows.some((r) => r.text === 'Trouble') ? (fail() as Proposal) : undefined));
+
+test.each([
+  [
+    'runs out of room',
+    1,
+    () => {
+      throw new LocalModelLimit('generation');
+    },
+  ],
+  ['times out', 2, timeout],
+  ['is not a report', 2, () => 'No idea.'],
+  ['cites an unknown message', 2, () => ({ activities: [{ id: 'm999', label: 'Van' }], updates: [] })],
+])('a message whose answer %s is listed as unread and tried again later', async (_, retries, fail) => {
+  const d = lines(300),
+    cache = memoryCheckpoints(),
+    log: HistoryDiagnostic[] = [];
+  d.messages[149]!.text = 'Trouble';
+  const run = ({ provider }: ReturnType<typeof model>) =>
+    analyzeHistory(d, { ...approve(d), provider, cache, diagnostic: (r) => log.push(r) });
+  const first = await run(trouble(fail));
+  expect(first.progress).toMatchObject({ processed: 299, unread: 1, selected: 300 });
+  expect(first.questions).toEqual([{ row: 'r150', speaker: 'u2', reason: 'unread' }]);
+  expect(first.activities[0]?.people[0]).toMatchObject({
+    status: 'cancelled',
+    evidence: ['r1', 'r2', 'r300'],
+  });
+  expect(verifyHistory(d, first, group).body.questions).toEqual(first.questions);
+  expect(() => verifyHistory(d, { ...first, questions: [] }, group)).toThrow(/incomplete/);
+  const short = { ...first, progress: { ...first.progress, processed: 298 } };
+  expect(() => verifyHistory(d, short, group)).toThrow(/incomplete/);
+  const again = await run(trouble(fail));
+  expect(again.progress).toMatchObject({ attempts: retries, reused: first.progress.batches, unread: 1 });
+  expect(again.fingerprint).toBe(first.fingerprint);
+  const fixed = await run(model());
+  expect(fixed.progress).toMatchObject({ attempts: 1, processed: 300, unread: 0 });
+  expect(fixed.questions).toEqual([]);
+  const worked = log.filter((r) => r.outcome === 'ok').map((r) => r.trace);
+  expect(worked.sort()).toEqual([...fixed.traces].sort());
+});
+
+test('windows that time out are read in smaller parts, and an outage leaves no trace in saved work', async () => {
+  const d = lines(300);
+  const slow = model((rows) => (rows.length > 60 ? timeout() : undefined));
+  const cache = memoryCheckpoints();
+  const out = await analyzeHistory(d, { ...approve(d), provider: slow.provider, cache });
+  expect(out.progress).toMatchObject({ processed: 300, unread: 0 });
+  expect(Object.keys(out.progress.issues)).toEqual(['timeout']);
+  const again = await analyzeHistory(d, { ...approve(d), provider: slow.provider, cache });
+  expect(again.progress).toMatchObject({ attempts: 0, reused: out.progress.batches });
+
+  let calls = 0;
+  const outage = model(() => (++calls > 1 ? timeout() : undefined));
+  const saved = memoryCheckpoints();
+  await expect(analyzeHistory(d, { ...approve(d), provider: outage.provider, cache: saved })).rejects.toThrow(
+    /incomplete.*failed on 5 messages in a row, up to r\d+\. Finished windows are saved/,
+  );
+  const whole = await analyzeHistory(d, { ...approve(d), provider: model().provider, cache: saved });
+  expect(whole.progress).toMatchObject({ processed: 300, reused: 1, attempts: 1, batches: 2 });
+});
+
+test('a broken model stops the run early, but replies to one unread message never do', async () => {
+  const d = lines(300);
+  const broken = trouble(() => 'No idea.');
+  for (const m of d.messages) m.text = 'Trouble';
+  await expect(analyzeHistory(d, { ...approve(d), provider: broken.provider })).rejects.toThrow(
+    /failed on 20 messages in a row/,
+  );
+  expect(broken.calls.length).toBeLessThan(120);
+  const small = lines(3);
+  for (const m of small.messages) m.text = 'Trouble';
+  await expect(analyzeHistory(small, { ...approve(small), provider: broken.provider })).rejects.toThrow(
+    /could not read r1, r2, r3\./,
+  );
+
+  const thread = lines(90);
+  thread.messages[40]!.text = 'Trouble';
+  for (const m of thread.messages.slice(41, 71)) m.replyTo = 'r41';
+  const out = await analyzeHistory(thread, { ...approve(thread), provider: trouble(timeout).provider });
+  expect(out.progress).toMatchObject({ processed: 59, unread: 31 });
+  expect(out.activities[0]?.people[0]?.status).toBe('cancelled');
 });
 
 test('private diagnostics retain failure and recovery timings without storing a prompt or an error string', async () => {
@@ -608,6 +752,395 @@ test('higher guest counts are pending and cannot become automatic seats or a sha
   ).toThrow(/unverified/);
   expect(state.proposals).toEqual([]);
 });
+
+test('a reviewed question no longer blocks an earlier clear answer, guests and doubts about the order still do', async () => {
+  const reader = (guests = 0) =>
+    model((rows) => ({
+      activities: [{ id: 'm001', label: 'Van' }],
+      updates: [
+        { id: 'm002', activityId: 'm001', status: 'confirmed', guests },
+        ...rows
+          .filter((r) => r.text === 'Me')
+          .map((r) => ({ id: r.id, activityId: null, status: 'unclear' as const, guests: 0 })),
+      ],
+    })).provider;
+  const draft = talk(
+    ['Host', 'Who needs a van?', 0],
+    ['Asha', 'Count me in +1', 1, 1],
+    ['Host', 'Old photos, who wants the album?', 80000],
+    ['Asha', 'Me', 80001],
+    ['Asha', 'Me', 80002],
+  );
+  const report = await analyzeHistory(draft, { ...approve(draft), provider: reader() });
+  expect(new Set(report.questions.map((q) => q.row))).toEqual(new Set(['r4', 'r5']));
+  expect(() => propose(draft, report)).toThrow(
+    'Resolve questions about r4, r5 before proposing. If you have read these messages and they do not ' +
+      'change this decision, list them under reviewed in the choice file.',
+  );
+  expect(() => propose(draft, report, { reviewed: ['r4'] })).toThrow(/questions about r5 before/);
+  const change = propose(draft, report, { reviewed: ['r4', 'r5'] });
+  expect(change.request.changes).toEqual([
+    { kind: 'attendance', activity: 'ride', person: 'guest', after: 'confirmed' },
+  ]);
+  expect(change.request.proof).toHaveLength(2);
+  expect(() => propose(draft, report, { reviewed: ['Me'] })).toThrow();
+  expect(
+    historyPlan(draft, report, {
+      group,
+      report: report.fingerprint,
+      reviewed: ['r4', 'r5'],
+      title: 'Van',
+      participants: {},
+      activities: { r1: { id: 'ride', title: 'Van' } },
+    }).activities,
+  ).toHaveLength(1);
+
+  const party = await analyzeHistory(draft, { ...approve(draft), provider: reader(1) });
+  expect(party.questions).toContainEqual({ row: 'r2', speaker: 'u2', reason: 'guest_name' });
+  expect(() => propose(draft, party, { reviewed: ['r2', 'r4', 'r5'] })).toThrow(/unverified guests/);
+
+  draft.messages[1]!.at = new Date(Date.UTC(2026, 5, 1)).toISOString();
+  const order = await analyzeHistory(draft, { ...approve(draft), provider: reader() });
+  expect(() => propose(draft, order, { reviewed: ['r2', 'r4', 'r5'] })).toThrow(
+    /questions about the sender or the order of r2 in the draft/,
+  );
+});
+
+test.each([
+  { unread: 1, author: 'Asha', blocks: false },
+  { unread: 4, author: 'Dev', blocks: true },
+  { unread: 5, author: 'Dev', blocks: false },
+  { unread: 5, author: 'Asha', blocks: true },
+  { unread: 5, author: 'Dev', parent: 3, blocks: true },
+])('a proposal waits for an unread message near it: %o', async ({ unread, author, parent, blocks }) => {
+  const rows: Parameters<typeof talk> = [
+    ['Kim', 'Hello', 0],
+    ['Host', 'Who needs a van?', 1000],
+    ['Asha', 'Count me in', 1001, 2],
+    ['Kim', 'Hello', 1002],
+    ['Kim', 'Hello', 5000],
+  ];
+  rows[unread - 1] = [author, 'Trouble', rows[unread - 1]![2], parent];
+  const draft = talk(...rows);
+  const report = await analyzeHistory(draft, { ...approve(draft), provider: trouble(timeout).provider });
+  expect(report.questions).toEqual([expect.objectContaining({ row: 'r' + unread, reason: 'unread' })]);
+  if (blocks)
+    expect(() => propose(draft, report)).toThrow('The local model could not read r' + unread + '. ');
+  expect(propose(draft, report, blocks ? { reviewed: ['r' + unread] } : {}).request.proof).toHaveLength(2);
+});
+
+test('a cancellation typed days later without a reply waits for the organizer', async () => {
+  const photos = Array.from({ length: 200 }, (_, i): [string, string, number] => [
+    'Host',
+    'Nice photo',
+    i * 90 + 9,
+  ]);
+  const draft = talk(
+    ['Host', 'Who needs a van on Saturday 21 Nov?', 0],
+    ['Asha', 'Count me in', 1, 1],
+    ['Dev', 'Count me in', 2, 1],
+    ...photos,
+    ['Asha', "Can't make it on Saturday, sorry", 20000],
+  );
+  const report = await analyzeHistory(draft, { ...approve(draft), provider: model().provider });
+  expect(report.progress.batches).toBeGreaterThan(1);
+  expect(report.activities[0]!.confirmedSpeakers).toBe(2);
+  expect(report.questions.map((q) => q.row)).toEqual(['r204']);
+  expect(() => propose(draft, report)).toThrow(/questions about r204 before/);
+  expect(propose(draft, report, { reviewed: ['r204'] }).request.proof).toHaveLength(2);
+  expect(propose(draft, report, { speaker: 'u3', last: 'r3' }).request.proof).toHaveLength(2);
+});
+
+test('a message about somebody else holds back earlier answers, not its writer or later ones', async () => {
+  const draft = talk(
+    ['Host', 'Who needs a van on Saturday?', 0],
+    ['Asha', 'Count me in', 1, 1],
+    ['Dev', 'Count me in', 2, 1],
+    ['Dev', "Asha can't make it, she has fever", 120],
+    ['Karl', 'Count me in', 200, 1],
+  );
+  const report = await analyzeHistory(draft, { ...approve(draft), provider: model().provider });
+  expect(report.questions).toEqual([{ row: 'r4', speaker: 'u3', reason: 'about_somebody_else' }]);
+  expect(() => propose(draft, report)).toThrow('Somebody may say that this person cannot come in r4.');
+  expect(propose(draft, report, { reviewed: ['r4'] }).request.proof).toHaveLength(2);
+  expect(propose(draft, report, { speaker: 'u4', last: 'r5' }).request.proof).toHaveLength(2);
+});
+
+test('"I’m out, on my way" is no late cancellation', async () => {
+  const draft = talk(
+    ['Host', 'Who needs a van on Saturday?', 0],
+    ['Asha', 'Count me in', 1, 1],
+    ['Asha', "I'm out, on my way", 4000],
+    ['Asha', "We're out, reaching in 10 mins", 4010],
+  );
+  const report = await analyzeHistory(draft, { ...approve(draft), provider: model().provider });
+  expect(report.questions).toEqual([]);
+});
+
+test('a yes waits when the host calls that event off, another event and a cancellation do not', async () => {
+  const draft = talk(
+    ['Host', 'Who needs a van on Saturday?', 0],
+    ['Asha', 'Count me in', 1, 1],
+    ['Dev', 'Count me in', 2, 1],
+    ['Dev', 'Cancel mine', 3, 1],
+    ['Host', 'Who needs a van on Sunday?', 1000],
+    ['Asha', 'Count me in', 1001, 5],
+    ['Host', 'The van on Saturday is cancelled guys, sorry', 3000],
+  );
+  const report = await analyzeHistory(draft, { ...approve(draft), provider: model().provider });
+  expect(report.questions).toEqual([
+    { row: 'r7', speaker: 'u1', reason: 'event_called_off', activity: 'r1' },
+  ]);
+  expect(report.activities[0]!.confirmedSpeakers).toBe(1);
+  expect(() => propose(draft, report)).toThrow('The host may have called this event off in r7. ');
+  expect(propose(draft, report, { reviewed: ['r7'] }).request.proof).toHaveLength(2);
+  const dev = { speaker: 'u3', last: 'r4', after: 'cancelled' };
+  expect(propose(draft, report, dev).request.changes).toMatchObject([{ after: 'cancelled' }]);
+  expect(propose(draft, report, { invitation: 'r5', last: 'r6' }).request.proof).toHaveLength(2);
+});
+
+test('answer words in a saved contact name stay readable for the local model', () => {
+  const texts = (names: string[], ...said: string[]) =>
+    previewHistory(talk(...said.map((text, i): [string, string, number] => [names[i]!, text, i])), group).rows.map(
+      (r) => r.text,
+    );
+  expect(
+    texts(
+      ['Ravi T', 'Neha No 2', 'Priya M', 'May', 'Ravi T'],
+      "I can't come, ask Neha",
+      'No',
+      "I'm in, Ravi T too",
+      'I may come later',
+      'May is in, so is May',
+    ),
+  ).toEqual([
+    "I can't come, ask [name]",
+    'No',
+    "I'm in, [name] T too",
+    'I may come later',
+    'May is in, so is [name]',
+  ]);
+});
+
+// Everybody says yes to the invitation and writes one of these messages later.
+// The model says nothing about them. Which messages does the report ask about?
+function later(invitation: string, texts: string[]) {
+  const draft = talk(
+    ['Host', invitation, 0],
+    ...texts.map((_, i): [string, string, number, number] => ['Person ' + i, 'Yes', 1, 1]),
+    ...texts.map((text, i): [string, string, number] => ['Person ' + i, text, 9000 + i]),
+  );
+  const src = stageHistory(draft, group);
+  const updates = texts.map((_, i) => ({
+    id: 'r' + (i + 2),
+    activityId: 'r1',
+    status: 'confirmed' as const,
+    guests: 0,
+  }));
+  const read = { targets: src.rows.map((r) => r.id), uncertain: [], activities: ['r1'], updates, trace: 'a' };
+  const { activities, questions } = reconcile(src, [read], []);
+  expect(activities[0]!.confirmedSpeakers).toBe(texts.length);
+  return questions.map((q) => ({ text: src.rows[src.positions.get(q.row)!]!.text, reason: q.reason }));
+}
+
+test('clear cancellations are found in many wordings', () => {
+  const dinner = [
+    "Can't make it for dinner on Saturday, sorry",
+    'cant make it guys',
+    "I won't be able to come on Saturday",
+    'Not coming, something came up',
+    "I don't think I can make it",
+    'I doubt I can make it',
+    'My flight got cancelled so I can’t come',
+    "mom is sick can't come",
+    "Me and Ravi can't make it, exam on Monday",
+    'Neither of us can make dinner',
+    'Change of plans. I am no longer free on Saturday',
+    'Count me out',
+    'Please take me off the list',
+    'Remove my name please',
+    'Cancel my seat',
+    'You can give my seat to someone else',
+    'No dinner for me on Saturday',
+    'I have to cancel dinner',
+    "I'll skip dinner, too tired",
+    'Have to back out, sorry',
+    "I'm out",
+    'Out',
+    "I'm not going",
+    "We can't go tomorrow",
+    "Can't do Saturday, can we move it?",
+    'Main nahi aa paunga',
+    'main kal nahi aa rahi',
+    'Saturday nahi ho payega',
+    'Mera naam hata do',
+  ];
+  const asked = later('Dinner on Saturday 21 Nov, who is coming?', dinner).map((q) => q.text);
+  expect(dinner.filter((text) => !asked.includes(text.replace('’', "'")) && !asked.includes(text))).toEqual(
+    [],
+  );
+});
+
+test('ordinary chatter with similar words stays quiet', () => {
+  const chatter = [
+    'my flight got cancelled',
+    'My flight is cancelled so I am staying in town',
+    'The match got cancelled',
+    'Cancel my gym membership',
+    'I had to cancel my order',
+    "Don't cancel my seat",
+    'Please do not count me out',
+    "We should cancel, don't you think?",
+    "Ravi can't come",
+    "He can't make it",
+    'My sister is not coming',
+    'My plumber is not coming today',
+    'My guest dropped out',
+    "I know you can't come",
+    "Who can't come?",
+    'Can you not come early?',
+    "I can't make it any clearer",
+    "I can't make it work",
+    "can't come up with a name",
+    "I can't come before 8",
+    "I'm not coming alone",
+    "I can't attend the call now",
+    "I can't join you on the call",
+    "We can't come to a decision",
+    "I can't come to the office today",
+    'Not coming to college tomorrow',
+    "I can't go to sleep",
+    "If it rains I can't come",
+    "I can't come if it rains",
+    "I can't wait for Saturday",
+    "I won't be late for dinner",
+    "Can't make it to the movie on Friday",
+    "I'm out of milk",
+    'We are out of time',
+    "I'm out for a walk",
+    'New song, out now!',
+    "I'll pass it on",
+    "I'll miss you guys",
+    'Remove me from this group',
+    'Take me off mute',
+    'He wrote "I am out" yesterday',
+    'network nahi aa raha',
+    'Kal office nahi aa paunga',
+    'meri flight cancel ho gayi',
+    'POLL:\nBowling?\nOPTION: In (2 votes)\nOPTION: Out (0 votes)',
+    '1. Asha\n2. Dev\n3. Kim\nCancel my seat',
+  ];
+  const asked = later('Dinner on Saturday 21 Nov, who is coming?', chatter);
+  expect(asked.filter((q) => q.reason === 'possible_cancellation')).toEqual([]);
+});
+
+test('a later cancellation is compared with the event, the quoted message and the newest answer', () => {
+  const questions = (...rest: Parameters<typeof talk>) => {
+    const src = stageHistory(
+      talk(['Host', 'Who needs a van on Saturday?', 0], ['Asha', 'Count me in', 1, 1], ...rest),
+      group,
+    );
+    const updates = src.rows
+      .filter((r) => r.parent && /count me in/i.test(r.text))
+      .map((r) => ({ id: r.id, activityId: r.parent!, status: 'confirmed' as const, guests: 0 }));
+    const read = {
+      targets: src.rows.map((r) => r.id),
+      uncertain: [],
+      activities: src.rows.filter((r) => r.text.startsWith('Who')).map((r) => r.id),
+      updates,
+      trace: 'a',
+    };
+    return reconcile(src, [read], []).questions;
+  };
+  const asks = (row: string, ...rest: Parameters<typeof talk>) =>
+    expect(questions(...rest).map((q) => q.row)).toContain(row);
+  // Other rules may still ask about these messages.
+  const quiet = (...rest: Parameters<typeof talk>) =>
+    expect(questions(...rest).filter((q) => q.reason === 'possible_cancellation')).toEqual([]);
+  const sorry = "Can't make it, sorry";
+  asks('r3', ['Asha', sorry, 5000]);
+  quiet(['Dev', sorry, 5000]);
+  // The answer to a reminder counts, an answer in another thread does not.
+  asks('r4', ['Host', 'Reminder: the van leaves at 8', 5000], ['Asha', sorry, 5001, 3]);
+  quiet(['Host', 'Old films at my place tonight', 5000], ['Asha', sorry, 5001, 3]);
+  // The model may use only one half of an answer.
+  const both = "Can't make it on Saturday, but count me in here";
+  asks('r4', ['Host', 'Who wants to join the picnic on Sunday?', 5000], ['Asha', both, 5001, 3]);
+  // Back in again.
+  quiet(['Asha', sorry, 5000], ['Asha', 'Count me in', 6000, 1]);
+  // A seat in the van, but not a seat on some other bus.
+  asks('r3', ['Asha', 'Please cancel my van seat', 5000]);
+  quiet(['Asha', 'Please cancel my bus ticket', 5000]);
+});
+
+test('the command names unread messages and says why a change is refused', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'history-command-'));
+  // Stands in for Ollama. It runs out of room whenever it reads one message.
+  const fake = `globalThis.fetch = async (_, { body }) => {
+    const { model, tools, messages } = JSON.parse(body);
+    const reply = (message, done_reason = 'stop') =>
+      Response.json({ model, done: true, done_reason, prompt_eval_count: 50, eval_count: 5, message });
+    if (tools) return reply({ content: '', tool_calls: [{ function: { name: 'retrieve_evidence', arguments: {} } }] });
+    const rows = JSON.parse(messages.at(-1).content);
+    if (rows.some((r) => r.text === 'Trouble')) return reply({ content: '' }, 'length');
+    return reply({ content: JSON.stringify({
+      activities: rows.filter((r) => r.text.includes('van')).map((r) => ({ id: r.id, label: 'Van' })),
+      updates: rows.filter((r) => r.text === 'Count me in')
+        .map((r) => ({ id: r.id, activityId: r.replyTo.id, status: 'confirmed', guests: 0 })),
+    }) });
+  };`;
+  const save = (name: string, value: unknown) =>
+    writeFileSync(join(dir, name), typeof value === 'string' ? value : JSON.stringify(value), {
+      mode: 0o600,
+    });
+  const run = (...args: string[]) =>
+    spawnSync(
+      process.execPath,
+      [resolve('node_modules/tsx/dist/loader.mjs'), join(dir, 'fake.mjs')]
+        .flatMap((file) => ['--import', pathToFileURL(file).href])
+        .concat(resolve('scripts/history.ts'), args),
+      { cwd: dir, env: { PATH: process.env.PATH }, encoding: 'utf8' },
+    );
+  try {
+    const draft = talk(
+      ['Host', 'Who needs a van?', 0],
+      ['Asha', 'Count me in', 1, 1],
+      ['Host', 'Trouble', 2],
+      ['Host', 'Hello', 3],
+    );
+    save('fake.mjs', fake);
+    save('chat.json', draft);
+    const { approval } = approve(draft);
+    const out = 'local/report.json';
+    const read = run('analyze', 'chat.json', '--group', group, '--approve', approval, '--out', out);
+    expect(read.status).toBe(0);
+    expect(JSON.parse(read.stdout)).toMatchObject({ unread: ['r3'], progress: { processed: 3, unread: 1 } });
+    expect(read.stderr).toContain('The local model could not read r3. The report marks');
+
+    const report = safeRead(join(dir, out)) as HistoryReport;
+    save('plan.json', makePlan('trip', van));
+    save('choice.json', {
+      group,
+      report: report.fingerprint,
+      planId: 'trip',
+      revision: 1,
+      invitation: 'r1',
+      speaker: 'u2',
+      last: 'r2',
+      after: 'confirmed',
+      activity: 'ride',
+      person: 'guest',
+      approve: true,
+    });
+    const files = ['--report', out, '--plan', 'plan.json', '--choice', 'choice.json'];
+    const refused = run('propose', 'chat.json', ...files, '--out', 'local/change.json');
+    expect(refused.status).toBe(1);
+    expect(refused.stderr).toContain('The local model could not read r3. Resolve questions about r3');
+    expect(refused.stderr).not.toContain('npm run history');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 120000);
 
 test('an old unrelated question does not veto a new thread, while open evidence and bad timestamps still block it', () => {
   function build(gap: number, parent: boolean, sameSpeaker: boolean, reversed = false) {

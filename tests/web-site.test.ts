@@ -31,9 +31,9 @@ afterAll(async()=>{
   try{await new Promise<void>(resolve=>server.close(()=>resolve()))}
   finally{rmSync(dir,{recursive:true,force:true})}
 });
-function send(path:string,headers:Record<string,string>={},method='GET',data=''){
+function send(path:string,headers:Record<string,string>={},method='GET',data='',to=port){
   return new Promise<{status:number;body:string;headers:import('node:http').IncomingHttpHeaders}>((resolve,reject)=>{
-    const req=request({method,path,port,host:'127.0.0.1',headers,agent:false},res=>{
+    const req=request({method,path,port:to,host:'127.0.0.1',headers,agent:false},res=>{
       const parts:Buffer[]=[];
       res.on('data',b=>parts.push(b));res.once('error',reject);
       res.on('end',()=>resolve({status:res.statusCode!,body:Buffer.concat(parts).toString(),headers:res.headers}));
@@ -93,4 +93,43 @@ test('JSON limits reject invalid and oversized requests before routing, includin
   expect(calls).toBe(initial);
   expect((await send('/api/plans',content,'POST','{}')).status).toBe(200);
   expect(calls).toBe(initial+1);
+});
+// The server without a web page (npm run serve). Like the real API it knows no HEAD requests.
+async function alone(run:(port:number,answered:()=>number)=>Promise<void>){
+  let answers=0;
+  const other=httpServer(async({method})=>{answers++;return {status:method==='HEAD'?404:200,data:{ok:true}}});
+  other.listen(0,'127.0.0.1');
+  await once(other,'listening');
+  try{await run((other.address() as import('node:net').AddressInfo).port,()=>answers)}
+  finally{other.close()}
+}
+test('HEAD gives the status and headers of GET without the content',async()=>{
+  await alone(async own=>{
+    const [full,short]=[await send('/api/health',{},'GET','',own),await send('/api/health',{},'HEAD','',own)];
+    expect(short.status).toBe(200);
+    expect(short.body).toBe('');
+    expect(short.headers['content-type']).toBe(full.headers['content-type']);
+  });
+});
+test('the server without a web page refuses other websites and other host names too',async()=>{
+  await alone(async(own,answered)=>{
+    const post=(headers:Record<string,string>)=>send('/api/demos',headers,'POST','',own);
+    const refused:Record<string,string>[]=[
+      {Origin:'https://foreign.invalid'},{Origin:'null'},{Origin:'http://127.0.0.1:'+(own+1)},
+      {Host:'foreign.invalid:'+own},{Host:'127.0.0.1'},{'Sec-Fetch-Site':'cross-site'},{'Sec-Fetch-Site':'same-site'},
+    ];
+    for(const headers of refused){
+      const res=await post(headers);
+      expect(res.status).toBe(403);
+      expect(JSON.parse(res.body)).toEqual({error:'not_permitted'});
+    }
+    expect((await send('/api/health',{Host:'foreign.invalid:'+own},'GET','',own)).status).toBe(403);
+    expect(answered()).toBe(0);
+    // Command-line clients send no origin. A typed address sends "none".
+    const accepted:Record<string,string>[]=[
+      {},{Host:'localhost:'+own},{Origin:'http://127.0.0.1:'+own},{'Sec-Fetch-Site':'none'},
+    ];
+    for(const headers of accepted) expect((await post(headers)).status).toBe(200);
+    expect(answered()).toBe(4);
+  });
 });

@@ -81,6 +81,23 @@ test('errors omit paths, message content, author values, and raw parse errors', 
   });
 });
 
+test('phone times are read in a given zone, and the notes to check are printed', () => {
+  workspace((dir) => {
+    const review = join(dir, 'draft.json');
+    const chat = '[05/01/2027, 09:00] Ayla: Lunch?\n[06/01/2027, 09:05] Ria: Yes';
+    const prep = cli(['prepare', '-', '--zone', 'Asia/Kolkata', '--out', review], chat);
+    expect(prep.status, prep.stderr).toBe(0);
+    expect(prep.stdout).toContain('The date order is not clear. 05/01/2027 was read as 5 January 2027.');
+    expect(prep.stdout).not.toMatch(/Ayla|Ria|Lunch/);
+    expect(JSON.parse(readFileSync(review, 'utf8')).messages[0].at).toBe('2027-01-05T03:30:00.000Z');
+    const wrong = cli(['prepare', '-', '--zone', 'India', '--out', join(dir, 'other.json')], chat);
+    expect(wrong.status).toBe(1);
+    expect(wrong.stderr).toContain('Unknown time zone. Use a name such as Asia/Kolkata.');
+    // The zone belongs to the reading of the files, not to a finished review.
+    expect(cli(['preview', review, '--zone', 'Asia/Kolkata']).status).toBe(1);
+  });
+}, 30_000);
+
 // Optional integration test because the platform SDK is not available on all hosts.
 test.runIf(process.platform === 'darwin' && process.env.RUN_VISION_TEST === '1')(
   'offline Vision recognizes generated screenshot text, still requiring speaker review',

@@ -40,8 +40,11 @@ test('failure releases the runner, redacts error text and never changes the plan
       throw Error('private text');
     }),
   };
-  for (let i = 0; i < 2; i++){
-    const failure=await analyze(plan,make(),model).catch(e=>e);
+  // Dates, times and amounts are no phone numbers, so both texts reach the model.
+  for (const text of ['Dinner on 2026-12-25 10:00?', 'Rooms are ₹12000-15000 for 3 nights']){
+    const body=make();
+    body.chat.messages[0]!.text=text;
+    const failure=await analyze(plan,body,model).catch(e=>e);
     expect(failure).toBeInstanceOf(AnalysisFailure);
     expect(failure.message).toBe('analysis_failed_retry');
     expect(failure.report).toMatchObject({calls:1,reason:'unknown',mode:'local',trace:expect.stringMatching(/^[0-9a-f]{32}$/)});
@@ -50,6 +53,12 @@ test('failure releases the runner, redacts error text and never changes the plan
   }
   expect(plan).toEqual(snapshot);
   expect(model.complete).toHaveBeenCalledTimes(2);
+});
+test('stopping an analysis reaches the running model',async()=>{
+  const stop=new AbortController(),seen:unknown[]=[];
+  const model:Provider={name:'ollama',model:'fixture',complete:async req=>{seen.push(req.signal);throw Error('stopped')}};
+  await analyze(goa('goa'),make(),model,undefined,stop.signal).catch(()=>{});
+  expect(seen).toEqual([stop.signal]);
 });
 test('stored trace summaries exclude provider details, unreviewed names, checks and other operations',()=>{
   const span={durationMs:21,status:'error' as const,spanId:'123',name:'Private marker',checks:{why:'Private marker'}};

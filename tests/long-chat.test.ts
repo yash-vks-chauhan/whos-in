@@ -4,6 +4,8 @@ import { execute } from '../src/agent.js';
 import { chatSchema, type Message } from '../src/chat.js';
 import { OutputLimit, type Provider } from '../src/contracts.js';
 import type { Proposal } from '../src/interpret.js';
+import { parseProposal } from '../src/long-chat.js';
+import { LocalModelLimit } from '../src/providers.js';
 import { checkTrace } from '../src/score.js';
 
 const marker = 'PRIVATE_CHAT_CANARY';
@@ -110,6 +112,55 @@ test('exhausting the split budget discards a successful sibling and never runs t
   expect(wire()).not.toContain(marker);
 });
 
+test('the limit of the local model splits a batch in the same way and stops after the same calls', async () => {
+  const sizes: number[] = [];
+  const run = (most: number, kind: 'generation' | 'context' = 'generation') => {
+    sizes.length = 0;
+    const { provider } = mock(({ before, target }) => {
+      sizes.push(target.length);
+      if (target.length > most) throw new LocalModelLimit(kind, model, clipped);
+      return before.length ? { activities: [], updates: [withdrawal] } : { activities, updates: [signup] };
+    });
+    return execute(conversation(81), { ...provider, name: 'ollama' });
+  };
+  const { roster, trace, usage } = await run(50);
+  expect(sizes).toEqual([81, 40, 41]);
+  expect(roster.activities[0]).toMatchObject({ count: 0, people: [{ evidence: ['q','yes','no'] }] });
+  expect(usage).toEqual({ input: 116, output: 88, cached: 11 });
+  expect(checkTrace(trace, usage)).toBe(true);
+  await expect(run(10)).rejects.toThrow('The local model reached its output limit.');
+  expect(sizes).toEqual([81, 40, 20]);
+  // Smaller batches still carry the whole chat, so they cannot help here.
+  await expect(run(50, 'context')).rejects.toThrow('This chat is too long for the local model.');
+  expect(sizes).toEqual([81]);
+});
+
+test.each([
+  ['a code block with a language', '```json\n', '\n```'],
+  ['a plain code block', '```\n', '\n```\n'],
+  ['a capital language name and spaces', '  ``` JSON\n', '\n  ```  '],
+  ['single code marks', '`', '`'],
+])('accepts the report in %s without another model call', async (_, open, close) => {
+  for (const length of [3, 81]) {
+    let calls = 0;
+    const { provider } = mock(() => ({ activities, updates: [signup, withdrawal] }));
+    const wrapped: Provider = { ...provider, async complete(req) {
+      calls++;
+      const reply = await provider.complete(req);
+      return req.history.length ? { ...reply, text: open + reply.text + close } : reply;
+    } };
+    const { proposal } = await execute(conversation(length), wrapped);
+    expect(proposal).toEqual({ activities, updates: [signup, withdrawal] });
+    expect(calls).toBe(2);
+  }
+});
+
+test.each(['```json\n{"activities":[]}\n```', '```json\n```', 'Nobody is coming.', '```\n{"activities":[],"updates":[]'])(
+  'code marks do not turn an unusable answer into a report: %s', text => {
+    const reply = { model, usage: clipped, calls: [], text };
+    expect(() => parseProposal(reply)).toThrow('Model returned an invalid attendance report.');
+  });
+
 // A plausible JSON response can leave out every reply to an invitation.
 test.each([false,true])('a silent burst omission triggers one reread, persistent=%s', async persistent => {
   const chat = conversation(81);
@@ -124,16 +175,76 @@ test.each([false,true])('a silent burst omission triggers one reread, persistent
     calls++;
     return {activities,updates:calls === 1 || persistent ? [] : answers};
   });
-  const run = execute(chat,provider);
-  if (persistent) await expect(run).rejects.toThrow('left unresolved');
-  else {
-    const r = await run;
-    expect(r.roster.activities[0]?.count).toBe(6);
-    expect(r.trace.spans[0]?.checks).toMatchObject({batches:1,rechecks:1});
-    expect(r.trace.spans.filter(s=>s.checks?.recheck===1)).toHaveLength(1);
-    expect(checkTrace(r.trace,r.usage)).toBe(true);
-  }
+  const r = await execute(chat,provider);
+  expect(r.roster.activities[0]?.count).toBe(persistent ? 0 : 6);
+  expect(r.roster.questions.map(q=>q.messageId+' '+q.question)).toEqual(
+    persistent ? answers.map((a,i)=>a.id+' Guest'+i+', are you joining Lunch?') : []);
+  expect(r.trace.spans[0]?.checks).toMatchObject({batches:1,rechecks:1,passed_over:persistent ? 6 : 0});
+  expect(r.trace.spans.filter(s=>s.checks?.recheck===1)).toHaveLength(1);
+  expect(checkTrace(r.trace,r.usage)).toBe(true);
   expect(calls).toBe(2);
+});
+
+test.each([81,120,180])('questions before the first sign-up do not stop a chat of %i messages', async length => {
+  const chat = conversation(length);
+  const asked = ['What time?','Is there parking?','Any veg options?','How much per head?','Is lunch on Friday?'];
+  asked.forEach((text,i)=>{ chat.messages[i+1] = {id:'ask'+i,author:'Guest'+i,text,replyTo:'q'}; });
+  chat.messages[7] = {id:'lunch',author:'Guest3',text:'Lunch works, thanks'};
+  const answers = [0,1,2].map(i=>{
+    chat.messages[i+9] = {id:'r'+i,author:'Guest'+i,text:'Count me in',replyTo:'q'};
+    return {...signup,id:'r'+i,guests:0};
+  });
+  // A later remark is no longer part of the skipped replies.
+  chat.messages[60] = {id:'late',author:'Guest5',text:'Lunch was great last week'};
+  const {provider} = mock(()=>({activities,updates:answers}));
+  const {roster,trace,usage} = await execute(chat,provider);
+  expect(roster.activities[0]).toMatchObject({count:3,people:[{name:'Guest0'},{name:'Guest1'},{name:'Guest2'}]});
+  // One question per person, about a statement if there is one, and none for a person who answered.
+  expect(roster.questions.map(q=>q.messageId+' '+q.question)).toEqual(
+    ['ask4 Guest4, are you joining Lunch?','lunch Guest3, are you joining Lunch?']);
+  expect(checkTrace(trace,usage)).toBe(true);
+});
+
+test('skipped sign-ups before and after the only answer are all asked about', async () => {
+  const chat = conversation(120);
+  const rows:[string,string][] = [
+    ['Guest1','Lunch for me'], ['Guest2','Lunch, yes please'], ['Host','Lunch starts at one'],
+    ['Guest3','Count me in please'], ['Guest4','Lunch for two'], ['Guest5','I would love lunch'],
+    ['Guest6','Lunch for me too'], ['Guest7','Is lunch at one?'], ['Guest8','Lunch works'],
+  ];
+  rows.forEach(([author,text],i)=>{ chat.messages[i+1] = {id:'r'+(i+1),author,text}; });
+  const {provider} = mock(()=>({activities,updates:[{...signup,id:'r7',guests:0}]}));
+  const {roster} = await execute(chat,provider);
+  expect(roster.activities[0]).toMatchObject({count:1,people:[{name:'Guest6'}]});
+  expect(roster.questions.map(q=>q.messageId)).toEqual(['r1','r2','r4','r5','r6','r9']);
+});
+
+test('sign-ups skipped on both sides of a batch border are asked about', async () => {
+  const chat = conversation(211);
+  chat.messages[101] = {id:'b',author:'Host',text:'Who wants breakfast?'};
+  for (let i=0; i<6; i++) chat.messages[102+i] = {id:'r'+i,author:'Guest'+i,text:'Breakfast for me'};
+  const {provider} = mock(()=>({activities:[{id:'b',label:'Breakfast'}],updates:[]}));
+  const {roster,trace} = await execute(chat,provider);
+  expect(trace.spans[0]?.checks).toMatchObject({batches:2,rechecks:0});
+  expect(roster.questions.map(q=>q.messageId)).toEqual(['r0','r1','r2','r3','r4','r5']);
+});
+
+test('a long run of skipped sign-ups is never lost, and an answer found by the last check needs no question', async () => {
+  const chat = conversation(120);
+  chat.messages[0] = {id:'q',author:'Host',text:'Who wants breakfast on Sunday?'};
+  const guests = Array.from({length:29}, (_,i)=>{
+    const id = 'r'+i;
+    chat.messages[1+i+Math.floor(i/3)*2] = {id,author:'Guest'+i,text:i ? 'Breakfast for me' : 'Count me in for breakfast'};
+    return id;
+  });
+  chat.messages[119] = {id:'late',author:'Guest40',text:'That breakfast place was nice'};
+  const {provider} = mock(part=>'targets' in part ?
+    {activities:[],updates:[{...signup,id:'r0',guests:0}]} : {activities,updates:[]});
+  const {roster,trace,usage} = await execute(chat,provider);
+  expect(roster.activities[0]).toMatchObject({count:1,people:[{name:'Guest0'}]});
+  expect(roster.questions.map(q=>q.messageId)).toEqual(guests.slice(1));
+  expect(trace.spans[0]?.checks).toMatchObject({rechecks:1,audits:1,recovered:1,passed_over:28});
+  expect(checkTrace(trace,usage)).toBe(true);
 });
 
 test('a focused check recovers a missing self-quoted commitment, ignoring a polite follow-up', async () => {
@@ -172,7 +283,8 @@ test('an unsupported cancellation on a second invitation gets an independent che
     ]};
   });
   const {roster}=await execute(chat,provider);
-  expect(roster.activities.map(a=>a.count)).toEqual([1,1]);
+  // Nobody took Lee's guest back, so lunch keeps both seats.
+  expect(roster.activities.map(a=>a.count)).toEqual([2,1]);
   expect(roster.activities[1]?.people[0]?.evidence).toEqual(['r','seat']);
 });
 

@@ -9,6 +9,8 @@ export type Entry = {
   timestamp: number;
   text: string;
   parent?: string;
+  /** When the text was edited, in milliseconds, if it was. */
+  edited?: number;
 };
 
 const reviewLimit = 20_000;
@@ -52,6 +54,10 @@ function openStore(dir: string) {
       ) STRICT;
       CREATE INDEX IF NOT EXISTS timeline ON messages(grp, timestamp, seq) WHERE body IS NOT NULL;
     `);
+    // Added later. Databases from before keep their messages.
+    const columns = db.prepare('PRAGMA table_info(messages)').all();
+    if (!columns.some((column) => column.name === 'edited'))
+      db.exec('ALTER TABLE messages ADD COLUMN edited INTEGER');
     return db;
   } catch (e) {
     db.close();
@@ -60,23 +66,25 @@ function openStore(dir: string) {
 }
 
 function queries(db: DatabaseSync) {
-  const insert = 'INSERT INTO messages (grp,id,author,timestamp,body,quoted) VALUES (?,?,?,?,?,?)';
+  const insert = 'INSERT INTO messages (grp,id,author,timestamp,body,quoted,edited) VALUES (?,?,?,?,?,?,?)';
   const live = 'FROM messages WHERE grp = ? AND body IS NOT NULL';
-  return {
-    // No history replay or duplicate create can overwrite a live edit or a tombstone.
-    add: db.prepare(insert + ' ON CONFLICT(grp,id) DO NOTHING'),
-    edit: db.prepare(
-      insert +
-        `
-      ON CONFLICT(grp,id) DO UPDATE SET body=excluded.body, quoted=coalesce(messages.quoted,excluded.quoted)
+  const update = (when: string) =>
+    db.prepare(`${insert}
+      ON CONFLICT(grp,id) DO UPDATE SET
+        body=excluded.body, edited=excluded.edited, quoted=coalesce(messages.quoted,excluded.quoted)
       WHERE messages.body IS NOT NULL AND messages.author=excluded.author
-        AND messages.timestamp=excluded.timestamp
-        AND (messages.body<>excluded.body OR (messages.quoted IS NULL AND excluded.quoted IS NOT NULL))`,
-    ),
+        AND messages.timestamp=excluded.timestamp AND ${when}`);
+  return {
+    // A duplicate create changes nothing. History can bring a text that was edited while the group
+    // was paused, but it never overwrites a later live edit or a tombstone.
+    create: db.prepare(insert + ' ON CONFLICT(grp,id) DO NOTHING'),
+    edit: update('(messages.body<>excluded.body OR (messages.quoted IS NULL AND excluded.quoted IS NOT NULL))'),
+    history: update('messages.body<>excluded.body AND coalesce(excluded.edited,0)>=coalesce(messages.edited,0)'),
     revoke: db.prepare(`
       INSERT INTO messages(grp,id) VALUES (?,?)
-      ON CONFLICT(grp,id) DO UPDATE SET author=NULL,timestamp=NULL,body=NULL,quoted=NULL
+      ON CONFLICT(grp,id) DO UPDATE SET author=NULL,timestamp=NULL,body=NULL,quoted=NULL,edited=NULL
       WHERE messages.body IS NOT NULL`),
+    groups: db.prepare('SELECT DISTINCT grp FROM messages'),
     count: db.prepare('SELECT count(*) AS total ' + live),
     latest: db.prepare('SELECT timestamp ' + live + ' ORDER BY timestamp DESC LIMIT 1'),
     exists: db.prepare('SELECT 1 ' + live + ' AND id=?'),
@@ -133,15 +141,15 @@ export class SyncStore {
       entry.text.length > 65_536
     )
       throw Error('Invalid sync message.');
-    const write = mode === 'edit' ? this.sql.edit : this.sql.add;
     return (
-      write.run(
+      this.sql[mode].run(
         key(group),
         key(entry.id),
         key(entry.author),
         entry.timestamp,
         entry.text,
         entry.parent === undefined ? null : key(entry.parent),
+        entry.edited ?? (mode === 'edit' ? Date.now() : null),
       ).changes === 1
     );
   }
@@ -152,6 +160,11 @@ export class SyncStore {
 
   has(group: string, id: string): boolean {
     return !!this.sql.exists.get(key(group), key(id));
+  }
+
+  /** All groups with saved messages or deletion markers. */
+  groups(): string[] {
+    return this.sql.groups.all().map((row) => row.grp as string);
   }
 
   count(group: string): number {

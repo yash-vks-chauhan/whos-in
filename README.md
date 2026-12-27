@@ -90,7 +90,7 @@ Set `PROVIDER=anthropic` to use Haiku by default. For OpenAI, set `OPENAI_API_KE
 
 ## Read a WhatsApp text export
 
-Save a selected, reviewed text export without media in the ignored `local/` folder. Use a numeric-date Android-style or bracketed iPhone-style header. An example for local inference is below.
+Save a selected, reviewed text export without media in the ignored `local/` folder. Exports from Android and iPhone in the main phone languages can be read. An example for local inference is below.
 
 ```sh
 npm run plan -- local/chat.txt --provider ollama --model qwen3.5:4b --local-trace
@@ -98,7 +98,7 @@ npm run plan -- local/chat.txt --provider ollama --model qwen3.5:4b --local-trac
 
 For the included synthetic relay with hosted tracing, configure Claude and Sentry, then run `npm run bench -- --long --live --run my-relay --only relay`. This makes paid requests. Use a fresh run name on each attempt. Run `npm run bench -- --long` without `--live` to validate the five cases offline.
 
-For longer chats each extraction call gets the whole selected text with an assigned range of messages. Several calls, retries and focused checks may be required. Check the model context size and cost before using a long file. The parser preserves order and multiline text. It cannot recover missing reply links or separate identical display names in plain text. Use JSON when you have this context.
+For longer chats each extraction call gets the whole selected text with an assigned range of messages. Several calls, retries and focused checks may be required. Local runs use a fixed 8,192-token context and refuse a chat that does not fit. For a hosted model, check the context size and cost before using a long file. The parser preserves order and multiline text. It cannot recover missing reply links or separate identical display names in plain text. Use JSON when you have this context.
 
 ## Use your own excerpt
 

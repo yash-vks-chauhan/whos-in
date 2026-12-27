@@ -4,7 +4,7 @@ import { digest } from '../../history/windows.js';
 import { activity, createPlan, id, label, participant, status } from '../../domain/plan.js';
 import { references } from '../../domain/evidence.js';
 import { selection } from '../../domain/proposals.js';
-import { groupKey, stageHistory, requireApproval } from './input.js';
+import { groupKey, HistoryError, quotedBy, stageHistory, requireApproval } from './input.js';
 
 const row = z.string().regex(/^r[1-9]\d*$/);
 const person = z.string().regex(/^u[1-9]\d*$/);
@@ -35,6 +35,7 @@ const reportSchema = z.object({
       row,
       speaker: person,
       reason: z.string().regex(/^[a-z_]+$/),
+      activity: row.optional(),
     }),
   ),
   traces: z.array(z.string().regex(/^[a-f0-9]{32}$/)).min(1),
@@ -49,23 +50,28 @@ export function verifyHistory(value: unknown, report: unknown, group: string) {
   const src = stageHistory(value, group);
   const { fingerprint, mode: _, progress, ...body } = reportSchema.parse(report);
   requireApproval(src, body.review);
+  const unread = body.questions.filter((q) => q.reason === 'unread').length;
   if (
     digest(body) !== fingerprint ||
     body.selected !== src.rows.length ||
     body.skipped !== src.skipped ||
     body.selected !== progress.selected ||
-    progress.processed !== body.selected ||
+    progress.processed + unread !== body.selected ||
     body.platform !== src.platform ||
     new Set(body.activities.map((a) => a.id)).size !== body.activities.length ||
     new Set(body.traces).size !== body.traces.length
   )
-    throw Error('The run changed or is incomplete. Reanalyze the approved source.');
+    throw new HistoryError('The run changed or is incomplete. Reanalyze the approved source.');
   const rows = new Map(src.rows.map((r) => [r.id, r]));
   const questions = new Set<string>();
   for (const q of body.questions) {
-    const key = q.row + ':' + q.reason;
-    if (rows.get(q.row)?.speaker !== q.speaker || questions.has(key))
-      throw Error('Review question must reference its original speaker and message.');
+    const key = [q.row, q.reason, q.activity].join(':');
+    if (
+      rows.get(q.row)?.speaker !== q.speaker ||
+      questions.has(key) ||
+      (q.activity && !body.activities.some((a) => a.id === q.activity))
+    )
+      throw new HistoryError('Review question must reference its original speaker and message.');
     questions.add(key);
   }
   for (const a of body.activities) {
@@ -75,15 +81,15 @@ export function verifyHistory(value: unknown, report: unknown, group: string) {
       a.confirmedSpeakers !== a.people.filter((p) => p.status === 'confirmed').length ||
       a.pendingGuests !== a.people.reduce((n, p) => n + p.pendingGuests, 0)
     )
-      throw Error('Invalid invitation.');
+      throw new HistoryError('Invalid invitation.');
     for (const p of a.people) {
-      if (p.status !== 'confirmed' && p.pendingGuests) throw Error('Invalid guest attribution.');
+      if (p.status !== 'confirmed' && p.pendingGuests) throw new HistoryError('Invalid guest attribution.');
       let last = src.positions.get(a.id)!;
-      if (p.evidence[0] !== a.id) throw Error('Missing original invitation.');
+      if (p.evidence[0] !== a.id) throw new HistoryError('Missing original invitation.');
       for (const ref of p.evidence.slice(1)) {
         const i = src.positions.get(ref);
         if (i === undefined || i <= last || rows.get(ref)?.speaker !== p.speaker)
-          throw Error('Evidence must belong to this person, source and invitation.');
+          throw new HistoryError('Evidence must belong to this person, source and invitation.');
         last = i;
       }
     }
@@ -91,9 +97,12 @@ export function verifyHistory(value: unknown, report: unknown, group: string) {
   return { body, src, rows, fingerprint };
 }
 
+// Messages whose questions the organizer has settled by reading them.
+const reviewed = z.array(row).optional();
 const planChoice = z.strictObject({
   group: groupKey,
   report: hash,
+  reviewed,
   title: label,
   zone: z.string().optional(),
   participants: z.record(person, participant.omit({ host: true })),
@@ -115,7 +124,7 @@ export function historyPlan(value: unknown, report: unknown, choice: unknown) {
     !unique(Object.values(c.activities).map((a) => a.id)) ||
     !unique(Object.values(c.participants).map((p) => p.id))
   )
-    throw Error('Check the reviewed participants and activities.');
+    throw new HistoryError('Check the reviewed participants and activities.');
   return createPlan.parse({
     title: c.title,
     zone: c.zone,
@@ -127,6 +136,7 @@ export function historyPlan(value: unknown, report: unknown, choice: unknown) {
 const decision = z.strictObject({
   group: groupKey,
   report: hash,
+  reviewed,
   planId: id,
   revision: z.int().positive(),
   invitation: row,
@@ -159,9 +169,9 @@ export function historyProposal(value: unknown, report: unknown, state: unknown,
   const wrapper = z.object({ plan: z.unknown() }).safeParse(state);
   const plan = snapshot.parse(wrapper.success && wrapper.data.plan ? wrapper.data.plan : state);
   if (c.report !== fingerprint || c.planId !== plan.id || c.revision !== plan.revision)
-    throw Error('Review this report against the current plan revision.');
+    throw new HistoryError('Review this report against the current plan revision.');
   if (plan.activities[c.activity]?.id !== c.activity || plan.participants[c.person]?.id !== c.person)
-    throw Error('Map the person and activity first.');
+    throw new HistoryError('Map the person and activity first.');
   const suggestion = body.activities
     .find((a) => a.id === c.invitation)
     ?.people.find((p) => p.speaker === c.speaker);
@@ -171,19 +181,19 @@ export function historyProposal(value: unknown, report: unknown, state: unknown,
     suggestion.status !== c.after ||
     suggestion.pendingGuests
   )
-    throw Error('Resolve questions, unverified guests and missing evidence before proposing.');
+    throw new HistoryError('Resolve questions, unverified guests and missing evidence before proposing.');
   const prior = plan.activities[c.activity]!.attendance[c.person];
   if (prior?.disputed || prior?.status === c.after)
-    throw Error('Review existing attendance before proposing.');
+    throw new HistoryError('Review existing attendance before proposing.');
   const originals = new Map(checkDraft(value).messages.map((m) => [m.id, m]));
   const selected = new Set(suggestion.evidence);
   // Include nested reply anchors with their own provenance. A missing or stale
   // parent cannot be represented as proof of an unambiguous decision.
   for (const ref of selected) {
     const parent = rows.get(ref)?.parent;
-    if (parent === 'missing') throw Error('Review the missing parent.');
+    if (parent === 'missing') throw new HistoryError('Review the missing parent.');
     if (parent) selected.add(parent);
-    if (selected.size > 30) throw Error('Review a shorter evidence chain.');
+    if (selected.size > 30) throw new HistoryError('Review a shorter evidence chain.');
   }
   // Earlier unresolved replies stop being relevant only after a reliable
   // thread boundary. Never drop a linked parent or an identity/order issue.
@@ -197,15 +207,56 @@ export function historyProposal(value: unknown, report: unknown, state: unknown,
     }
     if (gap > 180) start = i;
   }
-  if (
-    body.questions.some(
-      (q) =>
-        selected.has(q.row) ||
-        (q.speaker === c.speaker &&
-          (q.reason === 'identity' || q.reason === 'uncertain_order' || src.positions.get(q.row)! >= start)),
-    )
-  )
-    throw Error('Resolve questions about this person or thread before proposing.');
+  // An unread message can hold an answer, or the invitation that a short reply
+  // belongs to. It matters to its own thread and to the same conversation.
+  const together = (a: number, b: number) => {
+    const gaps = src.rows.slice(Math.min(a, b) + 1, Math.max(a, b) + 1).map((r) => r.gap);
+    return gaps.every((gap) => gap <= 180) || gaps.some((gap) => gap < 0);
+  };
+  const near = (id: string) =>
+    quotedBy(src, id).some((ref) => selected.has(ref)) ||
+    suggestion.evidence.some((ref) => together(src.positions.get(ref)!, src.positions.get(id)!));
+  // "[name] can't make it" in the three days after an answer can be about that person.
+  const soonAfter = (id: string) => {
+    const [from, to] = [src.positions.get(c.last)!, src.positions.get(id)!];
+    const minutes = src.rows.slice(from + 1, to + 1).reduce((sum, r) => sum + Math.max(0, r.gap), 0);
+    return to > from && minutes <= 3 * 24 * 60;
+  };
+  // Reading a message settles what it says, not who sent it or when.
+  const fixed = (reason: string) => reason === 'identity' || reason === 'uncertain_order';
+  const open = body.questions.filter(
+    (q) =>
+      (fixed(q.reason) || !c.reviewed?.includes(q.row)) &&
+      // Only a yes or a maybe depends on whether the event still happens.
+      (q.reason === 'about_somebody_else'
+        ? c.after !== 'cancelled' && soonAfter(q.row)
+        : q.activity
+        ? q.activity === c.invitation && c.after !== 'cancelled'
+        : selected.has(q.row) ||
+          (q.speaker === c.speaker && (fixed(q.reason) || src.positions.get(q.row)! >= start)) ||
+          (q.reason === 'unread' && near(q.row))),
+  );
+  const list = (questions: typeof open) => [...new Set(questions.map((q) => q.row))].join(', ');
+  const doubts = open.filter((q) => fixed(q.reason));
+  if (doubts.length)
+    throw new HistoryError(
+      'Resolve questions about the sender or the order of ' +
+        list(doubts) +
+        ' in the draft before proposing.',
+    );
+  const unread = open.filter((q) => q.reason === 'unread');
+  const off = open.filter((q) => q.activity);
+  const other = open.filter((q) => q.reason === 'about_somebody_else');
+  if (open.length)
+    throw new HistoryError(
+      (unread.length ? 'The local model could not read ' + list(unread) + '. ' : '') +
+        (off.length ? 'The host may have called this event off in ' + list(off) + '. ' : '') +
+        (other.length ? 'Somebody may say that this person cannot come in ' + list(other) + '. ' : '') +
+        'Resolve questions about ' +
+        list(open) +
+        ' before proposing. If you have read these messages and they do not change this decision, ' +
+        'list them under reviewed in the choice file.',
+    );
   const batch = 'hist_' + src.review.slice(0, 24);
   const key = (r: string) => batch + '_' + r;
   const proof = references.parse(

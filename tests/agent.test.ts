@@ -209,3 +209,22 @@ test.each(['private_canary', '{"activities":[],"updates":"private_canary"}'])(
     await expect(execute(example('original'), model.provider)).rejects.toThrow(/^Model returned an invalid attendance report\.$/);
     expect(JSON.stringify(model.envelopes)).not.toContain('private_canary');
   });
+
+test('a repaired answer is what a saved history gets', async () => {
+  const model = scripted({
+    activities: [{ id: 'q', label: 'Match' }, { id: 'q', label: 'Match' }],
+    updates: [update('q', 'q'), update('r', 'q'), update('r', 'q'), update('s', 'q'), update('s', 'q', 'cancelled')],
+  });
+  const result = await execute({ messages: [
+    { id: 'q', author: 'A', text: 'I am going to the match on Sunday, who else is coming?' },
+    { id: 'r', author: 'B', text: 'Me', replyTo: 'q' },
+    { id: 's', author: 'C', text: 'Let me see', replyTo: 'q' },
+  ] }, model.provider);
+  expect(result.roster.activities).toMatchObject([{ count: 2, people: [{ name: 'A' }, { name: 'B' }] }]);
+  expect(result.roster.questions).toMatchObject([{ messageId: 's', reason: 'unclear' }]);
+  expect(result.proposal).toEqual({
+    activities: [{ id: 'q', label: 'Match' }],
+    updates: [update('r', 'q'), { ...update('s', 'q'), status: 'unclear' }],
+  });
+  expect(checkTrace(result.trace, result.usage)).toBe(true);
+});

@@ -1,5 +1,6 @@
 // Package a fixed, reviewed set of historical test runs. A new live run
 // cannot silently replace the spans shown in the public Sentry screenshots.
+import './plain-errors.js';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';

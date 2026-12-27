@@ -1,5 +1,6 @@
 // Recompute the public, text-free CSV from the archived fictional reports.
 // Never accept an import directory, report-supplied name or arbitrary file path.
+import '../scripts/plain-errors.js';
 import { strict as assert } from 'node:assert';
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';

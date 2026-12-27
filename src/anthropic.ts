@@ -56,7 +56,7 @@ export function anthropicProvider(model = 'claude-haiku-5-5'): Provider {
           output_config: final ? {
             format: jsonSchemaOutputFormat({ ...req.outputSchema, type: 'object' }),
           } : undefined,
-        });
+        }, { signal: req.signal });
         const usage = response.usage;
         // Claude reports cache reads and writes separately from uncached input.
         const cached = tokens.parse(usage.cache_read_input_tokens ?? 0);

@@ -1,8 +1,10 @@
 import { resolveIdentity } from '../../chat.js';
 import { digest } from '../../history/windows.js';
 import type { Proposal } from '../../interpret.js';
-import { detectConflicts, isSharedList } from '../../roster.js';
-import type { HistorySource } from './input.js';
+import { aboutSomebody, detectConflicts, isSharedList, stillOn, takesBack, withdrawals } from '../../roster.js';
+import { isExportedPoll } from '../../whatsapp.js';
+import { quotedBy, type HistorySource } from './input.js';
+import { topicOf } from '../../withdrawals.js';
 
 export type Extraction = {
   targets: string[];
@@ -15,7 +17,12 @@ export type Extraction = {
 // Every row is owned by one interval. Context rows and rereads cannot vote
 // twice. Rebuild in original order, so a cancellation can supersede an earlier
 // window even after a restart. All returned changes still need human approval.
-export function reconcile(src: HistorySource, broad: Extraction[], focused: Extraction[]) {
+export function reconcile(
+  src: HistorySource,
+  broad: Extraction[],
+  focused: Extraction[],
+  unread: string[] = [],
+) {
   const rows = src.rows,
     pos = src.positions;
   const chat = {
@@ -32,9 +39,14 @@ export function reconcile(src: HistorySource, broad: Extraction[], focused: Extr
     if (n === undefined) throw Error('History reference is outside this group.');
     return n;
   };
-  const questions = new Map<string, { row: string; speaker: string; reason: string }>();
-  const review = (id: string, reason: string) => {
-    questions.set(id + ':' + reason, { row: id, speaker: rows[index(id)]!.speaker, reason });
+  const questions = new Map<string, { row: string; speaker: string; reason: string; activity?: string }>();
+  const review = (id: string, reason: string, activity?: string) => {
+    questions.set([id, reason, activity].join(':'), {
+      row: id,
+      speaker: rows[index(id)]!.speaker,
+      reason,
+      ...(activity ? { activity } : {}),
+    });
   };
   const seen = new Set<string>();
   const traces = new Set<string>();
@@ -81,6 +93,11 @@ export function reconcile(src: HistorySource, broad: Extraction[], focused: Extr
       updates.set(u.id, entries);
     }
   }
+  for (const id of unread) {
+    if (seen.has(id)) throw Error('Repeated history target.');
+    seen.add(id);
+    review(id, 'unread');
+  }
   if (seen.size !== rows.length) throw Error('Incomplete history coverage.');
   for (const part of focused) {
     const [q, ...answers] = part.targets;
@@ -124,14 +141,20 @@ export function reconcile(src: HistorySource, broad: Extraction[], focused: Extr
     }
   }
   const breaks = new Set(rows.filter((r) => r.gap > 180 || r.gap < 0).map((r) => r.id));
+  const labelOf = (id: string) => 'Activity ' + id;
   const proposal: Proposal = {
     activities: rows
       .filter((r) => invitations.has(r.id))
-      .map((r) => ({ id: r.id, label: 'Activity ' + r.id })),
+      .map((r) => ({ id: r.id, label: labelOf(r.id) })),
     updates: rows.flatMap((r) => updates.get(r.id) ?? []),
   };
   const roster = detectConflicts(chat, resolveIdentity(chat), proposal, breaks);
-  for (const q of roster.questions) review(q.messageId, q.reason);
+  // "Dinner is cancelled" from the host is a question about everybody who said yes.
+  for (const q of roster.questions)
+    if (q.activityId && q.question === stillOn(labelOf(q.activityId)))
+      review(q.messageId, 'event_called_off', q.activityId);
+    // Names are hidden here, so nobody knows whose yes "[name] can't make it" takes back.
+    else review(q.messageId, q.question.startsWith(aboutSomebody) ? 'about_somebody_else' : q.reason);
   const activities = roster.activities.map((a) => {
     const people = a.people.map((p) => {
       const last = rows[index(p.evidence.at(-1)!)]!;
@@ -146,6 +169,37 @@ export function reconcile(src: HistorySource, broad: Extraction[], focused: Extr
       people,
     };
   });
+  // An answer can be taken back days later without a reply. The window of that
+  // message does not show the invitation, so the model may have passed over it.
+  const settled = new Set([...questions.values()].map((q) => q.row));
+  const bookings = new Map<string, { evidence: string[]; topic: ReturnType<typeof topicOf> }[]>();
+  for (const a of activities) {
+    const topic = topicOf(rows[index(a.id)]!.text);
+    for (const p of a.people) {
+      // "Can't do Saturday, count me in for Sunday" can be read as one answer only.
+      for (const id of p.evidence)
+        if (updates.get(id)?.some((u) => u.status !== 'confirmed')) settled.add(id);
+      if (p.status !== 'cancelled')
+        bookings.set(p.speaker, [...(bookings.get(p.speaker) ?? []), { evidence: p.evidence, topic }]);
+    }
+  }
+  for (const [i, { id, speaker, text }] of rows.entries()) {
+    const booked = bookings.get(speaker);
+    if (!booked || settled.has(id) || text.length > 1200 || isSharedList(text) || isExportedPoll(text))
+      continue;
+    const statements = withdrawals(text);
+    const open = booked.filter(
+      (b) => index(b.evidence.at(-1)!) < i && statements.some((said) => takesBack(b.topic, said)),
+    );
+    if (!open.length) continue;
+    // A reply in another thread is about that thread, unless it names this event
+    // or quotes a reminder.
+    const quoted = quotedBy(src, id);
+    const about = (b: (typeof open)[number]) =>
+      quoted.some((q) => b.evidence.includes(q)) ||
+      [text, rows[index(quoted[0]!)]!.text].some(b.topic.mentions);
+    if (!quoted.length || open.some(about)) review(id, 'possible_cancellation');
+  }
   const result = {
     version: 1 as const,
     review: src.review,

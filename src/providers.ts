@@ -2,14 +2,18 @@ import http from 'node:http';
 import OpenAI from 'openai';
 import type { ResponseInput } from 'openai/resources/responses/responses.js';
 import { z } from 'zod';
-import type { ModelRequest, Provider } from './contracts.js';
+import { OutputLimit, type ModelReply, type ModelRequest, type Provider } from './contracts.js';
 
 const timeout = 90_000;
 const tokens = z.int().nonnegative();
 
-export class LocalModelLimit extends Error {
-  constructor(readonly kind: 'context' | 'generation') {
-    super('Ollama reached a local inference limit. Retry a smaller window.');
+export class LocalModelLimit extends OutputLimit {
+  constructor(readonly kind: 'context' | 'generation', model = 'ollama',
+    usage: ModelReply['usage'] = { input: 0, output: 0 }) {
+    super(model, usage);
+    this.message = kind === 'context'
+      ? 'This chat is too long for the local model. Select a shorter excerpt.'
+      : 'The local model reached its output limit. No partial roster was accepted. Select a shorter excerpt.';
   }
 }
 
@@ -64,7 +68,7 @@ export function openAIProvider(model = 'gpt-5.4-mini-2026-03-17'): Provider {
         tools: req.tools.map(tool => ({ ...tool, type: 'function' as const, strict: true })),
         tool_choice: req.history.length ? 'none' : 'required',
         text: { format: { type: 'json_schema', name: 'plan', strict: true, schema: req.outputSchema } },
-      });
+      }, { signal: req.signal });
       const usage = response.usage;
       if (response.status !== 'completed' || !usage) throw new Error('Incomplete response.');
       return {
@@ -119,11 +123,23 @@ function ollamaMessages({ instructions, input, history }: ModelRequest) {
   ];
 }
 
+// Ends after the time limit, or earlier when the caller stops waiting.
+function limit(ms: number, stop?: AbortSignal) {
+  const time = AbortSignal.timeout(ms);
+  if (!stop) return time;
+  // In Node 22.14 AbortSignal.any() can forget a time limit.
+  const end = new AbortController();
+  for (const signal of [time, stop])
+    signal.addEventListener('abort', () => end.abort(signal.reason), { once: true });
+  if (stop.aborted) end.abort(stop.reason);
+  return end.signal;
+}
+
 // On a memory-constrained Mac a complete response can take over five
 // minutes. The built-in fetch client may stop waiting for headers first.
 // A fixed loopback connection never follows redirects or inherits a proxy.
-async function cpuRequest(body: string) {
-  const signal = AbortSignal.timeout(900_000);
+async function cpuRequest(body: string, stop?: AbortSignal) {
+  const signal = limit(900_000, stop);
   try {
     const response = await new Promise<http.IncomingMessage>((resolve, reject) => {
       const request = http.request({
@@ -152,7 +168,8 @@ async function cpuRequest(body: string) {
   }
 }
 
-export function ollamaProvider(model = 'qwen3.5:4b', bounded = false, device: 'auto' | 'cpu' = 'auto'): Provider {
+// Without fixed limits Ollama can cut off a long chat and still answer.
+export function ollamaProvider(model = 'qwen3.5:4b', bounded = true, device: 'auto' | 'cpu' = 'auto'): Provider {
   const cpu = device === 'cpu';
   return {
     name: 'ollama',
@@ -172,12 +189,12 @@ export function ollamaProvider(model = 'qwen3.5:4b', bounded = false, device: 'a
         }, ...stage,
       });
       let raw: unknown;
-      if (cpu) raw = await cpuRequest(body);
+      if (cpu) raw = await cpuRequest(body, req.signal);
       else {
         const response = await fetch('http://127.0.0.1:11434/api/chat', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          signal: AbortSignal.timeout(bounded ? 180_000 : timeout),
+          signal: limit(bounded ? 180_000 : timeout, req.signal),
           redirect: 'error',
           body,
         });
@@ -185,14 +202,15 @@ export function ollamaProvider(model = 'qwen3.5:4b', bounded = false, device: 'a
         raw = await response.json();
       }
       const data = ollamaResponse.parse(raw);
+      const usage = { input: data.prompt_eval_count, output: data.eval_count };
       if (data.done_reason === 'length' || (bounded && data.eval_count >= 1536))
-        throw new LocalModelLimit('generation');
+        throw new LocalModelLimit('generation', data.model, usage);
       if (bounded && (data.prompt_eval_count <= 0 || data.eval_count <= 0 ||
           data.prompt_eval_count + 1536 >= 8192 || data.done_reason !== 'stop'))
-        throw new LocalModelLimit('context');
+        throw new LocalModelLimit('context', data.model, usage);
       return {
         model: data.model,
-        usage: { input: data.prompt_eval_count, output: data.eval_count },
+        usage,
         calls: data.message.tool_calls.map(({ function: fn }, i) => ({
           id: `local-${req.history.length}-${i}`, name: fn.name, args: fn.arguments,
         })),

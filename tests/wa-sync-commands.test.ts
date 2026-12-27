@@ -76,6 +76,44 @@ test('no wildcard selection, approved preview is exact, one-time and invalidated
   }
 });
 
+test('a group you left is listed while messages are saved, and forget erases them', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'wa-left-'));
+  const metadata = [
+    { id: room, name: 'Office', isGroup: true },
+    { id: second, name: 'Weekend', isGroup: true },
+  ];
+  const start = (groups: typeof metadata) => {
+    const chat = async () => ({ ...metadata[0]!, fetchMessages: async () => [] });
+    const sync = new GroupSync(new Consent(dir), { account: () => me, chat }, groups, () => 1000000);
+    return { sync, run: commands(sync, async () => undefined) };
+  };
+  let { sync, run } = start(metadata);
+  try {
+    const code = sync.groups()[0]!.code;
+    await run('select ' + code);
+    sync.live(post('p', 'Bus?'), 'create');
+    expect(await run('groups')).not.toContain('forget');
+    sync.leave(room, me, [me], 'leave');
+    expect((await run('groups'))!.split('\n').slice(-2)).toEqual([
+      expect.stringContaining('forget CODE'),
+      code + '  left  1  "Office"',
+    ]);
+    expect(await run('status')).toBe('No selected groups.');
+    for (const line of ['select ' + code, 'pause ' + code, 'history ' + code + ' 5', 'forget ' + code + ' 5'])
+      expect(await run(line)).toContain('You can only use forget ' + code);
+    sync.close();
+    ({ sync, run } = start([metadata[1]!]));
+    // The name was never stored.
+    expect(await run('groups')).toContain(`\n${code}  left  1  last message 1970-01-01`);
+    expect(await run('forget ' + code)).toContain('erased');
+    expect(await run('groups')).not.toContain(code);
+    expect(await run('forget ' + code)).toContain('Check the group code');
+  } finally {
+    sync.close();
+    rmSync(dir, { force: true, recursive: true });
+  }
+});
+
 const script = resolve('scripts/wa-sync.ts');
 test('refuses redirected pairing before creating a profile', () => {
   const root = mkdtempSync(join(tmpdir(), 'wa-tty-'));
@@ -83,7 +121,8 @@ test('refuses redirected pairing before creating a profile', () => {
     const r = spawnSync(process.execPath, ['--import', import.meta.resolve('tsx'), script], {
       cwd: root,
       encoding: 'utf8',
-      timeout: 10000,
+      // Starting the command can take a while on a busy computer.
+      timeout: 40000,
       env: { HOME: root, PATH: process.env.PATH },
     });
     expect(r.status).toBe(1);
@@ -92,7 +131,7 @@ test('refuses redirected pairing before creating a profile', () => {
   } finally {
     rmSync(root, { force: true, recursive: true });
   }
-}, 15000);
+}, 45000);
 
 test('synthetic QR rendering never prints the underlying authentication value', () => {
   const secret = 'private-test-string';

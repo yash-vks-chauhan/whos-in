@@ -1,10 +1,12 @@
 import { createInterface } from 'node:readline';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { HistoryError } from '../src/client/history/input.js';
 import { Consent, lockProfile, privateDir } from '../src/client/wa-sync/account.js';
 import { clientFor, doctor, qrImage } from '../src/client/wa-sync/client.js';
 import { attach } from '../src/client/wa-sync/connection.js';
 import { commands, help, list } from '../src/client/wa-sync/commands.js';
+import { OutputLimit } from '../src/contracts.js';
 
 const intro = [
   'npm run whatsapp:sync                      link or resume in a private terminal',
@@ -77,9 +79,15 @@ async function connect(root: string) {
       .then((result) => {
         if (run === input && result && !finished) say(result);
       })
-      .catch(() => {
-        if (run === input && !finished)
-          say('Command failed. Check selection, local storage, review limits and Ollama as applicable.');
+      .catch((error: unknown) => {
+        if (run !== input || finished) return;
+        // These two name row IDs at most, never a person or a message.
+        const known = error instanceof HistoryError || error instanceof OutputLimit;
+        say(
+          known
+            ? error.message
+            : 'Command failed. Check selection, local storage, review limits and Ollama as applicable.',
+        );
       });
   });
   try {

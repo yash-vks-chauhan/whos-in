@@ -2,7 +2,7 @@ import { createServer } from 'node:http';
 import { once } from 'node:events';
 import * as Sentry from '@sentry/node';
 import { expect, test } from 'vitest';
-import { createTelemetry } from '../src/telemetry.js';
+import { createTelemetry, validDsn } from '../src/telemetry.js';
 
 const privateText = 'CANARY_PRIVATE_CHAT_624';
 const usage = { input: 58, output: 9, cached: 14 };
@@ -91,4 +91,16 @@ test.each([200, 403])('reports HTTP transport status %d accurately via a local c
 
 test('malformed DSNs produce a generic configuration error', () => {
   expect(() => createTelemetry(privateText)).toThrow(/^Invalid SENTRY_DSN. Use the project DSN from Sentry\.$/);
+});
+
+test('a DSN can be checked before the first run', () => {
+  for (const dsn of [
+    'https://abc123@o1.ingest.example.invalid/42',
+    'https://abc123@sentry.example.invalid:9000/path/42',
+    'http://local@127.0.0.1:9000/1',
+    'http://local@[::1]:9000/1',
+  ])
+    expect(validDsn(dsn)).toBe(true);
+  for (const dsn of ['', 'abc123', 'https://not-a-dsn', 'https://abc123@example.invalid', 'https://example.invalid/42'])
+    expect(validDsn(dsn)).toBe(false);
 });

@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { ModelRequest } from '../src/contracts.js';
+import { prepare } from '../src/client/imports/index.js';
+import { analyzeDraft } from '../src/client/wa-sync/analysis.js';
 import { ollamaProvider, openAIProvider } from '../src/providers.js';
+import { getProvider } from '../src/runtime.js';
 
 const tool = {
   name: 'retrieve_evidence',
@@ -73,7 +76,7 @@ it('replays OpenAI tool calls statelessly, correlates their outputs and reports 
 });
 
 it('requests an Ollama tool call first, then a schema-constrained plan with its evidence', async () => {
-  const base = { model: 'local-model', done: true, prompt_eval_count: 88, eval_count: 9 };
+  const base = { model: 'local-model', done: true, done_reason: 'stop', prompt_eval_count: 88, eval_count: 9 };
   const call = { function: { name: tool.name, arguments: { ids: ['m3'] } } };
   mockFetch
     .mockResolvedValueOnce(Response.json({ ...base, message: { content: '', tool_calls: [call] } }))
@@ -83,6 +86,7 @@ it('requests an Ollama tool call first, then a schema-constrained plan with its 
   expect(mockFetch.mock.calls[0]?.[0]).toBe('http://127.0.0.1:11434/api/chat');
   expect(requestBody(0)).toMatchObject({
     stream: false, think: false, tools: [{ type: 'function', function: tool }],
+    options: { num_ctx: 8192, num_predict: 1536 },
   });
   expect(requestBody(0)).not.toHaveProperty('format');
   expect(reply.usage).toEqual({ input: 88, output: 9 });
@@ -122,10 +126,67 @@ it.each([
     expect(mockFetch.mock.calls[0]?.[1]?.redirect).toBe('error');
   });
 
+it('the command line, the server and WhatsApp Sync read as much as every other local run, and no more', async () => {
+  const full = { model: 'qwen3.5:4b', done: true, done_reason: 'stop', prompt_eval_count: 7000, eval_count: 20,
+    message: { content: '', tool_calls: [{ function: { name: tool.name, arguments: {} } }] } };
+  mockFetch.mockImplementation(async () => Response.json(full));
+  // A nearly full context means that Ollama may have cut off the oldest messages.
+  await expect(getProvider('ollama').complete(request)).rejects.toMatchObject({ kind: 'context' });
+  const draft = prepare([{ platform: 'whatsapp', warnings: [],
+    records: [{ nativeId: 'a', author: 'Anya', text: 'Who is coming to lunch?' }] }]);
+  await expect(analyzeDraft(draft, 1)).rejects.toThrow('This chat is too long for the local model.');
+  expect(mockFetch).toHaveBeenCalledTimes(2);
+  for (const i of [0, 1]) expect(requestBody(i).options).toMatchObject({ num_ctx: 8192, num_predict: 1536 });
+});
+
 it('suppresses provider error bodies and does not retry silently', async () => {
   mockFetch.mockResolvedValueOnce(Response.json(
     { error: { message: 'private message' } }, { status: 429 },
   ));
   await expect(openAIProvider().complete(request)).rejects.toThrow(/^OpenAI request failed \(HTTP 429\)\.$/);
   expect(mockFetch).toHaveBeenCalledTimes(1);
+});
+
+it.each([
+  ['OpenAI', () => openAIProvider()],
+  ['Ollama', () => ollamaProvider()],
+  ['bounded Ollama', () => ollamaProvider('qwen3.5:4b', true)],
+] as const)('%s stops as soon as nobody waits for the answer', async (_, provider) => {
+  let signal: AbortSignal | null | undefined;
+  mockFetch.mockImplementation((_url, options) => {
+    signal = options?.signal;
+    return new Promise((_, fail) => signal?.addEventListener('abort', () => fail(signal!.reason), { once: true }));
+  });
+  const left = new AbortController();
+  const call = provider().complete({ ...request, signal: left.signal });
+  await vi.waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(1));
+  expect(signal?.aborted).toBe(false);
+  left.abort();
+  await expect(call).rejects.toThrow();
+  expect(signal?.aborted).toBe(true);
+  // The signal is only for the connection. The model never sees it.
+  expect(Object.keys(requestBody(0))).not.toContain('signal');
+  // Somebody who left before the call started costs nothing.
+  mockFetch.mockClear();
+  mockFetch.mockImplementation(async (_url, options) => {
+    options?.signal?.throwIfAborted();
+    return Response.json({});
+  });
+  await expect(provider().complete({ ...request, signal: left.signal })).rejects.toThrow();
+});
+
+it('keeps its time limit when the caller can stop it', async () => {
+  const time = new AbortController();
+  const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(time.signal);
+  try {
+    mockFetch.mockImplementation((_url, options) =>
+      new Promise((_, fail) => options!.signal!.addEventListener('abort', () => fail(options!.signal!.reason))));
+    const call = ollamaProvider('qwen3.5:4b', true).complete({ ...request, signal: new AbortController().signal });
+    await vi.waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(1));
+    expect(timeout).toHaveBeenCalledWith(180_000);
+    time.abort(new DOMException('late', 'TimeoutError'));
+    await expect(call).rejects.toThrow();
+  } finally {
+    timeout.mockRestore();
+  }
 });

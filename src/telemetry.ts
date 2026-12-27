@@ -29,14 +29,14 @@ export interface Telemetry {
 }
 
 const agent = 'whos-in';
+export const validDsn = (dsn: string) =>
+  URL.canParse(dsn) && /^https?:\/\/\w+@(?:[\w.-]+|\[[\w:.%]+\])(?::\d+)?\/(?:[^?#\s]*\/)?\d+$/.test(dsn);
 
 // One trace per CLI run. A local transport still exercises the real SDK and its
 // envelope serialization, without opening a connection or requiring a project.
 export function createTelemetry(dsn?: string): Telemetry {
   // The SDK prints malformed DSNs verbatim. Reject bad configuration before init.
-  if (dsn && (!URL.canParse(dsn) || !/^https?:\/\/\w+@(?:[\w.-]+|\[[\w:.%]+\])(?::\d+)?\/(?:[^?#\s]*\/)?\d+$/.test(dsn))) {
-    throw new Error('Invalid SENTRY_DSN. Use the project DSN from Sentry.');
-  }
+  if (dsn && !validDsn(dsn)) throw new Error('Invalid SENTRY_DSN. Use the project DSN from Sentry.');
   const spans: SpanSummary[] = [];
   let traceId = '';
   let sent = 0;

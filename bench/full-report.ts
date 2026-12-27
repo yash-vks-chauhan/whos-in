@@ -138,7 +138,8 @@ function tally(totals: Totals, rows: Row[], r: Accepted, answer: Observation) {
     const [a, id, status, extra] = line.split(' ');
     const index = pos(id!, r);
     const key = a + '-' + rows[index]!.speaker;
-    if (!(a! in seats) || index <= pos(a!, r) || speakers.has(key) || isExportedPoll(rows[index]!.text))
+    // A host can answer in the invitation itself: "I am going, who else?"
+    if (!(a! in seats) || index < pos(a!, r) || speakers.has(key) || isExportedPoll(rows[index]!.text))
       throw Error('Unsafe source.');
     speakers.add(key);
     if (status !== 'confirmed' && status !== 'tentative' && status !== 'cancelled')

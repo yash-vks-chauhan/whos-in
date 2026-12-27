@@ -113,3 +113,18 @@ it('replays the complete Sonnet tool turn without exposing other blocks in the p
   });
   expect(result.text).toBe('{}');
 });
+
+it('stops as soon as nobody waits for the answer', async () => {
+  let signal: AbortSignal | null | undefined;
+  mockFetch.mockImplementation((_url, options) => {
+    signal = options?.signal;
+    return new Promise((_, fail) => signal?.addEventListener('abort', () => fail(signal!.reason), { once: true }));
+  });
+  const left = new AbortController();
+  const call = anthropicProvider().complete({ ...modelRequest(), signal: left.signal });
+  await vi.waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(1));
+  left.abort();
+  await expect(call).rejects.toThrow();
+  expect(signal?.aborted).toBe(true);
+  expect(mockFetch).toHaveBeenCalledTimes(1);
+});

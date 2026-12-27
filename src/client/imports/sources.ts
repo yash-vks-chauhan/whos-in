@@ -3,24 +3,25 @@ import { readFileSync, statSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { extname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ImportError, parseSource, ocrSource, type Source, type ImportOptions } from './parse.js';
+import { decodeText, ImportError, parseSource, ocrSource, type Source, type ImportOptions } from './parse.js';
 export * from './parse.js';
 const fail = (message: string): never => {
   throw new ImportError(message);
 };
 
 export function readLocal(file: string, max = 20 * 1024 * 1024): string {
+  let buffer: Buffer;
   try {
     if (file !== '-') {
       const stat = statSync(file);
       if (!stat.isFile() || stat.size > max) throw Error();
     }
-    const buffer = readFileSync(file === '-' ? 0 : file);
+    buffer = readFileSync(file === '-' ? 0 : file);
     if (buffer.byteLength > max) throw Error();
-    return new TextDecoder('utf-8', { fatal: true }).decode(buffer);
   } catch {
-    return fail('Cannot read the local UTF-8 file. Check the path, permissions and size limit.');
+    return fail('Cannot read the local file. Check the path, permissions and size limit.');
   }
+  return decodeText(buffer);
 }
 
 export function readImport(file: string, options: ImportOptions = {}): Source {

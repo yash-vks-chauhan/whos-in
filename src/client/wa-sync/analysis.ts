@@ -1,5 +1,5 @@
 import { execute } from '../../agent.js';
-import type { Provider } from '../../contracts.js';
+import { OutputLimit, type Provider } from '../../contracts.js';
 import { ollamaProvider } from '../../providers.js';
 import { checkTrace } from '../../score.js';
 import { checkDraft, exportChat, preview, type Draft } from '../imports/index.js';
@@ -59,8 +59,10 @@ export async function analyzeDraft(
           evidence,
         })),
       })),
-      questions: roster.questions.map(({ participant, messageId, reason }) => ({
+      // A question about a whole event or a list names no participant.
+      questions: roster.questions.map(({ participant, activityId, messageId, reason }) => ({
         participant,
+        activityId,
         messageId,
         reason,
       })),
@@ -72,7 +74,9 @@ export async function analyzeDraft(
         durationMs: trace.spans.find((s) => s.op === 'gen_ai.invoke_agent')?.durationMs ?? 0,
       },
     };
-  } catch {
+  } catch (error) {
+    // "This chat is too long for the local model" helps, and names nobody.
+    if (error instanceof OutputLimit) throw error;
     throw new Error('Local analysis failed. Check Ollama and the selected messages.');
   } finally {
     finish();

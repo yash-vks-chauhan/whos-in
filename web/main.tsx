@@ -2,42 +2,52 @@ import { useCallback,useEffect,useRef,useState,type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { dismissedExample,rememberDismissal } from './api.js';
 import { ArrowLeft,ArrowRight,Check,FlaskConical,Mail,RefreshCw,ShieldCheck } from 'lucide-react';
-import { request,uuid,errorText,RequestError,planURL,takeInvite,forgetInvite,readOrganizer,saveOrganizer,type Session,type WebMode,type Snapshot,type Hotel,type Method,type Trip } from './api.js';
-import { Brand,Button,Context,Dialog,DialogTitle,ErrorLine,Loading,Toast,sections,useAction,type DialogState,type Section,type Show,type Workspace,Message } from './ui.js';
+import { request,save,errorText,InputError,RequestError,planURL,takeInvite,forgetInvite,readOrganizer,saveOrganizer,type Session,type WebMode,type Snapshot,type Hotel,type Method,type Trip } from './api.js';
+import { Brand,Button,Context,DialogTitle,ErrorLine,Loading,Toast,sections,useAction,type Section,type Workspace,Message } from './ui.js';
+import { Boundary,goTo,useDialogs } from './windows.js';
 import { Organizer } from './components/organizer.js';
-import { Participant } from './components/participant.js';
+import { CodeField,Participant,useCode } from './components/participant.js';
 import { TraceLab } from './components/traces.js';
 import { CreatePlan } from './components/manage.js';
 import './style.css';
 
+// A reload keeps the history entry of a window that is no longer open.
+if(history.state?.window||history.state?.guest)history.replaceState(null,'');
 const invite=takeInvite();
 const mount=document.getElementById('root')!;
 const sectionFromHash=()=>sections.find(n=>'#'+n.toLowerCase()===location.hash)??'Overview';
 
 function Start({config,enter,tryDemo,lab,error,busy}:{config:WebMode;enter:(s:Session)=>void;tryDemo:()=>void;lab:()=>void;error:string;busy:boolean}){
   const [email,setEmail]=useState('');
-  const [code,setCode]=useState('');
-  const [sent,setSent]=useState(false);
+  const [edits,setEdits]=useState(0);
+  const [again,setAgain]=useState(false);
+  const {sent,live,save,code,setCode,ask,check}=useCode();
   const action=useAction();
-  const signIn=(e:FormEvent)=>action.run(async()=>{
-    if(!sent){
-      await request('/api/auth/start',{body:{email:email.trim()}});
-      setSent(true);
-      return;
-    }
-    const {token}=await request<{token:string}>('/api/auth/confirm',{body:{email:email.trim(),code}});
+  const address=email.trim();
+  // The last code and its limits belong to one address.
+  const change=(text:string)=>{setEmail(text);save();setCode('')};
+  const send=async(repeat:boolean)=>{
+    setAgain(repeat);
+    try{await ask(()=>request('/api/auth/start',{body:{email:address}}))}
+    catch(e){throw e instanceof RequestError&&e.code==='delivery_unavailable'?new InputError('The code could not be sent. Check the address and try again.'):e}
+    finally{setAgain(false)}
+  };
+  const signIn=(e:FormEvent)=>action.run(()=>live?check(async()=>{
+    const {token}=await request<{token:string}>('/api/auth/confirm',{body:{email:address,code}});
     enter({token,id:'',demo:false});
-  },e);
+  }):send(false),e);
   return <main className="welcome"><Brand/><div className="welcome-card">
     <div className="mini-cover"/>
-    <div className="col"><h1>{config.email?'Welcome back':'Start a group plan'}</h1>
+    <div className="col"><h1>{config.email?'Welcome back':config.mode==='connected'?'Try the sample trip':'Start a group plan'}</h1>
       {config.email&&<form className="col" onSubmit={signIn}>
-        <label>Email address<input type="email" autoComplete="email" required value={email} disabled={sent} onChange={e=>setEmail(e.target.value)}/></label>
-        {sent&&<><label>Verification code<input inputMode="numeric" pattern="[0-9]{6,10}" required autoComplete="one-time-code" value={code} onChange={e=>setCode(e.target.value)}/></label>
-          <Button size="sm" tone="plain" onClick={()=>{setSent(false);setCode('');action.clear()}}>Use a different email</Button></>}
-        <ErrorLine message={action.error}/>
-        <Button tone="primary" busy={action.busy} type="submit">{sent?<Check size={17}/>:<Mail size={17}/>}{sent?'Sign in':'Send sign-in code'}</Button>
+        <label>Email address<input key={edits} autoFocus={edits>0} type="email" autoComplete="email" required value={email} disabled={!!live} readOnly={action.busy} onChange={e=>change(e.target.value)}/></label>
+        {live&&<><CodeField label="Verification code" autoFocus sent={live} code={code} setCode={setCode}/>
+          <div className="actions left"><Button size="sm" tone="plain" busy={again} onClick={()=>action.run(()=>send(true))}>Send again</Button>
+            <Button size="sm" tone="plain" onClick={()=>{change(email);action.clear();setEdits(n=>n+1)}}>Use a different email</Button></div></>}
+        <ErrorLine message={action.error||sent?.over}/>
+        <Button key={sent?.over} autoFocus={!!sent?.over} tone="primary" busy={action.busy&&!again} type="submit">{live?<Check size={17}/>:<Mail size={17}/>}{live?'Sign in':'Send sign-in code'}</Button>
       </form>}
+      {!config.email&&config.mode==='connected'&&<Message>Email is not set up on this server, so it cannot open real plans yet. The backend guide explains the settings.</Message>}
       <p>{config.mode==='public'?'Try an isolated two-hour trip. All messages, people and verification codes are fictional.':'Explore the sample trip, preview changing plans and see who needs to approve each expense.'}</p>
       <ErrorLine message={error}/>
       <Button tone={config.email?'outline':'primary'} size="lg" busy={busy} onClick={tryDemo}>Open Goa weekend <ArrowRight size={17}/></Button>
@@ -53,8 +63,9 @@ function App(){
   const [data,setData]=useState<Snapshot>();
   const [hotel,setHotel]=useState<Hotel>();
   const [dismissed,setDismissed]=useState(dismissedExample);
-  const [modal,setModal]=useState<DialogState>();
   const [toast,notify]=useState('');
+  const windows=useDialogs(()=>notify(''));
+  const {show,close,back}=windows;
   const [section,setSection]=useState<Section>(sectionFromHash);
   const [error,setError]=useState('');
   const [loadError,setLoadError]=useState('');
@@ -62,19 +73,24 @@ function App(){
   const [failedConfig,setFailedConfig]=useState('');
   const booted=useRef(false);
   const serial=useRef(0);
-  const modalID=useRef(0);
-  const show:Show=(node,options={})=>setModal({node,key:++modalID.current,...options});
-  const close=()=>setModal(undefined);
+  const shown=useRef(0);
+  const trying=useRef(false);
+  const asGuest=(token:string)=>{
+    trying.current=true;
+    if(history.state?.window)history.replaceState({guest:true},'');else history.pushState({guest:true},'');
+    setGuest(token);
+    window.scrollTo(0,0);
+  };
   const visit=(tab:Section)=>{
     close();
     setSection(tab);
     const hash=tab==='Overview'?'':'#'+tab.toLowerCase();
-    if(location.hash!==hash)history.pushState(null,'','/'+hash);
+    if(location.hash!==hash)goTo('/'+hash);
     window.scrollTo(0,0);
   };
   const toLab=()=>{
     close();
-    history.pushState(null,'','/trace');
+    goTo('/trace');
     setLab(true);
     window.scrollTo(0,0);
   };
@@ -85,6 +101,7 @@ function App(){
   };
   const enter=(next?:Session)=>{
     ++serial.current;
+    shown.current=0;
     saveOrganizer(next);
     setSession(next);setData(undefined);setError('');setLoadError('');setGuest(undefined);visit('Overview');
   };
@@ -97,9 +114,16 @@ function App(){
   };
   useEffect(()=>{
     void request<WebMode>('/client-config.json').then(c=>setConfig(c)).catch(e=>setFailedConfig(errorText(e)));
-    const nav=()=>{close();setSection(sectionFromHash());setLab(location.pathname==='/trace')};
+    const nav=()=>{
+      setSection(sectionFromHash());setLab(location.pathname==='/trace');
+      // Back leaves the page of a guest that the organizer tries out.
+      if(trying.current&&!history.state?.guest){trying.current=false;setGuest(undefined)}
+    };
+    // A second personal link opened in this tab belongs to another person.
+    const link=()=>{const token=takeInvite();if(token!==undefined)setGuest(token)};
     window.addEventListener('popstate',nav);
-    return()=>window.removeEventListener('popstate',nav);
+    window.addEventListener('hashchange',link);
+    return()=>{window.removeEventListener('popstate',nav);window.removeEventListener('hashchange',link)};
   },[]);
   useEffect(()=>{
     if(!config||guest!==undefined||lab||booted.current)return;
@@ -123,28 +147,41 @@ function App(){
       const latest=await query<Snapshot>(planURL(session.id));
       if(ticket!==serial.current)return;
       setData(current=>current?.plan.id===latest.plan.id&&current.plan.revision===latest.plan.revision?current:latest);
+      // A message about the last step can be out of date, such as "The recipient must confirm receipt."
+      if(shown.current&&shown.current!==latest.plan.revision)notify('');
+      shown.current=latest.plan.revision;
       setLoadError('');
     }catch(e){
       if(ticket!==serial.current)return;
       if(e instanceof RequestError&&e.status===401){enter(undefined);setError(e.message);return}
+      // The example was reset in another tab. Its new copy is in the list.
+      const other=e instanceof RequestError&&e.code==='plan_unavailable'?(await query<Trip[]>('/api/plans').catch(()=>[]))[0]:undefined;
+      if(ticket!==serial.current)return;
+      if(other&&other.id!==session.id){enter({...session,id:other.id});return}
       setLoadError(errorText(e));
     }
   },[session,query]);
   useEffect(()=>{if(session&&!guest&&!lab)void refresh()},[session,guest,lab,refresh]);
   useEffect(()=>{
-    if(!session||!data||guest||modal||lab)return;
+    if(!session||!data||guest||windows.open||lab)return;
     const check=()=>{if(document.visibilityState==='visible')void refresh()};
     const timer=setInterval(check,20000);
     window.addEventListener('focus',check);
     document.addEventListener('visibilitychange',check);
     return()=>{clearInterval(timer);window.removeEventListener('focus',check);document.removeEventListener('visibilitychange',check)};
-  },[session,!!data,guest,modal,lab,refresh]);
+  },[session,!!data,guest,windows.open,lab,refresh]);
   const isSample=!!data?.plan.demo&&data.plan.activities.fri?.title==='Friday hotel'&&!!data.plan.expenses.room;
   useEffect(()=>{
     if(isSample&&!hotel)void request<Hotel>('/api/replay/hotel').then(setHotel).catch(()=>notify('The recorded example could not load. Refresh to try again.'));
   },[isSample]);
   const write=useCallback(async <T,>(path:string,body?:unknown,method:Method='POST'):Promise<T>=>{
-    const result=await request<T>(path,{bearer:session?.token,body,method,key:uuid()});
+    let result:T;
+    try{result=await save<T>(path,{bearer:session?.token,body,method})}
+    catch(e){
+      // Load the newer plan at once. The open form keeps its text and can be saved again.
+      if(e instanceof RequestError&&e.status===409)await refresh();
+      throw e;
+    }
     if(!path.endsWith('/reset')&&path!=='/api/plans')await refresh();
     return result;
   },[session,refresh]);
@@ -161,8 +198,9 @@ function App(){
 
   if(failedConfig)return <main className="center"><Brand/><ErrorLine message={failedConfig} retry={()=>location.reload()}/></main>;
   if(!config)return <main className="center"><Brand/><Loading label="Opening your planner…"/></main>;
-  if(guest!==undefined)return <Participant token={guest} embedded={!!session} config={config} leave={()=>{
-    if(session){setGuest(undefined);void refresh()}
+  if(guest!==undefined)return <Participant key={guest} token={guest} embedded={!!session} config={config} leave={()=>{
+    if(session&&history.state?.guest)history.back();
+    else if(session)setGuest(undefined);
     else{forgetInvite();location.replace('/')}
   }}/>;
   if(lab)return <TraceLab back={exitLab}/>;
@@ -182,15 +220,16 @@ function App(){
       (p.item.kind==='split'&&p.item.expense==='room'&&p.state==='pending')));
   const sample=canReviewSample&&dismissed!==plan.id;
   const workspace:Workspace={
-    config,data,plan,session,section,visit,query,write,refresh,show,close,notify,asGuest:setGuest,
+    config,data,plan,session,section,visit,query,write,refresh,show,close,back,notify,asGuest,
     changePlan:id=>enter({...session,id}),logout,trace:toLab,hotel:isSample?hotel:undefined,
-    sample,canReviewSample,dismissSample:()=>{rememberDismissal(plan.id);setDismissed(plan.id);notify('Dismissed. You can reopen it from View chat.')},
+    sample,canReviewSample,dismissSample:()=>{rememberDismissal(plan.id);setDismissed(plan.id);notify('Dismissed. You can reopen it from Updates.')},
   };
+  const message=toast&&<Toast message={toast} close={()=>notify('')}/>;
   return <Context.Provider value={workspace}>
     {loadError&&<ErrorLine message={loadError} retry={refresh}/>}
     <Organizer key={plan.id}/>
-    {modal&&<Dialog key={modal.key} state={modal} dismiss={close}/>}
-    {toast&&<Toast message={toast} close={()=>notify('')}/>}
+    {windows.view(message)}
+    {!windows.open&&message}
   </Context.Provider>;
 }
-createRoot(mount).render(<App/>);
+createRoot(mount).render(<Boundary page><App/></Boundary>);

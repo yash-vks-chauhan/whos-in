@@ -3,17 +3,18 @@ import { join, resolve, dirname } from 'node:path';
 import { parseArgs } from 'node:util';
 import { lockProfile, privateDir } from '../src/client/wa-sync/account.js';
 import { checkpoints, privateWrite, safeRead } from '../src/client/history/checkpoints.js';
+import { checkDraft } from '../src/client/imports/index.js';
 import { diagnosticWriter } from '../src/client/history/diagnostics.js';
-import { groupKey, previewHistory, stageHistory } from '../src/client/history/input.js';
+import { groupKey, HistoryError, previewHistory, stageHistory } from '../src/client/history/input.js';
 import { analyzeHistory } from '../src/client/history/run.js';
 import { ollamaProvider } from '../src/providers.js';
 import { historyPlan, historyProposal } from '../src/client/history/plan.js';
 
 process.umask(0o077);
 const usage = [
-  'npm run history -- preview DRAFT --group G --out local/review.json',
+  'npm run history -- preview DRAFT --group G --out local/trip-preview.json',
   'npm run history -- analyze DRAFT --group G --approve REVIEW_HASH --out local/report.json [--cpu] [--diagnostics]',
-  'npm run history -- plan DRAFT --report REPORT --choice MAPPING --out local/plan.json',
+  'npm run history -- plan DRAFT --report REPORT --choice MAPPING --out local/trip-plan.json',
   'npm run history -- propose DRAFT --report REPORT --choice DECISION --plan SNAPSHOT --out local/change.json',
   'Inputs must be owner-only regular JSON files. Output is a new file under local/. No networked writes.',
 ].join('\n');
@@ -39,9 +40,17 @@ async function main() {
   if (args.length !== 2 || !mode || !file || !v.out) throw Error();
   const out = resolve(v.out);
   const root = resolve(privateDir('local'));
-  if (dirname(out) !== root || !/\.json$/i.test(out) || existsSync(out)) throw Error();
+  if (dirname(out) !== root || !/\.json$/i.test(out))
+    throw new HistoryError('Write the result to a .json file in the folder local, for example local/trip-report.json.');
+  if (existsSync(out)) throw new HistoryError(v.out + ' already exists. Choose a new name.');
   const read = () => safeRead(file, 64 * 1024 * 1024);
+  if (!existsSync(file)) throw new HistoryError('There is no file ' + file + '.');
   const d = read();
+  try {
+    checkDraft(d);
+  } catch {
+    throw new HistoryError(file + ' is not an import draft. Use the private file that npm run import -- prepare wrote.');
+  }
   if (mode === 'preview' || mode === 'analyze') {
     if (v.report || v.plan || v.choice) throw Error();
     const group = groupKey.parse(v.group);
@@ -101,19 +110,29 @@ async function main() {
               ', reused ' +
               p.reused +
               ', retries needed ' +
-              p.failures,
+              p.failures +
+              (p.unread ? ', could not read ' + p.unread : ''),
           ),
       });
       if (!current() || stageHistory(read(), group).review !== result.review) throw Error();
       privateWrite(out, result);
+      const unread = result.questions.filter((q) => q.reason === 'unread').map((q) => q.row);
       console.log(
         JSON.stringify({
           report: result.fingerprint,
           activities: result.activities.length,
           questions: result.questions.length,
+          unread,
           progress: result.progress,
         }),
       );
+      if (unread.length)
+        console.error(
+          'The local model could not read ' +
+            unread.join(', ') +
+            '. The report marks these messages as unread. Read them yourself before you propose a change. ' +
+            'To let the model try them again, run the same command with a new output name. The other results are reused.',
+        );
     } finally {
       unlock();
     }
@@ -128,10 +147,13 @@ async function main() {
   else throw Error();
   console.log('Private request prepared. No plan was modified.');
 }
-main().catch(() => {
-  console.error(
-    'History command stopped. Check review, permissions, approval, Ollama and unused output name. Completed batches remain local.',
-  );
-  console.error(usage);
+main().catch((error) => {
+  if (error instanceof HistoryError) console.error(error.message);
+  else {
+    console.error(
+      'History command stopped. Check review, permissions, approval, Ollama and unused output name. Completed batches remain local.',
+    );
+    console.error(usage);
+  }
   process.exitCode = 1;
 });

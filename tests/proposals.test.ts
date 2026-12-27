@@ -66,6 +66,23 @@ function fixture() {
   return { plan, preview, request, vote };
 }
 
+it('a reply that changes nobody’s share leaves an open cost request alone', () => {
+  const { plan, request, vote } = fixture();
+  addPerson(plan, { id: 'zed', name: 'Zed' });
+  const [cost] = request([{ kind: 'split', expense: 'room', newTotal: 640000 }], [0]);
+  const [reply] = request([attendance('zed')], [0]);
+  vote(reply!, 'zed');
+  expect([reply!.state, cost!.state]).toEqual(['applied', 'pending']);
+  expect(plan.activities.fri!.rosterVersion).toBe(1);
+});
+
+it('whoever has not answered yet keeps the share that they agreed to', () => {
+  const { plan, preview } = fixture();
+  delete plan.activities.fri!.attendance.neha;
+  const cost = preview([attendance()]).items.find((i) => i.item.kind === 'split')!;
+  expect(cost.item).toMatchObject({ after: revised });
+});
+
 describe('Goa what-if preview', () => {
   it('separates one hotel night, a task and increased costs without changing the original plan', () => {
     const { plan, preview } = fixture();
@@ -116,7 +133,9 @@ describe('Goa what-if preview', () => {
       },
     ]);
     expect(plan).toEqual(before);
-    expect(preview([attendance()]).warnings.join(' ')).toContain('checkin');
+    expect(preview([attendance()]).warnings).toEqual([
+      'Aman is responsible for Check-in. Choose a new owner if needed.',
+    ]);
   });
 
   it('records simulation, cost calculation and approval routing in the offline SDK', async () => {
@@ -141,8 +160,68 @@ describe('Goa what-if preview', () => {
     const result = preview(Object.keys(plan.participants).map((person) => attendance(person)));
     expect(result.items).toHaveLength(4);
     expect(result.items.every((x) => x.item.kind === 'attendance')).toBe(true);
-    expect(result.warnings.join(' ')).toContain('room');
+    expect(result.warnings.join(' ')).toContain('Nobody is left to share Friday hotel.');
     expect(plan.expenses.room!.shares.aman).toBe(150000);
+  });
+
+  it('never replaces custom shares with an equal split on its own', () => {
+    const { plan, preview } = fixture();
+    plan.expenses.room!.shares = { aman: 100000, neha: 100000, priya: 100000, rahul: 300000 };
+    const result = preview([attendance()]);
+    expect(result.items.map((x) => x.item.kind)).toEqual(['attendance']);
+    expect(result.warnings).toContain('Friday hotel has custom shares. Choose the new shares yourself.');
+    // Asking for an equal split is still possible, and so are new custom shares.
+    expect(preview([attendance(), room()]).items[1]!.item).toMatchObject({ after: revised });
+  });
+
+  it('splits again only among people who already share the bill or join now', () => {
+    const { plan, preview } = fixture();
+    addPerson(plan, { id: 'zoya', name: 'Zoya' });
+    recordAttendance(plan, 'fri', 'zoya', 'confirmed', 'zoya', []);
+    const result = preview([attendance()]);
+    expect(result.items[1]!.item).toMatchObject({ after: revised });
+    expect(result.warnings).toContain(
+      'Zoya is going but has no share of Friday hotel. Split it equally to include everyone.',
+    );
+    addPerson(plan, { id: 'sam', name: 'Sam' });
+    expect(Object.keys((preview([attendance('sam', 'confirmed')]).items[1]!.item.after as object))).toEqual([
+      'aman',
+      'neha',
+      'priya',
+      'rahul',
+      'sam',
+    ]);
+  });
+
+  it('keeps people in the split while they still have to confirm a changed date', () => {
+    const { plan, preview } = fixture();
+    for (const row of Object.values(plan.activities.fri!.attendance))
+      Object.assign(row, { status: 'tentative', reconfirm: true });
+    recordAttendance(plan, 'fri', 'priya', 'confirmed', 'priya', []);
+    plan.activities.fri!.attendance.aman!.actor = 'aman';
+    const result = preview([attendance()]);
+    // Aman never said maybe. His yes is older than the new date.
+    expect(result.warnings).toContain(
+      'Aman said yes before Friday hotel changed. Check with Aman before you change that.',
+    );
+    expect(result.items[1]!.item).toMatchObject({ after: revised });
+    expect(result.warnings).toContain(
+      'Neha and Rahul have not confirmed Friday hotel yet. The new split of Friday hotel still counts them.',
+    );
+  });
+
+  it('says whom an equal split on request changes', () => {
+    const { plan, preview } = fixture();
+    plan.expenses.room!.shares = { aman: 300000, neha: 100000, priya: 100000, rahul: 100000 };
+    plan.activities.fri!.attendance.neha = { status: 'tentative', actor: 'neha', sources: [] };
+    expect(preview([{ kind: 'split', expense: 'room', newTotal: 640000 }]).warnings).toEqual([
+      'Friday hotel had custom shares. This split makes them equal.',
+      'Neha has not said yes to Friday hotel, so this split leaves Neha out.',
+    ]);
+    // Whoever drops out in the same request is left out on purpose.
+    plan.activities.fri!.attendance.neha = { status: 'confirmed', actor: 'organizer', sources: [] };
+    const drops = [attendance('neha'), { kind: 'split' as const, expense: 'room', newTotal: 640000 }];
+    expect(preview(drops).warnings).toEqual(['Friday hotel had custom shares. This split makes them equal.']);
   });
 
   it('returns no proposal for unchanged contributions and identifies only real increases on a custom split', () => {
@@ -452,27 +531,29 @@ describe('proposal versions and review', () => {
     fails(() => preview([attendance('neha')]), 'resolve_attendance_first', 409);
     fails(() => recordAttendance(plan, 'fri', 'aman', 'cancelled', 'aman', [], true), 'review_required');
     recordAttendance(plan, 'fri', 'aman', 'cancelled', 'organizer', ['message', 'review'], true);
+    // The organizer accepted Aman's own answer, so it stays Aman's to change.
     expect(plan.activities.fri!.attendance.aman).toEqual({
-      actor: 'organizer',
+      actor: 'aman',
       status: 'cancelled',
       sources: ['message', 'review'],
     });
     expect(preview([room()]).items[0]!.item.after).toEqual(revised);
+    recordAttendance(plan, 'fri', 'aman', 'confirmed', 'aman', []);
+    expect(plan.activities.fri!.attendance.aman).toMatchObject({ actor: 'aman', status: 'confirmed' });
+    expect(plan.activities.fri!.attendance.aman!.disputed).toBeUndefined();
   });
 
-  it('keeps a dispute open through ordinary replies until an organizer explicitly resolves it', () => {
+  it('keeps a dispute open through organizer replies until one explicitly resolves it', () => {
     const { plan } = fixture();
     recordAttendance(plan, 'fri', 'aman', 'cancelled', 'aman', ['disagreement']);
     const before = structuredClone(plan);
-    for (const actor of ['organizer', 'aman']) {
-      for (const status of ['confirmed', 'cancelled', 'tentative'] as const) {
-        fails(
-          () => recordAttendance(plan, 'fri', 'aman', status, actor, ['followup']),
-          'resolve_attendance_first',
-          409,
-        );
-        expect(plan).toEqual(before);
-      }
+    for (const status of ['confirmed', 'cancelled', 'tentative'] as const) {
+      fails(
+        () => recordAttendance(plan, 'fri', 'aman', status, 'organizer', ['followup']),
+        'resolve_attendance_first',
+        409,
+      );
+      expect(plan).toEqual(before);
     }
     fails(() => recordAttendance(plan, 'fri', 'aman', 'confirmed', 'aman', [], true), 'review_required');
     expect(plan).toEqual(before);
@@ -483,6 +564,60 @@ describe('proposal versions and review', () => {
       sources: ['disagreement', 'review'],
     });
     expect(plan.activities.fri!.rosterVersion).toBe(before.activities.fri!.rosterVersion + 1);
+  });
+
+  it('lets people correct their own answer and closes the conflict once both records agree', () => {
+    const { plan } = fixture();
+    recordAttendance(plan, 'fri', 'aman', 'cancelled', 'aman', []);
+    const row = () => plan.activities.fri!.attendance.aman;
+    recordAttendance(plan, 'fri', 'aman', 'tentative', 'aman', []);
+    expect(row()).toMatchObject({ status: 'confirmed', actor: 'organizer', disputed: 'tentative' });
+    // A mistaken tap must not need the organizer.
+    recordAttendance(plan, 'fri', 'aman', 'confirmed', 'aman', []);
+    expect(row()).toEqual({ status: 'confirmed', actor: 'aman', sources: [] });
+
+    // The other way round: the organizer's note contradicts what Aman said.
+    recordAttendance(plan, 'fri', 'aman', 'cancelled', 'aman', []);
+    expect(row()).toEqual({ status: 'cancelled', actor: 'aman', sources: [] });
+    recordAttendance(plan, 'fri', 'aman', 'confirmed', 'organizer', ['call']);
+    expect(row()).toMatchObject({ status: 'cancelled', actor: 'aman', disputed: 'confirmed' });
+    recordAttendance(plan, 'fri', 'aman', 'confirmed', 'aman', []);
+    expect(row()).toEqual({ status: 'confirmed', actor: 'aman', sources: ['call'] });
+  });
+
+  it('keeps an answer the person gave when the organizer records the same one', () => {
+    const { plan } = fixture();
+    recordAttendance(plan, 'fri', 'aman', 'confirmed', 'aman', []);
+    recordAttendance(plan, 'fri', 'aman', 'confirmed', 'organizer', ['chat']);
+    expect(plan.activities.fri!.attendance.aman).toEqual({ status: 'confirmed', actor: 'aman', sources: ['chat'] });
+  });
+
+  it('does not let a reply that cannot change a split cancel approvals already given', () => {
+    const { plan, request, vote } = fixture();
+    addPerson(plan, { id: 'zoya', name: 'Zoya' });
+    const [seat, charge] = request([attendance()], [0, 1]) as [Proposal, Proposal];
+    expect(vote(seat, 'aman')).toBe('applied');
+    expect(vote(charge, 'neha', true, 200000, verified)).toBe('pending');
+    for (const status of ['tentative', 'cancelled'] as const)
+      recordAttendance(plan, 'fri', 'zoya', status, 'zoya', []);
+    invalidate(plan);
+    expect(charge.state).toBe('pending');
+    // Someone who joins or leaves the bill does change it.
+    recordAttendance(plan, 'fri', 'zoya', 'confirmed', 'zoya', []);
+    invalidate(plan);
+    expect(charge.state).toBe('stale');
+  });
+
+  it('asks before an organizer replaces the person’s own answer through a proposal', () => {
+    const { plan, request } = fixture();
+    recordAttendance(plan, 'sat', 'neha', 'confirmed', 'neha', []);
+    recordAttendance(plan, 'sat', 'neha', 'cancelled', 'neha', []);
+    const [seat] = request([attendance('neha', 'confirmed', 'sat')], [0]) as [Proposal];
+    fails(() => decide(plan, seat.id, seat.version, 'organizer', true, at), 'review_direct_reply', 409);
+    expect(seat).toMatchObject({ state: 'pending', votes: [] });
+    expect(plan.activities.sat!.attendance.neha!.status).toBe('cancelled');
+    expect(decide(plan, seat.id, seat.version, 'organizer', true, at, undefined, undefined, true)).toBe('applied');
+    expect(plan.activities.sat!.attendance.neha).toMatchObject({ status: 'confirmed', actor: 'organizer' });
   });
 });
 
@@ -506,7 +641,7 @@ describe('guest accounting', () => {
     addPerson(plan, { id: 'guest', name: 'Guest', host: 'neha' });
     const arriving = attendance('guest', 'confirmed');
     const automatic = preview([arriving]);
-    expect(automatic.warnings.join(' ')).toMatch(/guest.*room/i);
+    expect(automatic.warnings).toEqual(['A guest is going. Choose the shares for Friday hotel yourself.']);
     expect(automatic.items).toHaveLength(1);
     fails(() => preview([arriving, room()]), 'guest_shares_require_review');
     const proposed = { aman: 120000, neha: 240000, guest: 0, priya: 120000, rahul: 120000 };

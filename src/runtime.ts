@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { resolve } from 'node:path';
 import { chatSchema, MAX_MESSAGES, MAX_TEXT } from './chat.js';
-import { parseWhatsApp } from './whatsapp.js';
+import { parseWhatsApp, readText } from './whatsapp.js';
 import { anthropicProvider } from './anthropic.js';
 import { ollamaProvider, openAIProvider } from './providers.js';
 import type { Provider } from './contracts.js';
@@ -37,11 +37,13 @@ export function loadChat(file: string, cloud = false, consent = false) {
   const example = examples.includes(file);
   if (cloud && !example && !consent)
     throw new Error('Review the text and remove private details before sending to a cloud model. Use --allow-cloud to confirm.');
-  let content: string;
+  let bytes: Buffer;
   try {
     const path = example ? new URL('../examples/' + file + '.json', import.meta.url) : resolve(file);
-    content = readFileSync(path, 'utf8');
+    bytes = readFileSync(path);
   } catch { throw new Error('Cannot read this example or chat file. Run with --help for usage.'); }
+  const content = readText(bytes);
+  if (content === undefined) throw new Error('This file has an unknown encoding. Save it as UTF-8.');
   let raw: unknown;
   if (/\.txt$/i.test(file)) raw = parseWhatsApp(content);
   else {

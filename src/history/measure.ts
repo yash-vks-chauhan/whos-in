@@ -44,10 +44,18 @@ async function measure(chat: Chat, model: Provider, targets: number, breaks?: Re
   const sent = new Set<string>();
   const expected = new Map(chat.messages.map((m) => [m.id, m]));
   const telemetry = createTelemetry();
+  let result, issue: string | undefined;
   const guarded: Provider = {
     ...model,
     async complete(req) {
-      const answer = await model.complete(req);
+      let answer;
+      try {
+        answer = await model.complete(req);
+      } catch (err) {
+        // The caller splits a window that is too long, together with its context.
+        issue = reasonFor(err);
+        throw Error('The local model call failed.');
+      }
       const output = req.history[0]?.outputs[0];
       if (output) {
         const parsed = JSON.parse(output);
@@ -66,7 +74,6 @@ async function measure(chat: Chat, model: Provider, targets: number, breaks?: Re
       return answer;
     },
   };
-  let result, issue: string | undefined;
   try {
     result = await runAgent(
       chat,
@@ -82,7 +89,7 @@ async function measure(chat: Chat, model: Provider, targets: number, breaks?: Re
       breaks,
     );
   } catch (err) {
-    issue = reasonFor(err);
+    issue ??= reasonFor(err);
   }
   const trace = await telemetry.finish();
   if (!result) return { ok: false as const, issue: issue ?? 'agent', trace };
@@ -94,6 +101,8 @@ async function measure(chat: Chat, model: Provider, targets: number, breaks?: Re
     !checkTrace(trace, result.usage)
   )
     return { ok: false as const, issue: 'trace', trace };
+  // A smaller window often finds the replies that this one passed over.
+  if (trace.spans[0]?.checks?.passed_over) return { ok: false as const, issue: 'missed_burst', trace };
   const { activities, updates } = result.proposal;
   const validId = (x: string) => expected.has(x);
   if (

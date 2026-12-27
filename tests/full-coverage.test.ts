@@ -199,12 +199,17 @@ test.each([
   ['activity', { activities: [{ ...activity, id: 'invented' }], updates: [] }],
   ['evidence', { activities: [activity], updates: [{ ...update, id: 'invented' }] }],
   ['unknown_ref', { activities: [activity], updates: [{ ...update, activityId: 'invented' }] }],
-  ['evidence', { activities: [activity], updates: [update, update] }],
 ] as const)('rejects invalid model output with a sanitized %s issue', async (issue, response) => {
   const run = await attempt(sample(), fixture(response), 3);
   expect(run).toMatchObject({ ok: false, issue, trace: { mode: 'local', flushed: true } });
   expect(run).not.toHaveProperty('proposal');
   expect(JSON.stringify(run)).not.toMatch(/private-|invented/);
+});
+
+test('a row that the model repeats counts once', async () => {
+  const run = await attempt(sample(), fixture({ activities: [activity], updates: [update, update] }), 3);
+  const once = await attempt(sample(), fixture({ activities: [activity], updates: [update] }), 3);
+  expect(run.ok && once.ok && run.proposal.updates).toEqual(once.ok && once.proposal.updates);
 });
 
 test.each([
@@ -374,6 +379,31 @@ test('independent successful traces cannot both claim a target row', async () =>
     save('b', await receipt(source, windowFor(source, 1, 3)));
     expect(() => inventory(dir)).toThrow('Duplicate target');
   });
+});
+
+test('the audit accepts a host who answers in the invitation, and a message about somebody else', async () => {
+  const source: Row[] = [
+    { id: 'r1', speaker: 'asha', text: 'I am going to the movie on Saturday, who wants to join?', gap: 0 },
+    { id: 'r2', speaker: 'dev', text: 'I am in', gap: 1 },
+    { id: 'r3', speaker: 'asha', text: "P2 can't make it, he has fever", gap: 60 },
+  ];
+  const dir = mkdtempSync(join(tmpdir(), 'whos-in-synthetic-coverage-'));
+  try {
+    const write = (key: string, value: unknown) =>
+      writeFileSync(join(dir, key + '.json'), JSON.stringify(value), { flag: 'wx', mode: 0o600 });
+    mkdirSync(join(dir, 'attempts'), { mode: 0o700 });
+    write('work', { W01: source });
+    write('inventory', [manifestFor(source)]);
+    const yes = (id: string) => ({ id, activityId: 'm001', status: 'confirmed', guests: 0 });
+    const r = await receipt(source, windowFor(source, 0, 3), { activities: [activity], updates: [yes('m001'), yes('m002')] });
+    if (!r.ok) throw Error('Expected a synthetic success');
+    expect(r.observed.people).toContain('m001 m001 confirmed');
+    expect(r.observed.review.join()).not.toContain('wrong-speaker');
+    write('attempts/' + keyFor(r.id, r) + '-try1', r);
+    expect(audit(inventory(dir)).before).toMatchObject({ activities: 1, confirmed: 2 });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('a trace cannot be reused to claim disjoint intervals, even with identical input windows', async () => {
