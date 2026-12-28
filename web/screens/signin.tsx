@@ -1,4 +1,5 @@
 import { Component,type FormEvent,type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { codeDigits,codeOver,errorText,people,request,RequestError,type Session,type WebMode } from '../api.js';
 import WhosIn from '../look/index.js';
 import { still } from '../route.js';
@@ -110,7 +111,10 @@ export class SignIn extends Component<Props,State>{
     const all=this.sample();
     if(still()){this.put(all);return}
     this.setState({code:'',wrong:'',live:true});
-    for(let i=1;i<=6;i++)this.later(60+i*130,()=>{if(this.state.step==='code'&&this.state.code===all.slice(0,i-1))this.put(all.slice(0,i))});
+    for(let i=1;i<=6;i++)this.later(60+i*130,()=>{
+      // On a busy device two digits can be due in the same moment. Each one lands before the next is looked at.
+      if(this.state.step==='code'&&this.state.code===all.slice(0,i-1))flushSync(()=>this.put(all.slice(0,i)));
+    });
   };
   async judge(code:string){
     let session:Session|undefined;
