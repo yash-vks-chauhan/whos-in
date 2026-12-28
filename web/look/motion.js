@@ -860,7 +860,8 @@ var ve = { hush: 220, leave: 220, turn: 340, brake: 220, tint: 200, fly: 80, ste
       }, ce = document.fonts?.load ? Promise.race([Promise.all([document.fonts.load("600 100px Figtree", "Know who\u2019s in?"), document.fonts.load("650 100px Figtree", "Know who\u2019s in?")]), new Promise((V) => setTimeout(V, 400))]).catch(() => 0) : null;
       U("on"), u || !ce ? J() : ce.then(J);
       let Z = (V) => {
-        (V.type === "wheel" || V.type === "touchmove") && V.cancelable && V.preventDefault(), I = 2.6;
+        // A key must not scroll the page behind the opening either.
+        (V.type === "wheel" || V.type === "touchmove" || V.type === "keydown" && /^( |Page|Arrow|Home|End)/.test(V.key) && !V.metaKey && !V.ctrlKey && !V.altKey) && V.cancelable && V.preventDefault(), I = 2.6;
       }, ue = () => {
         (!$ && F.g || !$ && F.items) && (le(), A());
       }, ne = (V) => {

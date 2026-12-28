@@ -239,6 +239,7 @@ async function loading(publicOrigin:string,track:Track){
     assert.equal(await first.$eval('.spl',el=>(el as HTMLElement).dataset.way),width<700?'in':'out',name+' opens the wrong way');
     const from=performance.now();await first.keyboard.press('Space');await first.waitForFunction(()=>!document.querySelector('.spl'));
     assert(performance.now()-from<3600,'A key does not make the opening faster');await f.visible('Open the sample trip');
+    assert.equal(await first.evaluate(()=>window.scrollY),0,'A key scrolls the page behind the opening');
     // The words that came in stay. Their older entrance used to start again after a second.
     await pause(700);
     for(let i=0;i<8;i++){await pause(150);assert(await first.evaluate(()=>[...document.querySelectorAll('.fl-lede,.fl-cue,.ph-low>*')].every(el=>getComputedStyle(el).opacity==='1'||!el.checkVisibility())),name+': words of the first screen vanish after the opening')}

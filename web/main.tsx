@@ -87,14 +87,16 @@ function App(){
   const reads=useRef(0),visits=useRef(0),shown=useRef(0),trying=useRef(false),scroll=useRef(placeOf(start.path)),moved=useRef(false);
 
   const keep=(next?:Session,ready?:Ready,stay=false)=>{
+    // The chat of the sample is always the same. When it did not come this time, the one that is here stays.
+    const hotel=ready?.hotel??(ready&&isGoa(ready.data.plan)?now.current.hotel??lastCopy(next?.id)?.hotel:undefined);
     const before=now.current.data?.plan.id;
     if(before&&!stay&&before!==ready?.data.plan.id)setEpoch(n=>n+1);
-    if(next&&ready){savedAt.current=Date.now();keepCopy({id:next.id,at:savedAt.current,data:ready.data,hotel:ready.hotel,config:now.current.config})}
+    if(next&&ready){savedAt.current=Date.now();keepCopy({id:next.id,at:savedAt.current,data:ready.data,hotel,config:now.current.config})}
     else if(!next)keepCopy();
     ++reads.current;
     shown.current=ready?.data.plan.revision??0;
     saveOrganizer(next);
-    setSession(next);setData(ready?.data);setHotel(ready?.hotel);setLoadError('');
+    setSession(next);setData(ready?.data);setHotel(hotel);setLoadError('');
   };
   /** Where a page turn that has not happened yet leads. Back can be pressed before it does. */
   const ahead=useRef<Route>(undefined);
@@ -288,7 +290,7 @@ function App(){
       const latest=await query<Snapshot>(planURL(session.id));
       if(ticket!==reads.current)return;
       savedAt.current=Date.now();
-      keepCopy({id:session.id,at:savedAt.current,data:latest,hotel:now.current.hotel,config:now.current.config});
+      keepCopy({id:session.id,at:savedAt.current,data:latest,hotel:now.current.hotel??lastCopy(session.id)?.hotel,config:now.current.config});
       setOffline();
       setData(current=>current?.plan.id===latest.plan.id&&current.plan.revision===latest.plan.revision?current:latest);
       // A message about the last step can be out of date, such as "The recipient must confirm receipt."
