@@ -1,16 +1,15 @@
-import { lazy,Suspense,useEffect,useRef,useState,type KeyboardEvent,type MouseEvent,type ReactNode } from 'react';
+import { useEffect,useRef,useState,type KeyboardEvent,type MouseEvent,type ReactNode } from 'react';
 import { answerOf,asked,caseOf,caseText,cases,cap,each,evenly,everyOf,naming,payers,replyText,requestPath,says,stageOfCase,storyOf,the,topicPath,upTo,type Case,type CaseStage } from '../cases.js';
 import { inNameOrder,money,planURL,schedule,tasksInOrder,todo,who,type Activity,type Plan as PlanData,type Todo } from '../api.js';
 import { PlanHistory } from '../components/assistant.js';
 import { AddPerson,Account,Invite,Plans } from '../components/manage.js';
 import { ActivityDetails,Assign,Attendance,EditActivity,Member,People,Tasks } from '../components/itinerary.js';
-import { HotelSource } from '../components/organizer.js';
+import { SampleChat } from '../components/traces.js';
 import WhosIn,{ type Stage } from '../look/index.js';
 import { barTrip,isGoa } from '../trip.js';
-import { DialogTitle,Loading,useAction,usePlan } from '../ui.js';
+import { DialogTitle,useAction,usePlan } from '../ui.js';
 import { Chevron,friends,Marble,NeedRow,StartAgain,toTop,useNarrow,whenShort,whenText,whole,type Friend,type MarbleState } from './parts.js';
 
-const ImportFlow=lazy(()=>import('../components/imports.js'));
 const answers={in:'confirmed',maybe:'tentative',out:'cancelled'} as const;
 type Answer=keyof typeof answers;
 const answerIn=(a:Activity,person:string):Answer|undefined=>{
@@ -81,7 +80,7 @@ const JobsWindow=()=><div className="col"><DialogTitle>Jobs</DialogTitle><Tasks/
 type Pop={kind:'reply'|'plan';a:string;person:string;left:number;top:number};
 export function Plan(){
   const w=usePlan();
-  const {plan,data,show,write,say,section,config,intent,settled,hotel,sample,canReviewSample,dismissSample}=w;
+  const {plan,data,show,write,say,section,config,hotel,sample,canReviewSample,dismissSample}=w;
   const narrow=useNarrow(),way=useWay();
   const all=friends(plan),activities=schedule(plan),goa=isGoa(plan);
   const {stage,story}=storyStage(w),gone=stage==='waiting'||stage==='agreed'||stage==='declined';
@@ -96,12 +95,6 @@ export function Plan(){
 
   // Older links and windows lead to these parts of the plan.
   useEffect(()=>{if(section==='People')show(<PeopleWindow/>);else if(section==='Itinerary')setView('list')},[section]);
-  useEffect(()=>{
-    if(!intent)return;
-    settled();
-    if(config.mode==='public')show(<HotelSource/>,{drawer:true});
-    else show(<Suspense fallback={<Loading label="Opening the importer…"/>}><ImportFlow/></Suspense>,{wide:true});
-  },[intent]);
 
   // What the change makes of the hotel, from the request once there is one.
   const room=goa?plan.expenses.room:undefined;
@@ -287,7 +280,7 @@ export function Plan(){
         {all.length>0&&<button type="button" className="quiet" onClick={()=>show(<Invite/>)}>Invite someone</button>}
         <button type="button" className="quiet" onClick={()=>show(<PeopleWindow/>)}>People</button><button type="button" className="quiet" onClick={()=>show(<JobsWindow/>)}>Jobs</button>
         <button type="button" className="quiet" onClick={()=>show(<PlanHistory/>,{drawer:true})}>History</button><button type="button" className="quiet" onClick={()=>show(<Plans/>)}>My trips</button>
-        {hotel&&<button type="button" className="quiet" onClick={()=>show(<HotelSource/>,{drawer:true})}>Sample chat</button>}
+        {hotel&&<button type="button" className="quiet" onClick={()=>show(<SampleChat/>,{drawer:true})}>Sample chat</button>}
         <button type="button" className="quiet" onClick={()=>show(<Account/>)}>Settings</button></div></section>
   </>;
   /** The way from a try to the real change, when exactly one person is tried in one plan. */

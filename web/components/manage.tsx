@@ -1,8 +1,8 @@
 import { useContext,useState } from 'react';
-import { ArrowRight,Check,ChevronRight,Copy,Eye,History,Link2,Link2Off,LockKeyhole,LogOut,Mail,Plus,RefreshCw,ShieldCheck,UserPlus } from 'lucide-react';
-import { InputError,RequestError,dates,inviteUrl,money,onlyThisComputer,people,planURL,repeated,save,schedule,splitNames,statuses,uuid,waitingCosts,who,type HistoryRow,type Session,type Snapshot,type Trip } from '../api.js';
+import { ArrowRight,Check,Copy,Eye,History,Link2,Link2Off,LockKeyhole,LogOut,Mail,Plus,RefreshCw,ShieldCheck,UserPlus } from 'lucide-react';
+import { InputError,RequestError,dates,inviteUrl,onlyThisComputer,people,planURL,repeated,save,splitNames,uuid,waitingCosts,who,type Session,type Trip } from '../api.js';
 import { useLayer } from '../layer.js';
-import { Avatar,Button,Caption,Context,DialogTitle,Empty,ErrorLine,Loading,Message,RowLink,Tag,useAction,usePlan,useResource } from '../ui.js';
+import { Avatar,Button,Caption,Context,DialogTitle,ErrorLine,Loading,Message,RowLink,Tag,useAction,usePlan,useResource } from '../ui.js';
 
 /** For a window whose record left the plan while it was open. */
 export const Gone=({what}:{what:string})=><DialogTitle lead="The plan changed while this window was open.">This {what} is no longer in the plan</DialogTitle>;
@@ -27,7 +27,7 @@ export function CreatePlan({standaloneSession,finish}:{standaloneSession?:Sessio
       activities:first.trim()?[{id:uuid(),title:first.trim(),date:date||undefined,destination:where.trim()||undefined}]:[]};
     const saved=await save<{id:string}>('/api/plans',{bearer:session.token,body});
     // The window was closed while the plan was saved. What is open now stays.
-    if(layer&&!layer.open())workspace!.notify(title.trim()+' was created. Open it from My plans.');
+    if(layer&&!layer.open())workspace!.notify(title.trim()+' was created. Open it from My trips.');
     else (finish??workspace!.changePlan)(saved.id);
   };
   return <form className="col" onSubmit={e=>action.run(submit,e)}>
@@ -51,7 +51,7 @@ export function Plans(){
   const {plan,query,config,changePlan,show,close}=usePlan();
   const list=useResource('plans',signal=>query<Trip[]>('/api/plans',undefined,signal));
   return <div className="col">
-    <DialogTitle lead={config.mode==='local'?'These plans live in this temporary, local session.':'Switch to another plan you organize.'}>My plans</DialogTitle>
+    <DialogTitle lead={config.mode==='local'?'These plans live in this temporary, local session.':'Switch to another plan you organize.'}>My trips</DialogTitle>
     <ErrorLine message={list.error} retry={list.retry}/>{!list.data&&!list.error&&<Loading/>}
     <div className="rows">{list.data?.map(row=><RowLink key={row.id} title={row.title} detail={row.id===plan.id?dates(plan):'Revision '+row.revision}
       onClick={()=>row.id===plan.id?close():changePlan(row.id)}>{row.id===plan.id&&<Tag tone="green">Current</Tag>}</RowLink>)}</div>
@@ -62,11 +62,11 @@ export function Account(){
   const {config,session,plan,hotel,logout,show,trace}=usePlan();
   return <div className="col">
     <DialogTitle>Workspace</DialogTitle>
-    <div className="row"><Avatar name="Organizer" size="lg"/><div><b>Organizer</b><Caption>{plan.title} · Revision {plan.revision}</Caption></div></div>
+    <div className="row"><Avatar name="Organizer" size="lg"/><div className="grow"><b>Organizer</b><Caption>{plan.title} · Revision {plan.revision}</Caption></div></div>
     <Message>{config.mode==='local'?'This local session uses a temporary database. Closing this tab can end access. Stopping the server clears all sandbox plans. Verification is simulated and no email is sent.':session.demo?'This is an isolated example. Verification codes are simulated.'+(session.expires?' Expires at '+new Date(session.expires).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})+'.':''):'Signed in with email verification. A personal link only shows information in its assigned scope.'}</Message>
     <div className="rows">
-      <RowLink title="My plans" icon={History} onClick={()=>show(<Plans/>)}/>
-      <RowLink title="Trace lab" icon={ShieldCheck} detail="Replay two recorded agent mistakes" onClick={trace}/>
+      <RowLink title="My trips" icon={History} onClick={()=>show(<Plans/>)}/>
+      <RowLink title="How it was tested" icon={ShieldCheck} detail="Replay two recorded agent mistakes" onClick={trace}/>
       {plan.demo&&(hotel||config.mode==='public')&&<RowLink title="Reset Goa example" icon={RefreshCw} detail="This replaces the current demo and revokes its links." onClick={()=>show(<Reset/>)}/>}
       <RowLink icon={LogOut} title={plan.demo?'End session':'Sign out'} onClick={()=>show(<div className="col"><DialogTitle lead={!plan.demo?'You can sign in again with a fresh email code.':config.mode==='public'?'This deletes the example and its personal links.':'You will lose organizer access to this temporary example. Existing personal links remain active until revoked or expired.'}>End this session?</DialogTitle><Button tone="ink" onClick={logout}>End session</Button></div>)}/>
     </div>

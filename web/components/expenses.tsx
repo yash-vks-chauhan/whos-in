@@ -1,20 +1,15 @@
 import { useId,useState } from 'react';
-import { ArrowRight,ArrowUpRight,BedDouble,CarFront,Check,ChevronRight,Coins,Landmark,Plus,ReceiptText,Wallet } from 'lucide-react';
-import { InputError,RequestError,cents,errorText,inNameOrder,money,people,plainAmount,planURL,schedule,uuid,who,type Plan,type Change } from '../api.js';
+import { ArrowRight } from 'lucide-react';
+import { InputError,RequestError,cents,errorText,inNameOrder,money,people,plainAmount,planURL,schedule,uuid,who,type Change } from '../api.js';
 import { activityLabel,withoutShare } from '../../src/domain/attention.js';
 import type { Charge } from '../../src/domain/plan.js';
 import { list } from '../../src/domain/wording.js';
 import { isEqual,leftToShare,paidToward,positive,sharing,together,typed } from '../rules.js';
-import { Avatar,Button,Caption,DialogTitle,Empty,ErrorLine,Message,PanelTitle,Tag,useAction,usePlan } from '../ui.js';
+import { Avatar,Button,Caption,DialogTitle,ErrorLine,Message,useAction,usePlan } from '../ui.js';
 import { Review } from './decisions.js';
 import { EditActivity } from './itinerary.js';
 import { AddPerson,Invite } from './manage.js';
 
-function currencies(plan:Plan){
-  const groups=new Map<string,Charge[]>();
-  for(const bill of Object.values(plan.expenses))groups.set(bill.currency,[...(groups.get(bill.currency)??[]),bill]);
-  return [...groups];
-}
 export function BillEditor({charge}:{charge?:Charge}){
   const {plan,show}=usePlan();
   // This window can stay open below the review, so the saved bill comes from the current plan.
@@ -169,49 +164,5 @@ export function BillDetails({bill:opened}:{bill:Charge}){
     <Message>A changed split requires approval from everyone whose share increases. A pure reduction only needs the organizer.</Message>
     <div className="actions">{config.mode!=='public'&&Object.keys(plan.participants).length>1&&<Button onClick={()=>show(<Report expense={bill}/>)}>Report a payment</Button>}
       <Button tone="primary" onClick={()=>show(<BillEditor charge={bill}/>)}>Change split</Button></div>
-  </div>;
-}
-const sharers=(bill:Charge)=>{const n=Object.values(bill.shares).filter(Boolean).length;return n+(n===1?' share':' shares')};
-export function ExpenseSummary({compact=false}:{compact?:boolean}){
-  const {plan,show,visit}=usePlan();
-  const groups=currencies(plan);
-  return <section className="card col charges">
-    <PanelTitle title={compact?'Expenses':'Group expenses'} end={compact?<Button size="sm" tone="plain" onClick={()=>visit('Expenses')}>View all <ChevronRight size={14}/></Button>:
-      <Button size="sm" onClick={()=>show(<BillEditor/>)}><Plus size={16}/>Add expense</Button>}/>
-    {groups.length?groups.map(([code,bills])=>{
-      const total=bills.reduce((n,b)=>n+b.total,0);
-      return <div key={code} className="amount-section">
-        <div className="inline baseline"><strong className="sum">{money(total,code)}</strong><span>total agreed</span></div>
-        <svg className="breakdown" role="img" aria-label={bills.map(b=>b.title+' '+money(b.total,code)).join(', ')} viewBox="0 0 300 8" preserveAspectRatio="none">
-          {bills.map((b,i)=><rect key={b.id} x={300*bills.slice(0,i).reduce((n,v)=>n+v.total,0)/Math.max(1,total)} width={Math.max(0,300*b.total/Math.max(1,total)-(i===bills.length-1?0:2))} height="8" rx="3.5" fill={colors[i%colors.length]}/>)}
-        </svg>
-        <div className="rows">{bills.map((b,i)=><button className="row-link bill" key={b.id} onClick={()=>show(<BillDetails bill={b}/>)}>
-          <svg width="10" height="10" aria-hidden="true"><circle cx="5" cy="5" r="5" fill={colors[i%colors.length]}/></svg>
-          <span className="grow"><b>{b.title}</b>{!compact&&<small>{sharers(b)} · Paid by {who(plan,b.payer)}</small>}</span>
-          <b>{money(b.total,b.currency)}</b>{!compact&&<ChevronRight size={16}/>}</button>)}</div>
-      </div>;
-    }):<Empty icon={Wallet} title="No bills yet" action={<Button onClick={()=>show(<BillEditor/>)}>Add a bill</Button>}>See the split and collect approval for each increase.</Empty>}
-  </section>;
-}
-const colors=['#207d71','#ffac45','#a789c9','#e96e49','#47759f'];
-export function Ledger(){
-  const {plan,data,show,config}=usePlan();
-  return <div className="stack">
-    <section className="card col"><PanelTitle title="Balances"/><Caption>Agreed shares and confirmed payments only. Currencies stay separate.</Caption>
-      {Object.keys(data.balances).length?Object.entries(data.balances).map(([code,group])=><div className="rows" key={code}>
-        {inNameOrder(plan,Object.keys(group)).map(id=>{
-          const value=group[id]!;
-          return <div className="row balance" key={id}><Avatar name={who(plan,id)} size="sm"/>
-            <div className="grow"><b>{who(plan,id)}</b><small>{value>0?'Gets back':value<0?'Owes':'Settled'}</small></div><b className={value>0?'lower':value<0?'higher':''}>{money(Math.abs(value),code)}</b></div>;
-        })}</div>):<p>No balances yet.</p>}
-    </section>
-    <section className="card col"><PanelTitle title="Payment history"/>
-      {!plan.payments.length&&<p>Open a bill to record a payment or refund.</p>}
-      {[...plan.payments].reverse().map(p=><div className="reply-row" key={p.id}>
-        <div className="row"><b>{who(plan,p.from)} → {who(plan,p.to)}</b><b>{money(p.amount,plan.expenses[p.expense]?.currency)}</b></div>
-        <div className="row"><Caption>{plan.expenses[p.expense]?.title} · {kinds[p.kind]}</Caption><Tag tone={p.status==='confirmed'?'green':'amber'}>{p.status==='confirmed'?'Received':'Reported'}</Tag></div>
-        {p.status==='reported'&&<div className="actions"><Button size="sm" className="grow" onClick={()=>show(<Invite initial={p.to} initialScope="finance"/>)}>Link for {who(plan,p.to)}</Button>
-          {config.mode!=='public'&&<Button size="sm" onClick={()=>show(<Withdraw id={p.id}/>)}>Withdraw</Button>}</div>}</div>)}
-    </section>
   </div>;
 }

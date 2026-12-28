@@ -4,11 +4,10 @@ import { createHash } from 'node:crypto';
 import { basename } from 'node:path';
 
 /**
- * The screens that are not rebuilt yet stand inside an element with the class "old" and keep their first styles.
- * Both stylesheets use names such as .btn and .row, so each one stops at that border.
- * This goes away with the last of those screens.
+ * The windows for editing stand inside an element with the class "old" and have a stylesheet of their own.
+ * Both stylesheets use names such as .btn and .row, so each one stops at that border. Only the marbles are the same.
  */
-const inside = ':where(.old,.old *)', outside = ':where(:not(.old *))';
+const inside = ':where(.old,.old *)', outside = ':where(:not(.old *),.gm)';
 function fence(css: string, guard: string): string {
   let out = '', at = 0;
   css = css.replace(/\/\*[\s\S]*?\*\//g, '');
@@ -55,7 +54,7 @@ function fence(css: string, guard: string): string {
 const styles: Plugin = {
   name: 'styles',
   setup(b) {
-    b.onLoad({ filter: /\/web\/(?:look\/look|base|dashboard|dialogs|mobile)\.css$/ }, async ({ path }) => ({
+    b.onLoad({ filter: /\/web\/(?:look\/look|base|dialogs)\.css$/ }, async ({ path }) => ({
       contents: fence(await readFile(path, 'utf8'), path.endsWith('look.css') ? outside : inside),
       loader: 'css',
     }));

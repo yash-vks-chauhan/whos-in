@@ -13,9 +13,9 @@ function ground(root:Element){
 
 /**
  * The outer element of every page. The theme button in a bar changes its look and remembers it.
- * On sign-in, which has steps, and on the pages of a trip, the light in the glass follows the pointer over the whole page.
+ * On pages with steps or modes, and where `glass` is set, the light in the glass follows the pointer over the whole page.
  */
-export function Screen({className='',id,step,children}:{className?:string;id?:string;step?:string;children:ReactNode}){
+export function Screen({className='',id,step,mode,glass,children}:{className?:string;id?:string;step?:string;mode?:string;glass?:boolean;children:ReactNode}){
   const ref=useRef<HTMLDivElement>(null);
   const [look]=useState(saved);
   useLayoutEffect(()=>ground(ref.current!),[]);
@@ -24,7 +24,7 @@ export function Screen({className='',id,step,children}:{className?:string;id?:st
     watch.observe(ref.current!,{attributes:true,attributeFilter:['data-theme']});
     return()=>watch.disconnect();
   },[]);
-  return <div ref={ref} className={('app '+className).trim()} id={id} data-theme={look} data-step={step} data-stage={step||className.startsWith('page')?'':undefined} tabIndex={-1}>{children}</div>;
+  return <div ref={ref} className={('app '+className).trim()} id={id} data-theme={look} data-step={step} data-mode={mode} data-stage={step||mode||glass?'':undefined} tabIndex={-1}>{children}</div>;
 }
 export const Skip=()=><a className="skip" href="#content">Skip to the content</a>;
 
@@ -38,7 +38,7 @@ export function PlainBar(){
 /** A page about one trip: the bar above, the page, and the tabs at the bottom of a phone. */
 export function TripScreen({tab,trip,stage,wrap,children,after}:{tab:Tab;trip?:BarTrip;stage?:Stage;wrap?:boolean;children:ReactNode;after?:ReactNode}){
   const tabs=['Plan','Costs','Decisions','Ask'].includes(tab);
-  return <Screen className="page"><Skip/>
+  return <Screen className="page" glass={tab!=='Tests'}><Skip/>
     <header className="wi-top stick app-top"><div className="wrap"><WhosIn.AppBar page={tab} stage={stage} trip={trip}/></div></header>
     <main id="content" tabIndex={-1} className={wrap?'wrap':undefined}>{children}</main>
     {tabs&&<WhosIn.Tabs page={tab} name={trip?.title}/>}{after}

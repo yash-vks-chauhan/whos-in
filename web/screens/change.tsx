@@ -1,6 +1,6 @@
-import { useEffect,useRef,useState,type ChangeEvent } from 'react';
-import { answerOf,asked,caseOf,caseText,cases,cap,each,evenly,everyOf,billText,naming,payers,readTopic,replyText,says,stageOfCase,storyOf,the,topicPath,upTo,type Case,type CaseStage,type Reply,type Split,type Topic } from '../cases.js';
-import { InputError,inNameOrder,inviteUrl,money,onlyThisComputer,planURL,request,save as send,statusLabel,tasksInOrder,who,type Change as Edit,type Plan,type Simulation } from '../api.js';
+import { useEffect,useLayoutEffect,useRef,useState,type ChangeEvent } from 'react';
+import { answerOf,asked,broughtTo,caseOf,caseText,cases,cap,each,evenly,everyOf,billText,naming,payers,readTopic,replyText,says,stageOfCase,storyOf,the,topicPath,upTo,type Case,type CaseStage,type Reply,type Split,type Topic } from '../cases.js';
+import { InputError,inNameOrder,inviteUrl,money,onlyThisComputer,planURL,request,save as send,statusLabel,tasksInOrder,who,type Change as Edit,type Plan,type Reference,type Simulation } from '../api.js';
 import { BillEditor } from '../components/expenses.js';
 import { DecisionDetails } from '../components/decisions.js';
 import { Contact } from '../components/manage.js';
@@ -19,6 +19,8 @@ type Draft={
   activity:string;replies:{activity:string;person:string;after:Reply['after']}[];
   /** The bill that is split again, or a new one. Without it the bills follow from the replies. */
   bill?:{expense:string;create?:Extract<Edit,{kind:'split'}>['create'];people:string[]};
+  /** Everything that a chat or a question brought here. `replies` holds what is still ticked. */
+  found?:{activity:string;person:string;after:Reply['after']}[];
   reason:string;story?:boolean;
 };
 const billFrom=(i:Split):Bill=>({...i,was:i.previousTotal??(i.expenseVersion?i.total:0),fresh:!i.expenseVersion});
@@ -29,12 +31,19 @@ function needed(before:Record<string,number>,after:Record<string,number>,was:num
 }
 const storyReason='Aman will not stay on Friday night.';
 /** What the address asks for, when the plan still allows it. */
-function draftOf(plan:Plan,topic:Topic|undefined,canReview:boolean):Draft|undefined{
+function draftOf(plan:Plan,topic:Topic|undefined,canReview:boolean,left:string[]):Draft|undefined{
   if(!topic)return canReview&&isGoa(plan)?{activity:'fri',replies:[{activity:'fri',person:'aman',after:'cancelled'}],reason:storyReason,story:true}:undefined;
+  const isStory=({activity,person,after}:Draft['replies'][number])=>canReview&&isGoa(plan)&&activity==='fri'&&person==='aman'&&after==='cancelled';
+  if('found' in topic){
+    const all=broughtTo(plan)?.replies.filter(r=>plan.activities[r.activity]&&plan.participants[r.person]&&!recorded(plan,r))??[],[first]=all;
+    if(!first)return;
+    const found=all.filter(r=>r.activity===first.activity),replies=found.filter(r=>!left.includes(r.person)),story=found.length===1&&isStory(first);
+    return {activity:first.activity,replies,found,reason:story?storyReason:cut(replyText(plan,replies.length?replies:found)),story};
+  }
   if('reply' in topic){
     const {activity,person,after}=topic.reply;
     if(!plan.activities[activity]||!plan.participants[person]||recorded(plan,{kind:'attendance',...topic.reply}))return;
-    const story=canReview&&isGoa(plan)&&activity==='fri'&&person==='aman'&&after==='cancelled';
+    const story=isStory(topic.reply);
     return {activity,replies:[topic.reply],reason:story?storyReason:who(plan,person)+(after==='cancelled'?' is not going to ':after==='confirmed'?' is going to ':' may come to ')+plan.activities[activity]!.title+'.',story};
   }
   if('split' in topic){
@@ -76,7 +85,7 @@ const remember=(ids:string[])=>{try{sessionStorage.setItem(memory,JSON.stringify
 const answersIn=(c?:Case)=>c?.splits.flatMap(p=>p.votes.filter(v=>v.person!=='organizer').map(v=>({id:p.id+':'+v.person,person:v.person})))??[];
 
 type View='none'|'review'|CaseStage;
-export function Change({at}:{at:string}){
+export function Change({at,about}:{at:string;about:(title:string)=>void}){
   const w=usePlan(),{data,show,query,write,refresh,say,asGuest,config}=w;
   const action=useAction(),link=useAction();
   // While a change is saved in several steps, the page keeps the plan that it was made for.
@@ -84,12 +93,14 @@ export function Change({at}:{at:string}){
   if(!action.busy)saved.current=w;
   const {plan,canReviewSample:canReview}=saved.current,goa=isGoa(plan),live=!still();
   const [topic,setTopic]=useState(()=>readTopic(at));
-  const draft=topic&&'request' in topic?undefined:draftOf(plan,topic,canReview);
+  // Of what a chat brought: the people whose reply is left out, and the messages whose words are kept.
+  const [without,setWithout]=useState<string[]>([]),[words,setWords]=useState<string[]>([]);
+  const draft=topic&&'request' in topic?undefined:draftOf(plan,topic,canReview,without);
   const newest=()=>{
     const all=cases(plan),active=(c:Case)=>['asked','waiting'].includes(stageOfCase(c)),tale=goa?all.find(c=>c.id===storyOf(plan)?.id):undefined;
     return tale&&active(tale)?tale:all.findLast(active)??tale??all.at(-1);
   };
-  const c=draft?undefined:topic&&'request' in topic?caseOf(plan,topic.request):topic&&'reply' in topic?undefined:newest();
+  const c=draft?undefined:topic&&'request' in topic?caseOf(plan,topic.request):topic&&('reply' in topic||'found' in topic)?undefined:newest();
   const real:View=draft?'review':c?stageOfCase(c):'none';
 
   // First how it is, then what would change. Answers given since the last visit arrive one at a time.
@@ -134,7 +145,7 @@ export function Change({at}:{at:string}){
   },[held,real,late.length,action.busy]);
   const g:View=held!==real&&held==='waiting'&&(real==='agreed'||late.length>0)?'waiting':real;
   const review=g==='review',place=(t:Topic|undefined)=>{setTopic(t);history.replaceState(history.state,'',t?topicPath(t):'/change')};
-  const drop=()=>{setText({});setTotals({});setJobs({});setReason(undefined);setChosen(undefined);setOpen(undefined);setFresh(false);setMade({});setCopied('')};
+  const drop=()=>{setText({});setTotals({});setJobs({});setReason(undefined);setChosen(undefined);setOpen(undefined);setFresh(false);setMade({});setCopied('');setWithout([]);setWords([])};
 
   // What the page asks the server to work out.
   const guess=draft?estimate(plan,draft,totals,chosen):[];
@@ -153,6 +164,7 @@ export function Change({at}:{at:string}){
   const bills:Bill[]=c?c.splits.map(p=>billFrom(p.item)):certain?[...guess.flatMap(b=>certain.find(x=>x.expense===b.expense)??(draft?.bill||totals[b.expense]!==undefined?[{...b,required:[]}]:[])),
     ...certain.filter(b=>!guess.some(x=>x.expense===b.expense))]:guess;
   const main=bills[0],activity=plan.activities[draft?.activity??c?.activity??''];
+  useLayoutEffect(()=>about(activity?.title??'The change'),[activity?.title]);
   const replies=draft?.replies??c?.replies.map(p=>p.item)??[],story=goa&&(draft?.story||!!c&&storyOf(plan)?.id===c.id);
   const all=friends(plan),toneOf=(id:string)=>all.find(p=>p.id===id)?.tone??'Aman',narrow=useNarrow(),limit=narrow?6:8;
   const askers=asked(plan,bills),votes:Record<string,boolean|undefined>=Object.fromEntries(askers.map(id=>[id,c&&!late.includes(id)?answerOf(c,id):undefined]));
@@ -167,7 +179,8 @@ export function Change({at}:{at:string}){
   const pool=new Set([...nowIn,...thenIn,...replies.map(r=>r.person)]),seats=all.filter(p=>pool.has(p.id)||!!draft?.bill&&all.length<=limit);
   const then=review?face==='then':g==='asked'?false:g==='declined'||g==='expired'?moved.length>0:true,inn=then?thenIn:nowIn;
   const shares=main&&(g==='agreed'||review&&then?main.after:main.before),part=shares&&each(shares);
-  const price=!main?'No bill yet':part?whole(g==='agreed'||review&&then?part.low:part.high,main.currency)+' each':shares&&payers(shares).length?'Different shares':'No bill yet';
+  const billed=!!activity&&Object.values(plan.expenses).some(e=>e.activity===activity.id);
+  const price=!main?billed?'Same shares':'No bill yet':part?whole(g==='agreed'||review&&then?part.low:part.high,main.currency)+' each':shares&&payers(shares).length?'Different shares':'No bill yet';
   const carry=(p:number[])=>{
     touched.current=true;
     if(draft?.bill){
@@ -185,18 +198,23 @@ export function Change({at}:{at:string}){
   const wrong=bills.map(b=>{const t=text[b.expense];if(t===undefined)return '';const n=minor(t.replace(/[^0-9.]/g,''),b.currency)??0;return !n?'none':goa&&n>25000000?'big':''}).find(Boolean)??'';
   const errors=check.error||action.error,warnings=(check.data?.warnings??[]).filter(text=>!/ is responsible for .+\. Choose a new owner/.test(text));
   const replaces=!!draft&&plan.proposals.some(p=>p.state==='pending'&&(p.item.kind==='split'?bills.some(b=>p.item.kind==='split'&&b.expense===p.item.expense):p.item.kind==='attendance'&&replies.some(r=>p.item.kind==='attendance'&&r.person===p.item.person&&r.activity===p.item.activity)));
-  const nothing=!!draft&&!!check.data&&!check.data.items.length,stuck=!!wrong||!!check.error||nothing;
+  const nothing=!!draft&&(!changes.length||!!check.data&&!check.data.items.length),stuck=!!wrong||!!check.error||nothing;
   const jobText=Object.entries(jobs).filter(([,id])=>id).map(([task,id])=>who(plan,id)+(askers.length?' is also asked to do ':' is asked to do ')+(plan.tasks[task]?.title.toLowerCase()??'a job')+'.').join(' ');
   const rate=(b:Bill)=>{const s=each(b.after),old=payers(b.after).every(id=>b.after[id]===b.before[id]);return naming(plan,inNameOrder(plan,payers(b.after)))+(old?' still pay ':' each pay less.')+(old&&s?money(s.high,b.currency)+' each.':old?'the same.':'')};
   const ask=askers.length?{title:'Ask '+names+'?',text:(askers.length>1?'Each gets a private link with their own amount. ':who(plan,askers[0])+' gets a private link with the amount. ')+(jobText?jobText+' ':'')+'Nothing changes until '+every+' '+says(askers)+' yes.',button:'Create the change'}:
-    {title:nothing?'Nothing would change.':'Nobody pays more.',text:nothing?'Change the total or who shares it first.':'You can approve this yourself. '+(main?rate(main):'')+(jobText?' '+jobText:''),button:'Approve it'};
+    {title:nothing?'Nothing would change.':'Nobody pays more.',text:nothing?draft.found&&!draft.replies.length?'Choose a reply first.':'Change the total or who shares it first.':'You can approve this yourself. '+(main?rate(main):'')+(jobText?' '+jobText:''),button:'Approve it'};
+  // The messages behind the replies. Their words are kept only where somebody ticks them.
+  const chat=draft?.found?broughtTo(plan):undefined,sources=(r:object)=>chat?.proof?.[chat.replies.findIndex(x=>x===r)]??[];
+  const proof:Reference[]=chat?[...new Map(draft!.replies.flatMap(sources).map(r=>[r.ref,r])).values()]:draft?.story&&!draft.bill?[{app:'whatsapp',ref:'sample_goa_r3',batch:'sample_goa'}]:[];
+  const texts=config.mode==='public'?[]:proof.flatMap(({ref})=>{const text=chat?.texts?.[ref]?.trim();return text&&text.length<=1200&&!plan.evidence[ref]?[{ref,text}]:[]});
   const decide=(p:{id:string;version:number},accept:boolean,resolve=false)=>write<{state:string}>('/api/proposals/'+p.id+'/decisions?plan='+plan.id,{version:p.version,accept,...(resolve?{resolve:true}:{})});
   const create=()=>action.run(async()=>{
     if(!draft||stuck)return;
     const ready=await query<Simulation>(planURL(plan.id,'simulate'),{revision:plan.revision,changes});
     if(!ready.items.length)throw new InputError('Nothing would change.');
-    const memo=cut((reason??draft.reason).trim()||draft.reason),proof=draft.story&&!draft.bill?{proof:[{app:'whatsapp',ref:'sample_goa_r3',batch:'sample_goa'}]}:{};
-    const {proposals}=await write<{proposals:{id:string;version:number}[]}>(planURL(plan.id,'proposals'),{revision:plan.revision,changes,select:ready.items.map(i=>i.index),reason:memo,...proof});
+    const memo=cut((reason??draft.reason).trim()||draft.reason),excerpts=texts.filter(t=>words.includes(t.ref)).map(t=>({...t,approved:true}));
+    const {proposals}=await write<{proposals:{id:string;version:number}[]}>(planURL(plan.id,'proposals'),{revision:plan.revision,changes,select:ready.items.map(i=>i.index),reason:memo,
+      ...(proof.length?{proof}:{}),...(excerpts.length?{excerpts}:{})});
     const rows=ready.items.map(({item},i)=>({item,p:proposals[i]!}));
     // Nobody pays more, so nobody has to be asked. An answer that a person gave stays theirs to change.
     if(rows.every(({item})=>item.kind==='split'?item.required.every(id=>id==='organizer'):item.kind==='task'||!overruled(plan,item)))
@@ -208,12 +226,15 @@ export function Change({at}:{at:string}){
   const confirm=()=>action.run(async()=>{if(waitingReply)await decide(waitingReply,true,!!own)});
   const refuse=()=>action.run(async()=>{
     if(!waitingReply||!c)return;
-    const {item}=waitingReply,back:Topic={reply:{activity:item.activity,person:item.person,after:item.after}};
+    const {item}=waitingReply,came=broughtTo(plan)?.replies.some(r=>r.activity===item.activity&&r.person===item.person&&r.after===item.after);
+    const back:Topic=came?{found:true}:{reply:{activity:item.activity,person:item.person,after:item.after}};
     await decide(waitingReply,false);
+    // Another reply of the same change still has to be confirmed.
+    if(c.replies.some(p=>p!==waitingReply&&p.state==='pending'))return;
     // The page goes back to the preview, with what was typed before.
     touched.current=true;quiet.current=true;
     setTotals(Object.fromEntries(bills.map(b=>[b.expense,b.total])));setText({});setReason(c.reason);setJobs(Object.fromEntries(c.jobs.map(p=>[p.item.task,p.item.after])));setFace('now');
-    place(story?undefined:back);
+    place(story&&!came?undefined:back);
     say(who(plan,item.person)+(item.before==='confirmed'?' is still going'+(story?' on Friday':''):': the answer stays as it was'),'Nobody was asked. The shares stay the same.');
     fromTop();
   });
@@ -259,8 +280,9 @@ export function Change({at}:{at:string}){
 
   const back=<a className="quiet back" href="/plan"><Arrow back/>{plan.title}</a>;
   if(g==='none'||!activity)return <><div className="chg-head">{back}<h1 className="h1 chg-h1" tabIndex={-1} ref={title}>{topic?'This change is not open any more.':'Nothing is waiting.'}</h1></div>
-    <p className="sub1" style={{paddingTop:24}}>{topic&&!('request' in topic)?'The plan already says this, or something changed since.':'When a message would change the plan, it shows up here.'}</p></>;
-  const topText=story?'Aman will join on Saturday, not Friday.':draft?replyText(plan,draft.replies)||(main?billText(plan,main):''):caseText(plan,c!);
+    <p className="sub1" style={{paddingTop:24}}>{topic&&!('request' in topic)?'The plan already says this, or something changed since.':'When a message would change the plan, it shows up here.'}</p>
+    {topic&&'found' in topic&&<div className="acts" style={{paddingTop:20}}><a className="btn line" href="/import">Add a chat</a><a className="btn line" href="/ask">Ask a question</a></div>}</>;
+  const topText=story?'Aman will join on Saturday, not Friday.':draft?replyText(plan,draft.replies.length?draft.replies:draft.found??[])||(main?billText(plan,main):''):caseText(plan,c!);
   const first=replies[0],firstText=first?(story?'First, is Aman not going on Friday?':'First, is '+who(plan,first.person)+(first.after==='cancelled'?' not going to ':first.after==='confirmed'?' going to ':' only maybe coming to ')+the(plan,activity.title)+'?'):'';
   const pendingText=waitingReply&&!story?'First, is '+who(plan,waitingReply.item.person)+(waitingReply.item.after==='cancelled'?' not going to ':waitingReply.item.after==='confirmed'?' going to ':' only maybe coming to ')+the(plan,activity.title)+'?':firstText;
   const yesWord=statusLabel[waitingReply?.item.after??'cancelled'],noWord=waitingReply?.item.before==='confirmed'?'Still going':'No change';
@@ -357,13 +379,16 @@ export function Change({at}:{at:string}){
         <p id={'price-note'+tail} className="tiny" aria-live="polite" style={{paddingTop:14}}>{priceNote(b)}</p>
         {review&&!story&&!b.fresh&&<button type="button" className="quiet" onClick={()=>show(<BillEditor charge={plan.expenses[b.expense]}/>)}>Set each amount yourself</button>}</section>;
     })}
-    <section className="chg-more" aria-label="The details">{tasks.map(jobCard)}
+    <section className="chg-more" aria-label="The details">{tasks.map(jobCard)}{draft?.found&&<div className="chg-from"><p className="more-label">{chat?.proof?'What the chat says':'Who this is about'}</p>
+        {draft.found.map(r=><label className="tick" key={r.person}><input type="checkbox" checked={!without.includes(r.person)} onChange={e=>{setWithout(e.target.checked?without.filter(id=>id!==r.person):[...without,r.person]);setWords([]);touched.current=true;setFace('then')}}/>{who(plan,r.person)}: {statusLabel[r.after]}</label>)}
+        {texts.length>0&&<><p className="more-label">Words to keep in the history</p>{texts.map(t=><label className="tick" key={t.ref}><input type="checkbox" checked={words.includes(t.ref)} onChange={e=>setWords(e.target.checked?[...words,t.ref]:words.filter(ref=>ref!==t.ref))}/><span>{t.text}</span></label>)}</>}
+        {chat?.proof&&<p className="tiny" aria-live="polite">{words.length?(words.length===1?'This message is':words.length+' messages are')+' kept as you see '+(words.length===1?'it':'them')+' here. You can remove '+(words.length===1?'it':'them')+' in the history.':'The plan only notes where this comes from. It keeps no words.'}</p>}</div>}
       <div>{review?<><label className="more-label" htmlFor="reason">Reason your friends will see</label><textarea id="reason" className="box" rows={2} maxLength={120} value={reason??draft!.reason} onChange={e=>setReason(cut(e.target.value.replace(/\s*\n\s*/g,' ')))} aria-describedby="reason-note"/></>:
         <><p className="more-label">{g==='agreed'||g==='declined'||g==='expired'?'Reason your friends saw':'Reason your friends will see'}</p><p className="h2">{c!.reason}</p></>}
         <p id="reason-note" className="tiny">{story||c?.chat?'They do not see the chat message.':''}</p></div></section>
     {!review&&<div className="acts chg-end" style={{paddingTop:40}}>{goa&&g!=='waiting'&&<StartAgain after={()=>{touched.current=true;quiet.current=true;drop();setFace('then');place(undefined);fromTop()}}/>}
       <button type="button" className="quiet" onClick={()=>show(<DecisionDetails id={(c!.splits[0]??c!.replies[0]??c!.jobs[0])!.id}/>)}>Votes and sources</button></div>}
-    {review&&<div className="dock"><p><b className="num">{main?money(each(main.after)?.low??main.total,main.currency):'No bill'}</b><small>{main&&each(main.after)?'each, if agreed':main?'in all, if agreed':'yet'}</small></p><button type="button" className="btn" onClick={create} disabled={stuck}>{ask.button}</button></div>}
+    {review&&<div className="dock"><p><b className="num">{main?money(each(main.after)?.low??main.total,main.currency):billed?'Same shares':'No bill'}</b><small>{main&&each(main.after)?'each, if agreed':main?'in all, if agreed':billed?'as now':'yet'}</small></p><button type="button" className="btn" onClick={create} disabled={stuck}>{ask.button}</button></div>}
     {g==='asked'&&<div className="dock is-two"><button type="button" className="btn plain" onClick={refuse}>{noWord}</button><button type="button" className="btn" onClick={confirm}>{yesWord}</button></div>}
   </>;
 }

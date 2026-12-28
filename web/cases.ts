@@ -1,6 +1,6 @@
 import { sameSubject } from '../src/domain/subject.js';
 import { list } from '../src/domain/wording.js';
-import { inNameOrder,money,statusLabel,who,type Change,type Item,type Plan,type Proposal } from './api.js';
+import { inNameOrder,money,statusLabel,who,type Change,type Item,type Plan,type Proposal,type Reference } from './api.js';
 
 // The screens of version 2 speak about one change: a reply, the bills that follow from it, and a job
 // that somebody else takes over. The server keeps a request for each part. This puts them together again.
@@ -118,14 +118,32 @@ export function caseText(plan:Plan,c:Case){
 }
 export const replyWord=(plan:Plan,item:Reply)=>item.before?statusLabel[item.before]:'No answer yet';
 
+/**
+ * Replies to one plan that another page found, in a chat or in a question. The messages behind them do not fit
+ * in an address, so they are kept here, and only in this tab.
+ */
+type Found=Extract<Change,{kind:'attendance'}>;
+type Brought={
+  plan:string;replies:Found[];
+  /** The messages behind each reply, and their masked words. */
+  proof?:Reference[][];texts?:Record<string,string>;
+};
+let brought:Brought|undefined;
+export const bring=(next:Brought)=>{brought=next};
+export const broughtTo=(plan:Plan)=>brought?.plan===plan.id?brought:undefined;
+/** The request that already asks for this reply. */
+export const requestFor=(plan:Plan,c:Found)=>plan.proposals.findLast(({item,state})=>state==='pending'&&
+  item.kind==='attendance'&&item.activity===c.activity&&item.person===c.person&&item.after===c.after);
+
 /** What the page about a change shows, as it stands in the address. */
-export type Topic={reply:{activity:string;person:string;after:Reply['after']}}|{split:string}|{again:string}|{request:string};
+export type Topic={reply:{activity:string;person:string;after:Reply['after']}}|{split:string}|{again:string}|{request:string}|{found:true};
 const states=['confirmed','tentative','cancelled'] as const;
 export function topicPath(t:Topic){
-  return '/change#'+('reply' in t?['reply',t.reply.activity,t.reply.person,t.reply.after].join('.'):Object.entries(t)[0]!.join('.'));
+  return '/change#'+('found' in t?'found':'reply' in t?['reply',t.reply.activity,t.reply.person,t.reply.after].join('.'):Object.entries(t)[0]!.join('.'));
 }
 export function readTopic(path:string):Topic|undefined{
   const [kind,a,b,c]=path.split('#')[1]?.split('.')??[];
+  if(kind==='found')return {found:true};
   const after=states.find(s=>s===c);
   if(kind==='reply'&&a&&b&&after)return {reply:{activity:a,person:b,after}};
   if(!a)return;

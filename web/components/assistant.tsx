@@ -1,54 +1,10 @@
 import { useState } from 'react';
-import { ArrowRight,ArrowUp,FileText,Sparkles,Trash2 } from 'lucide-react';
+import { FileText,Trash2 } from 'lucide-react';
 import { activityLabel } from '../../src/domain/attention.js';
-import { starters } from '../../src/domain/starters.js';
-import { actionNames,appLabel,inNameOrder,money,planURL,schedule,stateLabel,statuses,statusLabel,who,type Answer,type HistoryRow,type Run,type Snapshot } from '../api.js';
-import { Button,Caption,DialogTitle,ErrorLine,Loading,Message,PanelTitle,RowLink,Tag,useAction,usePlan,useResource } from '../ui.js';
+import { actionNames,appLabel,inNameOrder,money,planURL,schedule,stateLabel,statuses,statusLabel,who,type HistoryRow,type Run,type Snapshot } from '../api.js';
+import { Button,Caption,DialogTitle,ErrorLine,Loading,Message,RowLink,Tag,useAction,usePlan,useResource } from '../ui.js';
 import { failureHint } from '../rules.js';
-import { Review } from './decisions.js';
 import { Spans } from './traces.js';
-
-export function Planner({full=false,initial=''}:{full?:boolean;initial?:string}){
-  const {plan,query,show,hotel}=usePlan();
-  const [text,setText]=useState(initial);
-  const [asked,setAsked]=useState('');
-  const [answer,setAnswer]=useState<Answer>();
-  const action=useAction();
-  const examples=starters(plan);
-  if(hotel){
-    if(plan.activities.fri?.attendance.aman?.status==='confirmed')examples[0]='What if Aman comes Saturday?';
-    examples[2]='Who is handling check-in?';
-  }
-  const ask=(q:string)=>action.run(async()=>{
-    if(!q.trim())return;
-    setAsked(q.trim());setText('');setAnswer(undefined);
-    const result=await query<Answer>(planURL(plan.id,'ask'),{question:q.trim()});
-    setAnswer(result);
-  });
-  const source=(ref:string)=>(plan.activities[ref]&&activityLabel(plan,ref))??plan.expenses[ref]?.title??plan.tasks[ref]?.title??plan.participants[ref]?.name??(plan.payments.some(p=>p.source===ref)?'Payment record':plan.proposals.some(p=>p.id===ref)?'Decision':plan.evidence[ref]?appLabel(plan.evidence[ref].app):'Plan record');
-  return <section className={full?'col assistant-full':'card col assistant'}>
-    {full?<DialogTitle lead="Ask about the plan or preview a change. Nothing is saved until you review it.">Ask the planner</DialogTitle>:<PanelTitle title={<><Sparkles size={19}/>Ask the planner</>}/>}
-    {!answer&&!action.busy&&<div className="starters">
-      {examples.slice(0,full?3:2).map(q=><button key={q} onClick={()=>ask(q)}>{q}<ArrowRight size={15}/></button>)}
-    </div>}
-    {!!asked&&<div aria-live="polite" className="col reply-area">
-      <strong>{asked}</strong>
-      {action.busy&&<Loading label="Checking the plan…"/>}
-      {answer&&<>
-        <p>{answer.answer}</p>
-        {!!answer.sources.length&&<div className="inline wrap">{[...new Set(answer.sources.map(source))].map(title=><Tag key={title}>{title}</Tag>)}</div>}
-        {answer.changes&&answer.preview&&<Button tone="ink" onClick={()=>show(<Review changes={answer.changes!} revision={answer.revision} reason="Group planning scenario"/>,{wide:true,stack:full})}>Review scenario <ArrowRight size={15}/></Button>}
-      </>}
-      <Button size="sm" tone="plain" onClick={()=>{setAnswer(undefined);setAsked('');action.clear()}}>Try another question</Button>
-    </div>}
-    <ErrorLine message={action.error}/>
-    <form className="ask-input" data-free onSubmit={e=>{e.preventDefault();void ask(text)}}>
-      <input data-focus={full||undefined} type="text" required aria-label="Ask about this plan" value={text} placeholder="Ask about this plan…" maxLength={500} onChange={e=>setText(e.target.value)}/>
-      <button type="submit" aria-label="Ask" disabled={!text.trim()||action.busy}><ArrowUp size={18}/></button>
-    </form>
-    {full&&<Caption>Answers use saved facts and planning rules. Try a person’s name, an activity or a specific expense.</Caption>}
-  </section>;
-}
 
 const stamp=(s:string)=>new Date(s).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit',hour12:true});
 export function PlanHistory(){
@@ -111,7 +67,7 @@ function Audit(){
         <Spans recording={{traceId:r.summary.trace,spans:r.summary.spans}}/>
       </details>:r.summary.trace&&<code>{r.summary.trace}</code>}
     </div>)}
-    {runs.data?.length===0&&<Caption>No live analysis runs. Recorded examples are in Trace lab.</Caption>}
+    {runs.data?.length===0&&<Caption>No live analysis runs. Two recorded ones are on the page “How it was tested”.</Caption>}
     <Button onClick={()=>show(<PlanHistory/>,{drawer:true})}>Back to history</Button>
   </div>;
 }

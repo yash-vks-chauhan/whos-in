@@ -1,6 +1,7 @@
 import { Component,useCallback,useEffect,useRef,useState,type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import { Layer,type LayerValue,type Show,type ShowOptions } from './layer.js';
+import { Screen } from './screens/screen.js';
 import { Button,IconButton } from './ui.js';
 
 type Window={
@@ -20,10 +21,10 @@ export class Boundary extends Component<{children:ReactNode;page?:boolean},{fail
   static getDerivedStateFromError(){return {failed:true}}
   override render(){
     if(!this.state.failed)return this.props.children;
-    const body=<div className="col" role="alert"><h2 id="dialog-title">This part could not open</h2>
-      <p>Check the connection and reload the page. Saved plans are not affected.</p>
-      <Button tone="primary" onClick={()=>location.reload()}>Reload the page</Button></div>;
-    return this.props.page?<main className="welcome"><div className="card">{body}</div></main>:body;
+    const title='This part could not open',text='Check the connection and reload the page. Saved plans are not affected.',reload=()=>location.reload();
+    if(this.props.page)return <Screen className="page"><main className="wrap" role="alert"><div className="page-head"><div><h1 className="h1">{title}</h1><p>{text}</p></div></div>
+      <div className="hero-acts"><button type="button" className="btn" onClick={reload}>Reload the page</button></div></main></Screen>;
+    return <div className="col" role="alert"><h2 id="dialog-title">{title}</h2><p>{text}</p><Button tone="primary" onClick={reload}>Reload the page</Button></div>;
   }
 }
 

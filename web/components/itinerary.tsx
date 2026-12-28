@@ -1,10 +1,11 @@
 import { useState,type ChangeEvent } from 'react';
-import { ArrowRight,BedDouble,CalendarDays,CarFront,Check,ChevronRight,ClipboardCheck,Clock3,MapPin,MessageCircle,MoreHorizontal,Pencil,Plus,Search,Send,UserPlus,Users,Utensils } from 'lucide-react';
+import { ArrowRight,Check,ClipboardCheck,MoreHorizontal,Pencil,Plus,Search,UserPlus,Users } from 'lucide-react';
 import { InputError,activityUpdate,displayDate,displayTime,errorText,people,planURL,replies,schedule,statuses,statusLabel,tasksInOrder,updateWarnings,uuid,who,type Activity,type Details,type Person } from '../api.js';
 import { activityLabel } from '../../src/domain/attention.js';
 import type { RSVP,Task } from '../../src/domain/plan.js';
-import { Avatar,AvatarGroup,Button,Caption,DialogTitle,Empty,ErrorLine,IconButton,Message,PanelTitle,RowLink,Tag,useAction,usePlan } from '../ui.js';
+import { Avatar,Button,Caption,DialogTitle,Empty,ErrorLine,IconButton,Message,RowLink,Tag,useAction,usePlan } from '../ui.js';
 import { AddPerson,CodesNote,Contact,Gone,Invite } from './manage.js';
+import { topicPath } from '../cases.js';
 import { Review } from './decisions.js';
 
 const when=(a:Activity)=>[displayDate(a.date),displayTime(a.time)].filter(Boolean).join(', ');
@@ -79,7 +80,7 @@ export function Attendance({aid,person}:{aid:string;person:string}){
     {!conflict&&<Caption>Preview a reply to see any new cost split. Saving an RSVP directly leaves agreed expenses untouched.</Caption>}
     <ErrorLine message={action.error}/>
     <Button busy={action.busy} disabled={!changed} tone={conflict?'primary':'outline'} onClick={()=>action.run(direct)}>{conflict?'Resolve conflicting replies':'Save RSVP only'}</Button>
-    {!conflict&&<Button disabled={!changed} tone="primary" onClick={()=>status&&show(<Review changes={[{kind:'attendance',person,activity:aid,after:status}]} reason={'Attendance update for '+activityLabel(plan,aid)}/>,{wide:true})}>Preview impact <ArrowRight size={17}/></Button>}
+    {!conflict&&(changed?<a className="btn primary" href={topicPath({reply:{activity:aid,person,after:status}})}>Preview impact <ArrowRight size={17}/></a>:<Button disabled tone="primary">Preview impact <ArrowRight size={17}/></Button>)}
     <Button tone="plain" onClick={()=>show(<Invite initial={person}/>)}>Create a private link</Button>
   </div>;
 }
@@ -117,32 +118,30 @@ function RsvpTag({a,id}:{a:Activity;id:string}){
   if(row.reconfirm)return <Tag tone="amber">Reconfirm</Tag>;
   return <Tag tone={row.status==='confirmed'?'green':row.status==='cancelled'?'grey':'amber'}>{row.status==='confirmed'&&<Check size={12}/>}{statusLabel[row.status]}</Tag>;
 }
-export function People({compact=false}:{compact?:boolean}){
-  const {plan,show,config,visit}=usePlan();
+export function People(){
+  const {plan,show,config}=usePlan();
   const activities=schedule(plan);
   const [picked,setPicked]=useState('');
   const a=plan.activities[picked]??activities[0];
   const [search,setSearch]=useState('');
   const all=people(plan);
   const found=all.filter(p=>p.name.toLowerCase().includes(search.trim().toLowerCase()));
-  return <section className={'card col people'+(compact?' compact':'')}>
-    <PanelTitle title={compact?'Who’s in?':'People'} end={compact?<Button tone="plain" size="sm" onClick={()=>visit('People')}>View all <ChevronRight size={14}/></Button>:
-      <div className="actions">{config.mode!=='public'&&<Button size="sm" onClick={()=>show(<AddPerson/>)}><Plus size={15}/>Add person</Button>}
-      {all.length>0&&<Button size="sm" tone="ink" onClick={()=>show(<Invite/>)}><UserPlus size={16}/>Invite</Button>}</div>}/>
+  return <section className="col" aria-label="People">
+    <div className="actions left">{config.mode!=='public'&&<Button size="sm" onClick={()=>show(<AddPerson/>)}><Plus size={15}/>Add person</Button>}
+      {all.length>0&&<Button size="sm" tone="ink" onClick={()=>show(<Invite/>)}><UserPlus size={16}/>Invite</Button>}</div>
     {all.length>0?<><div className="row roster-tools">
       {a&&<select className="compact-select" value={a.id} aria-label="Activity for attendance" onChange={e=>setPicked(e.target.value)}>
         {activities.map(x=><option key={x.id} value={x.id}>{activityLabel(plan,x.id)}</option>)}</select>}
       {a&&<span className="count-label">{statuses(a)} of {all.length} going</span>}
-      {!compact&&<label className="search"><Search size={17}/><input type="search" aria-label="Find a person" placeholder="Find someone" value={search} onChange={e=>setSearch(e.target.value)}/></label>}
+      <label className="search"><Search size={17}/><input type="search" aria-label="Find a person" placeholder="Find someone" value={search} onChange={e=>setSearch(e.target.value)}/></label>
     </div>
-    <div className="rows">{found.slice(0,compact?5:undefined).map(p=><div key={p.id} className="person">
+    <div className="rows">{found.map(p=><div key={p.id} className="person">
       <button className="inline grow" onClick={()=>show(<Member p={p}/>)}><Avatar name={p.name}/><span>
-        <b>{p.name}</b>{!compact&&(p.preference||p.host)&&<small>{[p.host&&'Guest of '+who(plan,p.host),p.preference].filter(Boolean).join(' · ')}</small>}</span></button>
+        <b>{p.name}</b>{(p.preference||p.host)&&<small>{[p.host&&'Guest of '+who(plan,p.host),p.preference].filter(Boolean).join(' · ')}</small>}</span></button>
       {a&&<button onClick={()=>show(<Attendance aid={a.id} person={p.id}/>)}><RsvpTag id={p.id} a={a}/><span className="visually-hidden"> · Review {p.name} for {activityLabel(plan,a.id)}</span></button>}
-      {!compact&&<IconButton label={'Manage '+p.name} icon={MoreHorizontal} onClick={()=>show(<Member p={p}/>)}/>}
+      <IconButton label={'Manage '+p.name} icon={MoreHorizontal} onClick={()=>show(<Member p={p}/>)}/>
     </div>)}</div>
     {!found.length&&<Caption>No names match your search.</Caption>}
-    {compact&&all.length>5&&<Button size="sm" onClick={()=>visit('People')}>See all {all.length} people</Button>}
     </>:<Empty icon={Users} title="Who’s coming?" action={<Button onClick={()=>show(<AddPerson/>)}>Add a person</Button>}>Add people before you collect replies.</Empty>}
   </section>;
 }
@@ -183,7 +182,7 @@ export function Assign({task:{id}}:{task:Task}){
 export function Tasks(){
   const {plan,config,show}=usePlan();
   const tasks=tasksInOrder(plan);
-  return <section className="card col"><PanelTitle title="Tasks" end={config.mode!=='public'&&<Button size="sm" onClick={()=>show(<NewTask/>)}><Plus size={15}/>Add task</Button>}/>
+  return <section className="col" aria-label="Jobs">{config.mode!=='public'&&<div className="actions left"><Button size="sm" onClick={()=>show(<NewTask/>)}><Plus size={15}/>Add task</Button></div>}
     {tasks.length?<div className="rows">{tasks.map(t=><RowLink key={t.id} title={t.title} icon={ClipboardCheck} detail={[plan.activities[t.activity]&&activityLabel(plan,t.activity),who(plan,t.owner),displayDate(t.due)].filter(Boolean).join(' · ')} onClick={()=>show(<Assign task={t}/>)}>
       {t.owner&&<Avatar name={who(plan,t.owner)} size="sm"/>}</RowLink>)}</div>:<Caption>No tasks yet. Add one to ask for a volunteer.</Caption>}</section>;
 }
@@ -198,20 +197,4 @@ export function ActivityDetails({a:{id}}:{a:Activity}){
     {!Object.keys(plan.participants).length&&<Button onClick={()=>show(<AddPerson/>)}>Add people</Button>}
     {config.mode!=='public'&&<div className="actions"><Button onClick={()=>show(<NewTask aid={a.id}/>)}><Plus size={15}/>Add task</Button><Button tone="primary" onClick={()=>show(<EditActivity activity={a}/>)}><Pencil size={15}/>Edit activity</Button></div>}
   </div>;
-}
-export function Itinerary({compact=false}:{compact?:boolean}){
-  const {plan,config,show,visit}=usePlan();
-  const activities=schedule(plan);
-  return <section className="card col itinerary">
-    <PanelTitle title="Itinerary" end={compact&&activities.length?<Button tone="plain" size="sm" onClick={()=>visit('Itinerary')}>View all <ChevronRight size={15}/></Button>:config.mode!=='public'&&<Button size="sm" onClick={()=>show(<EditActivity/>)}><Plus size={16}/>Add activity</Button>}/>
-    {!activities.length&&<Empty icon={CalendarDays} title="Set a time and place">Add your first activity to collect replies and share costs.</Empty>}
-    <div className="rows">{activities.slice(0,compact?3:undefined).map(a=>{
-      const Icon=/cab|ride|taxi|car\b/i.test(a.title)?CarFront:/hotel|stay|room|check.in/i.test(a.title)?BedDouble:/dinner|lunch|breakfast|brunch/i.test(a.title)?Utensils:CalendarDays;
-      return <button key={a.id} className="row-link event-row" onClick={()=>show(<ActivityDetails a={a}/>)}>
-        <span className={'tile '+(Icon===CarFront?'blue':Icon===BedDouble?'peach':'green')}><Icon size={22}/></span>
-        <span className="grow"><b>{a.title}</b><small>{[displayDate(a.date),displayTime(a.time),a.venue??a.destination].filter(Boolean).join(' · ')||'Details to follow'}</small></span>
-        <span className="attendance-total">{statuses(a)} going</span><ChevronRight size={17}/>
-      </button>;
-    })}</div>
-  </section>;
 }
