@@ -317,3 +317,4 @@ What differs, and why:
 - **The marble ring belongs to the list on Plan.** The board there is only for trying, so nothing is saved from it.
 - **A list in a window waits with three places.** The messages of the sample are always there already, so they never wait.
 - **A failure can have another reason than the connection,** such as too many sample trips. Then the page gives that reason.
+- **The words beside the title stay once they are in.** In the design they vanish a second after the opening and come in again, because an older entrance starts anew.

@@ -831,7 +831,7 @@ var ve = { hush: 220, leave: 220, turn: 340, brake: 220, tint: 200, fly: 80, ste
         F.size(document.documentElement.clientWidth || V, G);
       }, U = (V) => {
         V !== k && (k = V, L.classList.toggle("sp-on", V !== "end"), V !== "end" ? (L.classList.toggle("sp-open", V === "open" || V === "orb"), L.classList.toggle("sp-orb", V === "orb")) : setTimeout(() => {
-          $ && L.classList.remove("sp-open", "sp-orb");
+          $ && L.classList.remove("sp-open", "sp-orb"), L.classList.add("sp-done");
         }, 900), w.dataset.on = V, V === "open" && h.current.onOpen?.());
       }, y = () => {
         if (!$) {
@@ -867,7 +867,7 @@ var ve = { hush: 220, leave: 220, turn: 340, brake: 220, tint: 200, fly: 80, ste
         F.tx = (V.clientX / innerWidth - 0.5) * 0.8, F.ty = (V.clientY / innerHeight - 0.5) * 0.6;
       };
       return u || (w.addEventListener("wheel", Z, { passive: false }), w.addEventListener("touchmove", Z, { passive: false }), w.addEventListener("pointerdown", Z), window.addEventListener("keydown", Z), w.addEventListener("pointermove", ne)), window.addEventListener("resize", ue), () => {
-        $ = true, clearTimeout(z), cancelAnimationFrame(M), F.film?.end(), window.removeEventListener("keydown", Z), window.removeEventListener("resize", ue), L.classList.remove("sp-on", "sp-open", "sp-orb");
+        $ = true, clearTimeout(z), cancelAnimationFrame(M), F.film?.end(), window.removeEventListener("keydown", Z), window.removeEventListener("resize", ue), L.classList.remove("sp-on", "sp-open", "sp-orb", "sp-done");
       };
     }, [m]), s(ye().Fragment, null, b ? null : s("div", { key: m, ref: d, className: "spl" + (u ? " is-still" : ""), "aria-hidden": true }, s("i", { className: "spl-first" }), s("div", { className: "spl-paper" }), s("div", { ref: (w) => {
       p.current.holes = w;

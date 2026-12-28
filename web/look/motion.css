@@ -134,6 +134,8 @@ html.sp-open .ph-act.is-hero .ph-low > :nth-child(4){animation:spl-up .4s cubic-
 @keyframes spl-fade{from{opacity:0}}
 @media (prefers-reduced-motion: reduce){.spl:not(.is-still){display:none}}
 html.sp-seen .spl{display:none}
+/* The words came in with the opening. Their own entrance must not take them away again. */
+html.sp-done :is(.fl-lede,.fl-cue){animation:none}
 
 /* The same waiting where somebody pressed. waits.tsx draws it. */
 .wb{position:relative}.wb-label{display:inline-flex;align-items:center;gap:10px}
