@@ -56,6 +56,7 @@
   "devDependencies": {
     "@fontsource-variable/bricolage-grotesque": "6.0.0",
     "@fontsource-variable/dm-sans": "6.0.0",
+    "@fontsource-variable/figtree": "6.0.0",
     "@types/node": "22.20.8",
     "@types/nodemailer": "8.0.2",
     "@types/pg": "8.23.1",
