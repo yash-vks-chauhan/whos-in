@@ -14,6 +14,7 @@ import { Friend } from './screens/friend.js';
 import { Landing } from './screens/landing.js';
 import { Plan } from './screens/plan.js';
 import { Notice,PlainBar,Screen,TripScreen } from './screens/screen.js';
+import { Lost,Privacy } from './screens/privacy.js';
 import { SignIn } from './screens/signin.js';
 import { Tests,TestsFoot } from './screens/tests.js';
 import './look/font.css';
@@ -26,14 +27,15 @@ if(history.state?.window||history.state?.guest)history.replaceState(null,'');
 const invite=takeInvite();
 keepPlaces();
 const mount=document.getElementById('root')!;
-const start=parse(location.href)??parse('/')!;
+const lost=():Route=>({page:'lost',path:location.pathname+location.hash,section:'Overview'});
+const start=parse(location.href)??lost();
 type Told={title:string;text?:string};
 /** "Payment withdrawn." has only a title. "Payment recorded. Rahul must confirm it." also has a line below. */
 function inTwo(message:string):Told{
   const [,title,text]=/^(.{6,}?\p{L}{3}”?)\.\s+(\p{Lu}.*)$/su.exec(message)??[];
   return {title:title??message.replace(/\.$/,''),text};
 }
-const names={home:'',signin:'Sign in',tests:'How it was tested',invite:'Your invitation',plan:'Plan',change:'The change',costs:'Costs',decisions:'Decisions',ask:'Ask',import:'Add a chat'} as const;
+const names={home:'',signin:'Sign in',tests:'How it was tested',invite:'Your invitation',privacy:'Privacy',lost:'Page not found',plan:'Plan',change:'The change',costs:'Costs',decisions:'Decisions',ask:'Ask',import:'Add a chat'} as const;
 const tabs={plan:'Plan',change:'Change',costs:'Costs',decisions:'Decisions'} as const;
 /** The chat reader is large, so it is loaded before its page opens and not earlier. */
 let ImportPage:typeof import('./screens/import.js').Import|undefined;
@@ -99,7 +101,7 @@ function App(){
   };
   /** Opens a page of this site. What it shows is loaded first, so the old page stays until the new one is complete. */
   const open=async(url:string,how:{pop?:boolean;replace?:boolean;first?:boolean}={})=>{
-    let to=parse(url);
+    let to=parse(url)??(how.pop||how.first?lost():undefined);
     if(!to)return;
     const visit=++visits.current,before=messages.current;
     let trip:Ready|{session:Session}|undefined;
@@ -164,10 +166,10 @@ function App(){
       if(invite===undefined&&start.page!=='home')void opening.current(location.href,{first:true});
     }).catch(e=>setFailedConfig(errorText(e)));
     const nav=()=>{
-      const to=parse(location.href),from=ahead.current??now.current.route;
+      const to=parse(location.href)??lost(),from=ahead.current??now.current.route;
       // Back leaves the page of a guest that the organizer tries out.
       if(trying.current&&!history.state?.guest){trying.current=false;turn(()=>setGuest(undefined));return}
-      if(!to||history.state?.window||to.page===from.page&&to.section===from.section&&(to.page!=='change'||to.path===from.path))return;
+      if(history.state?.window||to.page===from.page&&to.section===from.section&&(to.page!=='change'||to.path===from.path))return;
       if(to.page==='invite'){location.reload();return}
       void opening.current(location.href,{pop:true});
     };
@@ -282,6 +284,8 @@ function App(){
   }}/>;
   if(route.page==='home')return <Landing key="home" after={after}/>;
   if(!config||!ready)return plain(route.page!=='signin'&&<p className="wrap late" role="status">Opening the trip…</p>);
+  if(route.page==='privacy')return plain(<Privacy config={config}/>);
+  if(route.page==='lost')return plain(<Lost/>);
   if(route.page==='signin')return <SignIn key="signin" config={config} enter={keep} after={after}
     sample={async()=>{const found=await prepare(true);return typeof found==='object'&&'data' in found?found:undefined}}/>;
 

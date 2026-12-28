@@ -3,7 +3,7 @@ import { sections,type Section } from './ui.js';
 
 /** The pages that show a trip, and the ones that work without one. */
 export type TripPage='plan'|'change'|'costs'|'decisions'|'ask'|'import';
-export type Page='home'|'signin'|'tests'|'invite'|TripPage;
+export type Page='home'|'signin'|'tests'|'invite'|'privacy'|'lost'|TripPage;
 export type Route={
   page:Page;
   /** The address of the page itself. "/sample" leads to another one. */
@@ -28,6 +28,7 @@ export function parse(url:string):Route|undefined{
     case '/signin':return plain('signin');
     case '/tests':case '/trace':return plain('tests');
     case '/invite':return plain('invite');
+    case '/privacy':return plain('privacy');
     case '/sample':return {...plain('plan'),sample:true};
     case '/plan':{
       const section=onPlan.find(s=>'#'+s.toLowerCase()===hash)??'Overview';

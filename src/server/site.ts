@@ -9,10 +9,10 @@ export type WebMode = {
 };
 const mime: Record<string,string> = {
   html:'text/html; charset=utf-8', js:'text/javascript; charset=utf-8', css:'text/css; charset=utf-8',
-  json:'application/json; charset=utf-8', woff2:'font/woff2', svg:'image/svg+xml', webp:'image/webp'
+  json:'application/json; charset=utf-8', woff2:'font/woff2', svg:'image/svg+xml', webp:'image/webp', jpg:'image/jpeg'
 };
 /** The addresses of the site. The browser shows the right page for each one. */
-const pages=['/','/index.html','/signin','/sample','/plan','/costs','/decisions','/ask','/change','/import','/tests','/trace','/invite'];
+const pages=['/','/index.html','/signin','/sample','/plan','/costs','/decisions','/ask','/change','/import','/tests','/trace','/invite','/privacy'];
 const policy = [
   "default-src 'none'", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'",
   "style-src 'self'", "script-src 'self'", "font-src 'self'", "img-src 'self' blob:",
@@ -60,11 +60,11 @@ export function webSite(config: WebMode, directory='dist/web') {
       return end(200,image);
     }
     const name=landing ? 'index.html' : path.slice(1);
-    if (!/^(?:index\.html|brand\.svg|[a-zA-Z0-9_-]+-[A-Z0-9]{8}\.(?:js|css|woff2|svg|webp))$/.test(name)) {
+    if (!/^(?:index\.html|brand\.svg|[a-zA-Z0-9_-]+-[A-Z0-9]{8}\.(?:js|css|woff2|svg|webp|jpg))$/.test(name)) {
       if (req.headers['sec-fetch-mode'] !== 'navigate') return end(404);
-      // Somebody typed this address.
-      res.setHeader('Content-Type','text/plain; charset=utf-8');
-      return end(404,'This page does not exist. The planner is at http://' + req.headers.host + '/');
+      // Somebody typed this address. The page itself says that it does not exist.
+      res.setHeader('Content-Type',mime.html!);
+      return end(404,read('index.html'));
     }
     try{
       if(name !== 'index.html' && name !== 'brand.svg' &&

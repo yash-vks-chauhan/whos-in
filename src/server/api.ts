@@ -22,6 +22,8 @@ import { admit, demoLifetime, publicOperation, reserveDemo } from './public-demo
 
 type Config = {
   publicDemo?: boolean;
+  /** The most analyses in 24 hours, for one account and for everybody. */
+  daily?: { own: number; all: number };
   /** Isolated loopback sandbox with simulated verification and no email or cloud provider. */
   localSandbox?: boolean;
   localOcr?: (body: unknown) => Promise<unknown>;
@@ -123,6 +125,13 @@ export function createApi(db: Store, config: Config) {
     throw Error('Local sandbox cannot use external services.');
   }
   const auth = new Access(config.secret, config.now ?? Date.now, config.sender);
+  // On the internet a sample trip ends after two hours, next to the lasting trips of real accounts.
+  const samplesEnd = !!(config.publicDemo || config.rateLimit);
+  const readable = config.publicDemo
+    ? 'demo and demo_ends>$2'
+    : samplesEnd
+      ? '(demo_ends is null or demo_ends>$2)'
+      : 'demo_ends is null';
   let dsn = config.dsn?.trim();
   if (dsn && !validDsn(dsn)) {
     console.error('SENTRY_DSN is not a valid Sentry address. Analyses run without Sentry until it is corrected.');
@@ -188,7 +197,7 @@ export function createApi(db: Store, config: Config) {
       }
       if (post && raw === '/api/demos') {
         empty.parse(body);
-        const guest = config.publicDemo ? auth.digest('visitor', visitor(req.address)) + '.' : '',
+        const guest = samplesEnd ? auth.digest('visitor', visitor(req.address)) + '.' : '',
           owner = guest + token(),
           plan = goa(token());
         const ends = guest ? await reserveDemo(sql, auth.now(), guest) : undefined;
@@ -220,7 +229,7 @@ export function createApi(db: Store, config: Config) {
       if (post && raw === '/api/logout') {
         await sql.rows('delete from whos.sessions where digest=$1', [digest]);
         // The visitor cannot open this trip again. Free its place for somebody else.
-        if (owner && config.publicDemo) await sql.rows('delete from whos.plans where owner_id=$1', [owner]);
+        if (owner && samplesEnd) await sql.rows('delete from whos.plans where owner_id=$1 and demo', [owner]);
         return success({ closed: true });
       }
       if (raw === '/api/plans' && owner) {
@@ -229,9 +238,9 @@ export function createApi(db: Store, config: Config) {
             await sql.rows(
               "select id,p.revision,demo,state->>'title' as title from whos.plans p " +
                 'left join whos.decisions d on d.plan_id=p.id and d.revision=p.revision where owner_id=$1 and ' +
-                (config.publicDemo ? 'demo and demo_ends>$2' : 'demo_ends is null') +
+                readable +
                 ' order by recorded desc nulls last,id',
-              config.publicDemo ? [owner, auth.now()] : [owner],
+              samplesEnd ? [owner, auth.now()] : [owner],
             ),
           );
         requireThat(post, 'unknown_operation', 404);
@@ -270,9 +279,9 @@ export function createApi(db: Store, config: Config) {
       }
       const row = await sql.one<{ state: Plan; owner_id: string; demo_ends: string | null }>(
         'select state,owner_id,demo_ends from whos.plans where id=$1 and ' +
-          (config.publicDemo ? 'demo and demo_ends>$2' : 'demo_ends is null') +
+          readable +
           (get ? '' : ' for update'),
-        config.publicDemo ? [planId, auth.now()] : [planId],
+        samplesEnd ? [planId, auth.now()] : [planId],
       );
       requireThat(row && (!owner || row.owner_id === owner), 'plan_unavailable', 404);
       const plan = row.state;
@@ -316,6 +325,18 @@ export function createApi(db: Store, config: Config) {
         if (verb === 'analyze') {
           const provider = config.provider;
           requireThat(provider && (!plan.demo || provider.name === 'ollama'), 'agent_unavailable', 503);
+          if (config.daily) {
+            const used = await sql.one<{ own: string; all: string }>(
+              `select count(*) as all, count(*) filter (where p.owner_id=$1) as own
+              from whos.runs r join whos.plans p on p.id=r.plan_id where r.created>now()-interval '24 hours'`,
+              [owner],
+            );
+            requireThat(
+              used && Number(used.own) < config.daily.own && Number(used.all) < config.daily.all,
+              'daily_analyses_used',
+              429,
+            );
+          }
           background = async () => {
             const run = token(),
               start = auth.now();
@@ -471,7 +492,7 @@ export function createApi(db: Store, config: Config) {
           data = await organizer(sql, plan, verb, body);
         }
       }
-      if (config.publicDemo)
+      if (config.publicDemo || row.demo_ends)
         requireThat(
           plan.revision < 48 && Buffer.byteLength(JSON.stringify(plan)) <= 16384,
           'reset_demo',

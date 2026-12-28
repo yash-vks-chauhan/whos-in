@@ -29,6 +29,7 @@
     "preview": "tsx scripts/app.ts",
     "demo": "tsx scripts/demo.ts",
     "stage:demo": "tsx scripts/stage-demo.ts",
+    "stage:site": "tsx scripts/stage-site.ts",
     "verify": "RUN_VISION_TEST=1 npm run check",
     "smoke": "tsx scripts/smoke.ts",
     "capture": "tsx scripts/capture.ts",

@@ -310,7 +310,7 @@ test('the organizer of a public trip can settle two different replies', async ()
   const other = (await send('demos', undefined, {})).data;
   expect((await send(page + '/attendance', other.token, { ...settle, revision: 4, resolve: true })).status).toBe(404);
 });
-test('one visitor gets ten open trips, an IPv6 network counts once, and logging out frees a place', async () => {
+test('one visitor gets thirty open trips, an IPv6 network counts once, and logging out frees a place', async () => {
   const store = await database();
   try {
     let now = 300000;
@@ -328,15 +328,15 @@ test('one visitor gets ten open trips, an IPv6 network counts once, and logging 
     const full = { status: 429, data: { error: 'too_many_demos' } };
     const home = '198.51.100.20';
     const trips = [];
-    for (let n = 0; n < 10; n++) trips.push((await open(home)).data);
+    for (let n = 0; n < 30; n++) trips.push((await open(home)).data);
     expect(await open(home)).toEqual(full);
     expect(await open('::ffff:' + home)).toEqual(full);
-    const network = ['::1', '::2', ':ffff::3', ':a:b:c:d', '::5', '::6', '::7', '::8', '::9', '::a'];
+    const network = [':ffff::3', ':a:b:c:d', ...Array.from({ length: 28 }, (_, n) => '::' + (n + 1).toString(16))];
     for (const end of network) expect((await open('2001:db8:1:2' + end)).status).toBe(200);
-    expect(await open('2001:db8:1:2::b')).toEqual(full);
+    expect(await open('2001:db8:1:2::ff')).toEqual(full);
     expect((await open('2001:db8:1:3::1')).status).toBe(200);
     const owners = await store.transaction((sql) => sql.rows<{ owner_id: string }>('select owner_id from whos.plans'));
-    expect(owners).toHaveLength(21);
+    expect(owners).toHaveLength(61);
     expect(JSON.stringify(owners)).not.toMatch(/198\.51|2001/);
 
     const page = 'plans/' + trips[0].id;
@@ -357,13 +357,120 @@ test('one visitor gets ten open trips, an IPv6 network counts once, and logging 
     await store.close();
   }
 }, 30000);
-test('the public demo stops at 64 open trips for everybody', async () => {
+test('the public demo stops at 200 open trips for everybody', async () => {
   const store = await database();
   try {
     const api = createApi(store, { secret: token(), publicDemo: true });
     const open = (n: number) => api({ method: 'POST', path: '/api/demos', address: '203.0.113.' + n });
-    for (let n = 0; n < 64; n++) expect((await open(n)).status).toBe(200);
-    expect(await open(64)).toEqual({ status: 429, data: { error: 'demo_busy_use_replay' } });
+    for (let n = 0; n < 200; n++) expect((await open(n)).status).toBe(200);
+    expect(await open(200)).toEqual({ status: 429, data: { error: 'demo_busy_use_replay' } });
+  } finally {
+    await store.close();
+  }
+}, 30000);
+test('next to real accounts a hosted sample trip ends after two hours, and an account keeps its trips', async () => {
+  const store = await database();
+  try {
+    let now = 300000,
+      code = '';
+    const api = createApi(store, {
+      secret: token(),
+      now: () => now,
+      rateLimit: true,
+      sender: async (_, sent) => {
+        code = sent;
+      },
+    });
+    const send = async (method: string, path: string, bearer?: string, body?: unknown, address = '198.51.100.7') =>
+      (await api({ method, path: '/api/' + path, bearer, body, operation: randomUUID(), address })) as {
+        status: number;
+        data: any;
+      };
+    const email = 'organizer@example.invalid';
+    const signIn = async () => {
+      expect((await send('POST', 'auth/start', undefined, { email })).status).toBe(200);
+      return (await send('POST', 'auth/confirm', undefined, { email, code })).data.token as string;
+    };
+    let own = await signIn();
+    const trip = { title: 'Hills', participants: [{ id: 'a', name: 'A' }], activities: [{ id: 'walk', title: 'Walk' }] };
+    const saved = await send('POST', 'plans', own, trip);
+    expect(saved.status).toBe(200);
+    const sample = (await send('POST', 'demos')).data;
+    expect(sample.expires).toBe(now + demoLifetime);
+    expect((await send('GET', 'plans/' + sample.id, sample.token)).status).toBe(200);
+    expect((await send('GET', 'plans', sample.token)).data).toHaveLength(1);
+    // Neither side sees the other, and a sample cannot hold real trips.
+    expect((await send('GET', 'plans/' + saved.data.id, sample.token)).status).toBe(404);
+    expect((await send('GET', 'plans/' + sample.id, own)).status).toBe(404);
+    expect((await send('POST', 'plans', sample.token, trip)).status).toBe(403);
+    const link = (await send('POST', 'plans/' + sample.id + '/links', sample.token, { person: 'neha', hours: 168 })).data.token;
+    expect((await send('GET', 'participant', link)).status).toBe(200);
+    now += demoLifetime;
+    expect((await send('GET', 'participant', link)).status).toBe(404);
+    expect((await send('GET', 'plans/' + sample.id, sample.token)).status).toBe(401);
+    // Ending a sample deletes it. Signing out of an account deletes nothing.
+    const second = (await send('POST', 'demos')).data;
+    expect((await send('POST', 'logout', second.token)).status).toBe(200);
+    expect((await send('POST', 'logout', own)).status).toBe(200);
+    own = await signIn();
+    expect((await send('GET', 'plans', own)).data.map((p: any) => p.title)).toEqual(['Hills']);
+    const left = await store.transaction((sql) => sql.rows<{ demo: boolean }>('select demo from whos.plans'));
+    expect(left).toEqual([{ demo: false }]);
+  } finally {
+    await store.close();
+  }
+}, 30000);
+test('an account and the whole site stop at their number of analyses in a day', async () => {
+  const store = await database();
+  try {
+    let calls = 0,
+      code = '';
+    const api = createApi(store, {
+      secret: token(),
+      daily: { own: 2, all: 3 },
+      sender: async (_, sent) => {
+        code = sent;
+      },
+      provider: {
+        name: 'anthropic',
+        model: 'fixture',
+        run: async () => {
+          calls++;
+          throw Error('The reading itself is not part of this test.');
+        },
+      } as any,
+    });
+    const send = async (path: string, bearer?: string, body?: unknown) =>
+      (await api({ method: 'POST', path: '/api/' + path, bearer, body, operation: randomUUID() })) as { status: number; data: any };
+    const account = async (email: string) => {
+      await send('auth/start', undefined, { email });
+      const bearer = (await send('auth/confirm', undefined, { email, code })).data.token as string;
+      const { id } = (
+        await send('plans', bearer, { title: 'Hills', participants: [{ id: 'a', name: 'A' }], activities: [{ id: 'walk', title: 'Walk' }] })
+      ).data;
+      return { bearer, id };
+    };
+    const [one, two] = [await account('one@example.invalid'), await account('two@example.invalid')];
+    const read = (who: { bearer: string; id: string }) => send('plans/' + who.id + '/analyze', who.bearer, {});
+    const past = (who: { id: string }, hours: number, n = 1) =>
+      store.transaction(async (sql) => {
+        for (let i = 0; i < n; i++)
+          await sql.rows(
+            "insert into whos.runs(plan_id,id,revision,created,summary) values ($1,$2,1,now()-$3*interval '1 hour','{}'::jsonb)",
+            [who.id, token(), hours],
+          );
+      });
+    const used = { status: 429, data: { error: 'daily_analyses_used' } };
+    // An empty request passes the limit and fails at its content.
+    expect((await read(one)).status).toBe(400);
+    await past(one, 25, 5);
+    expect((await read(one)).status).toBe(400);
+    await past(one, 1, 2);
+    expect(await read(one)).toEqual(used);
+    expect((await read(two)).status).toBe(400);
+    await past(two, 1);
+    expect(await read(two)).toEqual(used);
+    expect(calls).toBe(0);
   } finally {
     await store.close();
   }

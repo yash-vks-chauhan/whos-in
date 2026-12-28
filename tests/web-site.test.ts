@@ -45,7 +45,7 @@ function send(path:string,headers:Record<string,string>={},method='GET',data='',
 const nav={'Sec-Fetch-Site':'cross-site','Sec-Fetch-Mode':'navigate','Sec-Fetch-Dest':'document'};
 
 test('top-level external links can open the planner shell, never a data request or an iframe',async()=>{
-  for(const path of ['/','/signin','/sample','/plan','/costs','/decisions','/ask','/change','/import','/tests','/invite','/trace']){
+  for(const path of ['/','/signin','/sample','/plan','/costs','/decisions','/ask','/change','/import','/tests','/invite','/trace','/privacy']){
     const res=await send(path,nav);
     expect(res.status).toBe(200);
     expect(res.body).toBe('<main>Local</main>');
@@ -83,6 +83,13 @@ test('the asset manifest limits public files even if private files are in the bu
     expect(res.status).toBe(404);
     expect(res.body).toBe('');
   }
+});
+test('an address that does not exist shows the page with status 404',async()=>{
+  const typed={...nav,'Sec-Fetch-Site':'none'};
+  const res=await send('/plann',typed);
+  expect([res.status,res.headers['content-type'],res.body]).toEqual([404,'text/html; charset=utf-8','<main>Local</main>']);
+  expect(res.headers['content-security-policy']).toContain("default-src 'none'");
+  expect((await send('/plann',nav)).status).toBe(403);
 });
 test('JSON limits reject invalid and oversized requests before routing, including image limits',async()=>{
   const content={'Content-Type':'application/json; charset=utf-8'};

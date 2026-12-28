@@ -25,6 +25,8 @@ async function boot(demo: boolean) {
         : undefined,
     dsn: process.env.API_SENTRY === 'yes' ? process.env.SENTRY_DSN : undefined,
     vision: process.env.API_CLOUD_VISION === 'yes' ? claudeVision : undefined,
+    // A cloud model costs money for each reading.
+    daily: { own: 10, all: 100 },
   });
 }
 const response = (status: number, data: unknown) =>

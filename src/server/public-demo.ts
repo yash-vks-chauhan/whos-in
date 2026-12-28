@@ -58,8 +58,8 @@ export async function reserveDemo(sql: SQL, now: number, guest: string) {
     from whos.plans where demo_ends is not null`,
     [guest],
   );
-  // Every new tab opens a trip, and a whole office can share one address.
-  requireThat(open && Number(open.own) < 10, 'too_many_demos', 429);
-  requireThat(Number(open.all) < 64, 'demo_busy_use_replay', 429);
+  // Every new tab opens a trip, and an office or a phone network can share one address.
+  requireThat(open && Number(open.own) < 30, 'too_many_demos', 429);
+  requireThat(Number(open.all) < 200, 'demo_busy_use_replay', 429);
   return now + demoLifetime;
 }

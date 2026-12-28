@@ -16,7 +16,7 @@ export function Landing({after}:{after?:ReactNode}){
     <header className="wi-top"><div className="wrap"><WhosIn.SiteBar/></div></header>
     <main id="content" tabIndex={-1}>{slim?<WhosIn.PhoneLanding/>:<WhosIn.Film/>}</main>
     <footer className="wrap foot"><span>Goa weekend is a sample. The messages, people and codes in it are fictional.</span>
-      <nav aria-label="Footer"><a href="/plan">Plan</a><a href="/costs">Costs</a><a href="/import">Import a chat</a><a href="/tests">Tests</a></nav></footer>
+      <nav aria-label="Footer"><a href="/plan">Plan</a><a href="/costs">Costs</a><a href="/import">Import a chat</a><a href="/tests">Tests</a><a href="/privacy">Privacy</a></nav></footer>
     <WhosIn.Arrive key={String(slim)}/>{after}
   </Screen>;
 }

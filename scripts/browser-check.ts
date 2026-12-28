@@ -713,6 +713,11 @@ try{
   await limited.click('.imp-foot .tick input');await publicView.click('Show the saved answer');await publicView.visible('This is a saved answer.');
   await publicView.link('See what it changes');await publicView.click('Create the change');
   await publicView.visible('First, is Aman not going on Friday?');
+  await limited.goto(publicOrigin+'/privacy');await publicView.visible('This site is a sample.');
+  for(const [w,h] of [[1440,1000],[360,740]] as const){await limited.setViewport({width:w,height:h});await screen(limited,'privacy '+w)}
+  assert.equal((await limited.goto(publicOrigin+'/plann'))?.status(),404);
+  await publicView.visible('This page is not here');await screen(limited,'an address that does not exist');
+  await publicView.link('Go to the start');await publicView.link('Privacy');await publicView.visible('No cookies, no adverts, no tracking.');
   await limited.close();
   go('organizer sign-in, logout and a second device with an in-memory mailbox');
   const startSession=async()=>{

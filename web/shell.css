@@ -100,3 +100,7 @@ body{margin:0}
 
 /* An account without a trip starts with the form for one. */
 .start{max-width:480px;margin:clamp(28px,6vw,72px) auto 0}.start>.btn{margin-top:12px}
+
+/* The privacy page: the design's rows with words in them. */
+.plain-page{padding-bottom:88px}.plain-page>*{max-width:760px}.plain-page .sect{padding-top:44px}.plain-page .page-head+.sect{padding-top:12px}
+.plain-rows{margin-top:16px}.plain-rows>li{padding:16px 0;color:var(--text);font-size:17px;line-height:1.5}.plain-rows b{color:var(--ink);font-weight:600}.plain-rows a{color:var(--ink)}

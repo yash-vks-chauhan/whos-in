@@ -55,6 +55,7 @@ export const labels:Record<string,string>={
   reset_demo:'This demo reached its change limit. Start it again with “Reset Goa example” under Settings.',
   too_many_demos:'Too many open examples from this network. End one of them under Settings, or wait two hours.',
   demo_busy_use_replay:'Too many sample trips are open right now. Try again later, or look at “How it was tested”.',
+  daily_analyses_used:'No more chats can be read today. Try again tomorrow, or change the plan by hand.',
   demo_operation_unavailable:'This action is unavailable in the public example.',
   // Codes
   invalid_or_expired_code:'This code is incorrect or expired. Check it or request a new one.',
