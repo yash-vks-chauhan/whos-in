@@ -1,6 +1,6 @@
 /* The few rules the website needs on top of the design's own stylesheet. */
 body{margin:0}
-.app{outline:none}
+.app{outline:none;overflow-wrap:break-word}
 /* The new page can be used while it is still arriving. */
 ::view-transition{pointer-events:none}
 
@@ -17,6 +17,11 @@ body{margin:0}
 .wi-flip>span{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .si-trip>div{min-width:0}
 .si-trip .btn{flex:none;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+
+/* A browser without WebGL draws no marbles. Plain rounds show who is in, and white words on glass get the colour of text. */
+.bd.no-glass .bd-cell{background:radial-gradient(circle at 36% 30%,var(--mute),var(--ink) 74%)}.bd.no-glass .bd-cell.is-out{background:none;box-shadow:inset 0 0 0 1.5px var(--edge)}
+.bd.no-glass .wi-flat{top:auto;bottom:-6px;width:max-content;max-width:94%;transform:translateX(-50%)}.bd.no-glass.is-solo .wi-flat,.bd.no-glass.is-slim .wi-flat{display:none}
+.no-glass .fl-tag,.no-glass .fl-end,.no-glass .fin-sign{color:var(--ink);text-shadow:none}.no-glass .fl-end :is(h2,p){text-shadow:none}.no-glass .fl-end .btn{background:var(--ink);color:var(--bg)}
 
 /* Only a slow connection sees this line. */
 .late{margin-block:48px;color:var(--mute);animation:late .3s .5s both}
@@ -42,15 +47,18 @@ body{margin:0}
 @media (max-width:760px){
 .ask[data-mode="plain"] .ask-words{max-width:none;max-height:72%}.ask[data-mode="plain"] .ask-scene{position:static;width:auto}
 .ask-a.is-long{font-size:21px}
-.ask[data-mode="whatif"] .ask-next .btn+.btn{width:auto;min-height:48px;padding:0}
+.ask-next:has(.btn+.btn) .btn{width:auto;flex:1 1 auto;padding-inline:12px}
+.ag-who,.ag-in small{overflow:hidden;min-width:0;text-overflow:ellipsis;white-space:nowrap}
 }
+.ag-who{overflow:hidden;max-width:15em;text-overflow:ellipsis}
+.ask-try svg{flex:none}.ask-try button{gap:12px}
 
 /* Adding a chat: more than one message, and the tools for a long chat. */
 .imp-more{max-width:860px;margin:40px auto 0;display:grid;gap:34px}.imp-more>.src+.src,.imp-more .imp-note+.imp-note{margin-top:0}.imp-more:empty{display:none}.imp-more .h2{margin-bottom:14px}
 .imp-more .acts{padding:4px 0 14px}.imp-how{padding:4px 0 14px}.imp-note{padding:8px 0 14px}.imp-note p{margin:0 0 4px;overflow-wrap:anywhere}
 .imp-field{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 20px;min-height:64px}.imp-field>span:first-child{flex:1 1 240px;min-width:0;overflow-wrap:anywhere;font-weight:500}
 .imp-shot{padding:12px 0}.imp-shot input{font-weight:400;font-size:16px;max-width:100%}
-.imp .wi-pick{max-width:100%}.imp .wi-pick .wi-list{max-height:min(46vh,420px);overflow:auto}.imp .wi-pick>.wi-drop-btn>span:first-child{overflow:hidden;text-overflow:ellipsis}
+.imp .wi-pick{max-width:100%}.imp .wi-pick .wi-list{max-height:min(46vh,420px);overflow:auto}.imp .wi-pick>.wi-drop-btn>span:not(.gm){overflow:hidden;text-overflow:ellipsis}
 .imp-tools{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:14px;padding-bottom:14px}.imp-tools .wi-drop-btn{min-height:56px}
 .imp-line.is-many .imp-msg{padding:10px 0}.imp-line.is-many .bubble{padding:12px 18px 14px;border-radius:22px 22px 22px 8px;font-size:18px;letter-spacing:-.015em;font-weight:500;gap:2px}.imp-line.is-many .bubble small{font-size:15px}.imp-line.is-found .bubble{box-shadow:0 0 0 2px var(--ink)}
 .imp-msg .bubble{min-width:0;max-width:100%;overflow-wrap:anywhere}.imp-msg .tick input:disabled{opacity:.35;cursor:default}

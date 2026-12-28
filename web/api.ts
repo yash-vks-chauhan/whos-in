@@ -52,9 +52,9 @@ export const labels:Record<string,string>={
   not_permitted:'This link does not allow that action.',
   not_financial:'This request needs no code. Refresh and decide directly.',
   plan_unavailable:'This plan is no longer available. It may have been reset.',
-  reset_demo:'This demo reached its change limit. Start a fresh example from the plan menu.',
-  too_many_demos:'Too many open examples from this network. End one of them under Workspace settings, or wait two hours.',
-  demo_busy_use_replay:'The demo is busy. Recorded examples are available in Trace lab.',
+  reset_demo:'This demo reached its change limit. Start it again with “Reset Goa example” under Settings.',
+  too_many_demos:'Too many open examples from this network. End one of them under Settings, or wait two hours.',
+  demo_busy_use_replay:'Too many sample trips are open right now. Try again later, or look at “How it was tested”.',
   demo_operation_unavailable:'This action is unavailable in the public example.',
   // Codes
   invalid_or_expired_code:'This code is incorrect or expired. Check it or request a new one.',

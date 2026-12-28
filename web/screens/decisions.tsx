@@ -1,6 +1,6 @@
-import { useEffect,useState } from 'react';
+import { useLayoutEffect,useRef,useState } from 'react';
 import { answerOf,asked,cap,caseText,cases,count,each,evenly,everyOf,payers,replyWord,requestPath,stageOfCase,storyOf,type Case,type CaseStage,type Split } from '../cases.js';
-import { money,statusLabel,who } from '../api.js';
+import { money,statusLabel,todo,who } from '../api.js';
 import WhosIn from '../look/index.js';
 import { still } from '../route.js';
 import { barTrip,isGoa } from '../trip.js';
@@ -17,10 +17,13 @@ type Card={
 
 export function Decisions(){
   const w=usePlan(),{plan}=w,all=friends(plan),goa=isGoa(plan),{stage,story}=storyStage(w);
-  const [show,setShow]=useState<Show>('all'),[seen,setSeen]=useState<number|null>(()=>still()?null:0);
-  // The marbles start on the rim, and each yes drops into its hollow.
-  useEffect(()=>{
+  const [show,setShow]=useState<Show>('all'),[seen,setSeen]=useState<number|null>(null),head=useRef<HTMLDivElement>(null);
+  // The marbles hop to the rim, and each yes drops into its hollow again.
+  useLayoutEffect(()=>{
     if(still())return;
+    // The browser has to know where they lie now. Otherwise they are on the rim without a hop.
+    void head.current?.offsetWidth;
+    setSeen(0);
     const timers=[0,1,2].map(i=>setTimeout(()=>setSeen(i+1),520+i*240)).concat(setTimeout(()=>setSeen(null),1300));
     return()=>timers.forEach(clearTimeout);
   },[]);
@@ -54,12 +57,14 @@ export function Decisions(){
   const cards=stage==='review'?[draft(),...list]:list,waits=(x:Card)=>['review','asked','waiting'].includes(x.stage);
   const open=cards.filter(waits),done=cards.filter(x=>!waits(x)),shown=show==='waiting'?open:show==='settled'?done:[...open,...done];
   const one=open.length===1?open[0]!:undefined,left=one?one.askers.filter(id=>one.votes[id]===undefined).length:0,number=cap(count(open.length));
+  // The page is about changes. What else is open on the plan is never called done here.
+  const others=open.length?0:todo(plan).length,more=others?'The plan has '+count(others)+(others===1?' other thing':' other things')+' to look at.':'',quiet=others?'No change is waiting.':'Nothing is waiting.';
   const lead=one?one.stage==='review'?'One change from the chat is waiting for you.':one.stage==='asked'||!!one.need?'One change is waiting for you.':'One change is waiting for '+(left?count(left)+(left===1?' answer.':' answers.'):'an answer.'):
-    open.length?number+' changes are waiting.':stage==='dismissed'&&!done.length?'The change is dismissed. The plan stays as it was.':done.some(x=>x.job)?'The cost is decided. '+done.find(x=>x.job)!.job+' still has to answer about a job.':done.length===1?done[0]!.stage==='declined'?'One change ended with a no.':done[0]!.stage==='expired'?'One change ended because the plan changed.':'Nothing is waiting. One change is decided.':done.length?'Nothing is waiting. '+cap(count(done.length))+' changes are decided.':'Nothing is waiting.';
+    open.length?number+' changes are waiting.':stage==='dismissed'&&!done.length?'The change is dismissed. The plan stays as it was.':done.some(x=>x.job)?'The cost is decided. '+done.find(x=>x.job)!.job+' still has to answer about a job.':done.length===1?done[0]!.stage==='declined'?'One change ended with a no.':done[0]!.stage==='expired'?'One change ended because the plan changed.':others?'One change is decided. '+more:'Nothing is waiting. One change is decided.':done.length?others?cap(count(done.length))+' changes are decided. '+more:'Nothing is waiting. '+cap(count(done.length))+' changes are decided.':others?quiet+' '+more:quiet;
   const {trip}=barTrip(plan,w.hotel,w.canReviewSample,!w.sample);
   const inRim=(i:number)=>seen!==null&&i>=seen;
   return <>
-    <div className="page-head"><div><h1 className="h1">Decisions</h1><p className="sub1" aria-live="polite">{lead}</p></div>
+    <div className="page-head" ref={head}><div><h1 className="h1">Decisions</h1><p className="sub1" aria-live="polite">{lead}</p></div>
       <div className="seg" role="group" aria-label="Show" style={{'--n':3,'--at':{all:0,waiting:1,settled:2}[show]} as object}>{([['all','All'],['waiting','Waiting'],['settled','Decided']] as const).map(([k,label])=>
         <button type="button" key={k} aria-pressed={show===k} onClick={()=>setShow(k)}>{label}</button>)}</div></div>
     {shown.map((x,n)=>{
@@ -72,7 +77,7 @@ export function Decisions(){
             <ul className="dec-many">{people.map(p=><li key={p.id}><Marble tone={p.tone} state={x.votes[p.id]?'in':x.votes[p.id]===false?'out':'asked'} size={34}/><b>{p.name}</b><span className="tiny">{mark[p.name]}</span></li>)}</ul>}<p className="num">{x.rule[0]}<br/><span className="mute">{x.rule[1]}</span></p></div>:<p className="h2">{x.rule.join(' ')}</p>}
             <ul className="rows dec-list">{x.rows.map((r,i)=><li key={i}><span className="tiny">{r.what}</span><span className="dec-shift num"><s className={r.tone?'is-kept':undefined}>{r.from}</s><Arrow/><span className="sr">to</span><b className={r.tone?'is-gone':undefined}>{r.to}</b></span><span className="tiny dec-state">{r.state}</span></li>)}</ul></div></section></div>;
     })}
-    {!shown.length&&<section className="dec-empty came"><span aria-hidden="true"><WhosIn.Tray people={['Neha','Priya','Rahul']} tones={['Neha','Priya','Rahul']} inn={[0,0,0]} size={44}/></span><h2 className="h2">{show==='settled'?'Nothing is decided yet.':'Nothing is waiting.'}</h2><p className="sub1">{show==='settled'?goa?'A change moves here when all three say yes, or when one says no.':'A change moves here when everyone who was asked says yes, or when one says no.':'When a message would change the plan, it shows up here.'}</p>
+    {!shown.length&&<section className="dec-empty came"><span aria-hidden="true"><WhosIn.Tray people={['Neha','Priya','Rahul']} tones={['Neha','Priya','Rahul']} inn={[0,0,0]} size={44}/></span><h2 className="h2">{show==='settled'?'Nothing is decided yet.':quiet}</h2><p className="sub1">{show==='settled'?goa?'A change moves here when all three say yes, or when one says no.':'A change moves here when everyone who was asked says yes, or when one says no.':'When a message would change the plan, it shows up here.'}</p>
       {show!=='settled'&&<a className="btn line" href="/ask">Ask what would happen if</a>}</section>}  </>;
 }
 const times=(n:number)=>n===1?'one':n===2?'two times':n===3?'three times':count(n)+' times';

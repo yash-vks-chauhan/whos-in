@@ -6,6 +6,17 @@
 .table-top.is-rows{height:calc((clamp(600px,48vw,730px) - 44px)*var(--r)/3 + 44px)}
 @media (max-width:760px){.table-top.is-rows{height:calc(760px*var(--r)/3)}}
 .bd-who b,.bd-name b{overflow-wrap:anywhere}
+/* Two lines of a long name are enough on the glass and on the wires. The tables below have all of it. */
+.bd-who b,.bd.is-slim .bd-name b,.wi-wire-name{display:-webkit-box;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+.wi-wire-name{min-width:0;overflow-wrap:anywhere}
+.four li>span:not(.gm),.grid .who{min-width:0;max-width:100%;overflow-wrap:anywhere}.grid .who .gm{flex:none}
+.pay-row .who,.pay-row .who>span:last-child,.do .row>:nth-child(2):not(.push){min-width:0;overflow-wrap:anywhere}.do .row .push{flex:none}.pay-row .who .gm{flex:none}
+/* Large amounts leave no room for a name beside them. */
+@media (max-width:760px){.pay-row.is-long{padding-block:10px}.pay-row.is-long>:first-child{grid-column:1/-1}.pay-row.is-long>.num:nth-child(2){grid-column:2}}
+.do-words{grid-template-columns:minmax(0,1fr)}.do-words p{overflow-wrap:anywhere}.chg-more>*{min-width:0}
+.do-row .row{flex-wrap:wrap}.do-row .row>:nth-child(2):not(.push){flex:1 1 60px}
+.bd.is-solo.is-slim :is(.bd-who,.bd-name) b{-webkit-line-clamp:1}
+.wi-seat{min-width:0;overflow-wrap:anywhere;text-align:center}
 .bd.is-slim:has(.bd-who:nth-child(5 of .bd-who)) .bd-mark{padding:0 5px;font-size:12.5px}
 .slim-plan ul.is-many{grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:8px 0}.slim-plan li>span{max-width:100%;overflow-wrap:anywhere;text-align:center}
 .needs{margin-top:22px}.need{padding-block:8px;flex-wrap:wrap}.need>span:first-child{flex:1 1 260px}
@@ -24,7 +35,7 @@
 
 .code-name{padding-top:28px}
 .bill-open{padding:0;border:0;background:none;color:inherit;text-align:left;cursor:pointer}.bill-open:hover{text-decoration:underline;text-underline-offset:5px;text-decoration-thickness:1.5px}
-.bill-who{flex-wrap:wrap;align-items:center}
+.bill-who{flex-wrap:wrap;align-items:center}.bill>span{min-width:0;overflow-wrap:anywhere}@media (max-width:760px){.bill{grid-template-columns:minmax(100px,1fr) auto}}
 .payers.is-many{grid-template-columns:repeat(auto-fill,minmax(92px,1fr));max-height:236px;overflow:auto;padding:3px;margin:-3px}.payers .choice>span:last-child{max-width:100%;overflow-wrap:anywhere}
 .bill-more{justify-self:start;margin-top:-8px}
 .paid .push .acts{justify-content:flex-end;gap:0 18px}.paid .push>span:first-child{color:var(--mute);font-size:15px}

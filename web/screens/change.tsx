@@ -1,6 +1,6 @@
 import { useEffect,useLayoutEffect,useRef,useState,type ChangeEvent } from 'react';
 import { answerOf,asked,broughtTo,caseOf,caseText,cases,cap,each,evenly,everyOf,billText,naming,payers,readTopic,replyText,says,stageOfCase,storyOf,the,topicPath,upTo,type Case,type CaseStage,type Reply,type Split,type Topic } from '../cases.js';
-import { InputError,inNameOrder,inviteUrl,money,onlyThisComputer,planURL,request,save as send,statusLabel,tasksInOrder,who,type Change as Edit,type Plan,type Reference,type Simulation } from '../api.js';
+import { InputError,inNameOrder,inviteUrl,money,onlyThisComputer,planURL,request,save as send,statusLabel,tasksInOrder,todo,who,type Change as Edit,type Plan,type Reference,type Simulation } from '../api.js';
 import { BillEditor } from '../components/expenses.js';
 import { DecisionDetails } from '../components/decisions.js';
 import { Contact } from '../components/manage.js';
@@ -106,7 +106,7 @@ export function Change({at,about}:{at:string;about:(title:string)=>void}){
   // First how it is, then what would change. Answers given since the last visit arrive one at a time.
   const [late,setLate]=useState<string[]>(()=>live?answersIn(c).filter(v=>!known().includes(v.id)).map(v=>v.person):[]);
   const [held,setHeld]=useState<View>(late.length?'waiting':real);
-  const [face,setFace]=useState<'now'|'then'>(live&&real==='review'?'now':'then');
+  const [face,setFace]=useState<'now'|'then'>('then');
   const [text,setText]=useState<Record<string,string>>({}),[totals,setTotals]=useState<Record<string,number>>({});
   const [jobs,setJobs]=useState<Record<string,string>>({}),[reason,setReason]=useState<string>(),[chosen,setChosen]=useState<string[]>();
   const [open,setOpen]=useState<string>(),[fresh,setFresh]=useState(false),[made,setMade]=useState<Record<string,string>>({});
@@ -124,6 +124,8 @@ export function Change({at,about}:{at:string;about:(title:string)=>void}){
     if(r.top<90||r.bottom>window.innerHeight-160)goTo(window.scrollY+r.top-170);
   });
   const fromTop=()=>later(60,()=>{title.current?.focus({preventScroll:true});goTo(0)});
+  // As in the design, the price rolls back and the marble returns at once. Both leave again after a moment.
+  useLayoutEffect(()=>{if(live&&real==='review')setFace('now')},[]);
   useEffect(()=>{
     if(live&&real==='review')later(2600,()=>{if(!touched.current)setFace('then')});
     late.forEach((person,i)=>later(1700+i*800,()=>setLate(all=>all.filter(id=>id!==person))));
@@ -181,6 +183,8 @@ export function Change({at,about}:{at:string;about:(title:string)=>void}){
   const shares=main&&(g==='agreed'||review&&then?main.after:main.before),part=shares&&each(shares);
   const billed=!!activity&&Object.values(plan.expenses).some(e=>e.activity===activity.id);
   const price=!main?billed?'Same shares':'No bill yet':part?whole(g==='agreed'||review&&then?part.low:part.high,main.currency)+' each':shares&&payers(shares).length?'Different shares':'No bill yet';
+  // The small board has room for "₹2,000 each", but not for millions and a word.
+  const onBoard=price.length>14?price.replace(/ each$/,''):price;
   const carry=(p:number[])=>{
     touched.current=true;
     if(draft?.bill){
@@ -279,7 +283,7 @@ export function Change({at,about}:{at:string;about:(title:string)=>void}){
   });
 
   const back=<a className="quiet back" href="/plan"><Arrow back/>{plan.title}</a>;
-  if(g==='none'||!activity)return <><div className="chg-head">{back}<h1 className="h1 chg-h1" tabIndex={-1} ref={title}>{topic?'This change is not open any more.':'Nothing is waiting.'}</h1></div>
+  if(g==='none'||!activity)return <><div className="chg-head">{back}<h1 className="h1 chg-h1" tabIndex={-1} ref={title}>{topic?'This change is not open any more.':todo(plan).length?'No change is waiting.':'Nothing is waiting.'}</h1></div>
     <p className="sub1" style={{paddingTop:24}}>{topic&&!('request' in topic)?'The plan already says this, or something changed since.':'When a message would change the plan, it shows up here.'}</p>
     {topic&&'found' in topic&&<div className="acts" style={{paddingTop:20}}><a className="btn line" href="/import">Add a chat</a><a className="btn line" href="/ask">Ask a question</a></div>}</>;
   const topText=story?'Aman will join on Saturday, not Friday.':draft?replyText(plan,draft.replies.length?draft.replies:draft.found??[])||(main?billText(plan,main):''):caseText(plan,c!);
@@ -345,7 +349,7 @@ export function Change({at,about}:{at:string;about:(title:string)=>void}){
       <div className="chg-track"><WhosIn.Track at={{review:1,asked:2,waiting:2,agreed:3,declined:3,expired:3}[g]} titles={['Preview','Asked',g==='declined'||g==='expired'?'Stopped':'Agreed']} ended={g==='declined'||g==='expired'} who={toneOf(first?.person??main?.payer??askers[0]??'')} label="How far this change has got"/></div></div>
     <div className="chg-grid"><div className={'chg-stage'+(seats.length>limit||seats.length<2?' is-crowd':'')} ref={stage}>
       {seats.length>limit||seats.length<2?<Crowd seats={seats} inn={seatsNow} title={activity.title} when={whenShort(activity)} price={price} onFlip={review?i=>carry(seatsNow.map((v,k)=>k===i?v?0:1:v)):undefined}/>:
-        <WhosIn.Board key={seats.map(s=>s.id).join()} solo plan={seatsNow} onPlan={carry} names={seats.map(s=>s.name)} tones={seats.map(s=>s.tone)} rows={[[main?.fresh?main.title:activity.title,whenShort(activity)]]} prices={[price]}
+        <WhosIn.Board key={seats.map(s=>s.id).join()} solo plan={seatsNow} onPlan={carry} names={seats.map(s=>s.name)} tones={seats.map(s=>s.tone)} rows={[[main?.fresh?main.title:activity.title,whenShort(activity)]]} prices={[onBoard]}
           marks={g==='waiting'||g==='declined'?seats.map(s=>!askers.includes(s.id)?'':votes[s.id]===undefined?g==='waiting'?'Waiting':'':votes[s.id]?'Yes':'No'):[]} cheer={seats.flatMap((s,i)=>votes[s.id]?[i]:[])} interactive={review} label={'Who is in for '+the(plan,activity.title)}/>}
       {review&&<div className="seg chg-seg" role="group" aria-label="Show the split" style={{'--at':then?1:0} as object}><button type="button" aria-pressed={!then} onClick={()=>showFace('now')}>Now</button><button type="button" aria-pressed={then} onClick={()=>showFace('then')}>If agreed</button></div>}</div>
     <div className="chg-side">
@@ -368,14 +372,14 @@ export function Change({at,about}:{at:string;about:(title:string)=>void}){
         <div className="sample-one" role="group" aria-label={'Answer for '+who(plan,id)} key={id}><span>{who(plan,id)}</span><button type="button" className="btn line small-btn" onClick={()=>answerFor(id,true)}>Yes</button><button type="button" className="btn line small-btn" onClick={()=>answerFor(id,false)}>No</button></div>)}</section>}
     </div></div>
     {bills.map((b,i)=>{
-      const rows=all.filter(p=>b.before[p.id]||b.after[p.id]),tail=i?'-'+i:'';
+      const rows=all.filter(p=>b.before[p.id]||b.after[p.id]),tail=i?'-'+i:'',long=money(b.total,b.currency).length>10?' is-long':'';
       return <section className="sect" key={b.expense} aria-labelledby={'pays'+tail} style={{paddingTop:'clamp(40px, 5vw, 72px)'}}><h2 id={'pays'+tail} className="h2" style={{marginBottom:14}}>{bills.length>1?'What each person pays for '+b.title:'What each person pays'}</h2>
         <div className="only-wide"><table className="grid"><thead><tr><th scope="col" style={{width:'26%'}}>Person</th><th scope="col" style={{width:'18%'}}>{oneCol}</th><th scope="col" style={{width:'20%'}}>{twoCol}</th><th scope="col" style={{width:'16%'}}>Change</th><th scope="col" className="end" style={{width:'20%'}}>Answer</th></tr></thead><tbody>
           {rows.map(p=>{const [tone,word]=answer(b,p.id),x=b.before[p.id]??0,y=b.after[p.id]??0;return <tr key={p.id}><th scope="row"><span className="who"><Marble tone={p.tone} size={30}/>{p.name}</span></th><td className={'num '+toneNow}>{money(x,b.currency)}</td><td className={'num '+toneThen}>{money(y,b.currency)}</td><td className="num mute">{diff(y-x,b.currency)}</td><td className={'end '+tone}>{word}</td></tr>})}
         </tbody><tfoot><tr><th scope="row">{review?<label htmlFor={'price-wide'+tail}>{b.title}, total</label>:b.title+', total'}</th><td className={'num '+toneNow}>{b.fresh?'No bill':money(b.was,b.currency)}</td><td className={'num '+toneThen}>{total(b,true,i)}</td><td className="num mute">{b.fresh?'New':diff(b.total-b.was,b.currency)}</td><td className="end mute">Paid by {who(plan,b.payer)}</td></tr></tfoot></table></div>
         <ul className="rows only-slimx"><li className="row pay-row tiny" aria-hidden="true"><span/><span>{oneCol}</span><span>{twoCol}</span></li>
-          {rows.map(p=>{const [tone,word]=answer(b,p.id);return <li className="row pay-row" key={p.id}><span className="who"><Marble tone={p.tone} size={32}/><span><b>{p.name}</b><br/><small className={tone}>{word}</small></span></span><span className={'num '+toneNow}><span className="sr">{oneCol}: </span>{money(b.before[p.id]??0,b.currency)}</span><span className={'num '+toneThen}><span className="sr">{twoCol}: </span>{money(b.after[p.id]??0,b.currency)}</span></li>})}
-          <li className="row pay-row">{review?<label htmlFor={'price-slim'+tail}><b>{goa&&b.expense==='room'?'Hotel':b.title}, total</b></label>:<b>{goa&&b.expense==='room'?'Hotel':b.title}, total</b>}<span className={'num '+toneNow}>{b.fresh?'None':money(b.was,b.currency)}</span><span className={'num '+toneThen}>{total(b,false,i)}</span></li></ul>
+          {rows.map(p=>{const [tone,word]=answer(b,p.id);return <li className={'row pay-row'+long} key={p.id}><span className="who"><Marble tone={p.tone} size={32}/><span><b>{p.name}</b><br/><small className={tone}>{word}</small></span></span><span className={'num '+toneNow}><span className="sr">{oneCol}: </span>{money(b.before[p.id]??0,b.currency)}</span><span className={'num '+toneThen}><span className="sr">{twoCol}: </span>{money(b.after[p.id]??0,b.currency)}</span></li>})}
+          <li className={'row pay-row'+long}>{review?<label htmlFor={'price-slim'+tail}><b>{goa&&b.expense==='room'?'Hotel':b.title}, total</b></label>:<b>{goa&&b.expense==='room'?'Hotel':b.title}, total</b>}<span className={'num '+toneNow}>{b.fresh?'None':money(b.was,b.currency)}</span><span className={'num '+toneThen}>{total(b,false,i)}</span></li></ul>
         <p id={'price-note'+tail} className="tiny" aria-live="polite" style={{paddingTop:14}}>{priceNote(b)}</p>
         {review&&!story&&!b.fresh&&<button type="button" className="quiet" onClick={()=>show(<BillEditor charge={plan.expenses[b.expense]}/>)}>Set each amount yourself</button>}</section>;
     })}

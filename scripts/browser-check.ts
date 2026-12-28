@@ -6,7 +6,7 @@ import { once } from 'node:events';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
-import puppeteer, { type ElementHandle,type Page } from 'puppeteer';
+import puppeteer, { type Browser,type ElementHandle,type Page } from 'puppeteer';
 import type { AxeResults } from 'axe-core';
 import { database } from '../src/server/db.js';
 import { createApi } from '../src/server/api.js';
@@ -14,6 +14,7 @@ import { webSite } from '../src/server/site.js';
 import { token } from '../src/server/auth.js';
 import { httpServer } from '../src/server/http.js';
 import type { Provider } from '../src/contracts.js';
+import type { Plan } from '../src/domain/plan.js';
 import { ollamaProvider } from '../src/providers.js';
 
 process.umask(0o077);
@@ -39,6 +40,8 @@ const fixture:Provider={
 const db=await database();
 const local=httpServer(createApi(db,{secret:token(),localSandbox:true,provider:realLocal?ollamaProvider('qwen3.5:4b',true,'cpu'):fixture}),webSite({mode:'local',analysis:'device'}));
 const demo=httpServer(createApi(db,{secret:token(),publicDemo:true}),webSite({mode:'public'}));
+// A second public example with counters of its own, so that its limit can be reached.
+const limits=httpServer(createApi(db,{secret:token(),publicDemo:true}),webSite({mode:'public'}));
 let simulatedCode='';
 const connected=httpServer(createApi(db,{secret:token(),sender:async(address,code)=>{
   assert.equal(address,'planner@example.invalid');
@@ -51,11 +54,15 @@ const listen=async(server:typeof local)=>{
   if(!address||typeof address==='string')throw Error('No test server.');
   return 'http://127.0.0.1:'+address.port;
 };
-const browser=await puppeteer.launch({executablePath,headless:true,defaultViewport:{width:1440,height:1000},args:['--disable-background-networking']});
-let step='Start',checked=0,lastAction='';
+const start=()=>puppeteer.launch({executablePath,headless:true,defaultViewport:{width:1440,height:1000},args:['--disable-background-networking']});
+// Two browsers work at the same time: one takes the usual way through the site, the other what is unusual.
+const [browser,second]=await Promise.all([start(),start()]);
+type Track={browser:Browser;stage:string;action:string};
+const usual:Track={browser,stage:'Start',action:''},unlike:Track={browser:second,stage:'Start',action:''};
+let checked=0;
 const violations:string[]=[],browserErrors:string[]=[];
 const began=performance.now(),seconds=()=>Math.round((performance.now()-began)/1000)+' s';
-const go=(stage:string)=>{step=stage;console.log(seconds()+': checking '+stage)};
+const goes=(track:Track)=>(stage:string)=>{track.stage=stage;console.log(seconds()+': checking '+stage)};
 const cleanText=(v:string)=>v.replace(/\s+/g,' ').trim();
 /** Waits for the fonts, for a page that is still turning and for windows that are still moving. */
 async function settled(page:Page){
@@ -72,7 +79,11 @@ async function settled(page:Page){
 async function screen(page:Page,name:string){
   await settled(page);
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Page overflows at '+name);
-  const clipped=await page.evaluate(()=>Array.from(document.querySelectorAll<HTMLElement>('dialog[open],.panel-title,.actions,.page-head,.do,.do-row,.row,.acts,.bill,.chg-side,.chg-from,.dec-list>li,.wi-pop.is-card,.fr-head,.fr-do,.fr-code,.fr-sect,.imp-pane,.imp-more,.t-top,.t-tabs')).filter(el=>el.clientWidth>0&&el.scrollWidth>el.clientWidth+2).map(el=>el.className));
+  const clipped=await page.evaluate(()=>Array.from(document.querySelectorAll<HTMLElement>('dialog[open],.panel-title,.actions,.page-head,.do,.do-row,.row,.acts,.bill,.chg-side,.chg-from,.dec-list>li,.wi-pop.is-card,.fr-head,.fr-do,.fr-code,.fr-sect,.imp-pane,.imp-more,.t-top,.t-tabs')).filter(el=>el.clientWidth>0&&el.scrollWidth>el.clientWidth+2).map(el=>{
+    // Also names the innermost part that sticks out.
+    const edge=el.getBoundingClientRect().right,out=[...el.querySelectorAll<HTMLElement>('*')].filter(x=>x.getBoundingClientRect().right>edge+1).at(-1);
+    return el.className+(out?' ('+out.tagName.toLowerCase()+'.'+out.className+')':'');
+  }));
   assert.deepEqual(clipped,[],name+' has clipped controls: '+clipped.join(', '));
   if(capture)await page.screenshot({path:join(folder,name+'.png') as `${string}.png`,fullPage:!name.endsWith('-viewport')});
   checked++;
@@ -85,20 +96,20 @@ async function audit(page:Page,name:string){
   });
   for(const v of result)violations.push(name+' '+v);
 }
-async function makePage(origin:string){
-  const p=await browser.newPage();
+async function makePage(origin:string,track=usual){
+  const p=await track.browser.newPage();
   p.setDefaultTimeout(15000);
-  p.on('pageerror',()=>browserErrors.push(step+': page exception'));
-  p.on('console',msg=>{if(msg.type()==='error'&&!/Failed to load resource/.test(msg.text()))browserErrors.push(step+': console error')});
-  p.on('request',req=>{if(!(req.url().startsWith(origin+'/')||req.url().startsWith('data:')))browserErrors.push(step+': external request')});
+  p.on('pageerror',()=>browserErrors.push(track.stage+': page exception'));
+  p.on('console',msg=>{if(msg.type()==='error'&&!/Failed to load resource/.test(msg.text()))browserErrors.push(track.stage+': console error')});
+  p.on('request',req=>{if(!(req.url().startsWith(origin+'/')||req.url().startsWith('data:')))browserErrors.push(track.stage+': external request')});
   await p.evaluateOnNewDocument(axeSource);
   return p;
 }
-function controls(page:Page){
-  const visible=(text:string)=>{lastAction='visible '+text;return page.waitForFunction(q=>(document.querySelector<HTMLElement>('dialog[open]')??document.body).innerText.replace(/\s+/g,' ').includes(q),{},cleanText(text))};
-  const absent=(text:string)=>{lastAction='absent '+text;return page.waitForFunction(q=>!document.body.innerText.replace(/\s+/g,' ').includes(q),{},cleanText(text))};
+function controls(page:Page,track=usual){
+  const visible=(text:string)=>{track.action='visible '+text;return page.waitForFunction(q=>(document.querySelector<HTMLElement>('dialog[open]')??document.body).innerText.replace(/\s+/g,' ').includes(q),{},cleanText(text))};
+  const absent=(text:string)=>{track.action='absent '+text;return page.waitForFunction(q=>!document.body.innerText.replace(/\s+/g,' ').includes(q),{},cleanText(text))};
   const press=async(action:string,name:string,index:number,exact:boolean,tag:'button'|'a'='button')=>{
-    lastAction=action+' '+name;
+    track.action=action+' '+name;
     for(;;){
       const ref=await page.waitForFunction((q,n,exact,tag)=>{
         const root=document.querySelector('dialog[open]')??document;
@@ -125,13 +136,13 @@ function controls(page:Page){
   const link=(name:string,index=0)=>press('link',name,index,true,'a');
   const row=(text:string)=>press('row',text,0,false);
   const theme=async(name:string)=>{
-    lastAction='theme '+name;
+    track.action='theme '+name;
     await page.click('.wi-theme .wi-drop-btn');await click(name);
     await page.waitForFunction(q=>document.querySelector('.app')?.getAttribute('data-theme')===q,{},name.split(' ')[0]!.toLowerCase());
     await page.waitForFunction(()=>!document.querySelector('.wi-theme [data-open=true],.wi-under'));
   };
   const fill=async(selector:string,value:string)=>{
-    lastAction='fill '+selector;
+    track.action='fill '+selector;
     const input=await page.waitForSelector(selector,{visible:true});
     assert(input);
     await settled(page);
@@ -142,19 +153,203 @@ function controls(page:Page){
   const select=async(selector:string,value:string)=>{await page.waitForSelector(selector,{visible:true});await page.select(selector,value)};
   const close=async()=>{await click('Close');await page.waitForSelector('dialog[open]',{hidden:true})};
   const tripMenu=async()=>{
-    lastAction='trip menu';
+    track.action='trip menu';
     await page.waitForSelector('dialog[open]',{hidden:true});await settled(page);
     await page.click('.wi-trip .wi-drop-btn');await page.waitForSelector('.wi-trip a[href="/import"]',{visible:true});
   };
   return {visible,absent,click,link,theme,fill,row,select,close,tripMenu};
 }
 
+const pause=(ms:number)=>new Promise(done=>setTimeout(done,ms));
+/** A finger on the glass. The page sees touch, not a mouse. */
+async function finger(page:Page,selector:string,dx:number,dy:number,hold=0){
+  const box=await page.$eval(selector,el=>{const r=el.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}});
+  await page.touchscreen.touchStart(box.x,box.y);
+  for(let i=1;i<=8&&(dx||dy);i++){await page.touchscreen.touchMove(box.x+dx*i/8,box.y+dy*i/8);await pause(16)}
+  if(hold)await pause(hold);
+  await page.touchscreen.touchEnd();
+}
+type Unusual={name:string;title:string;people:string[];things:[string,string][];bills:[string,string,number][];says:Record<'plan'|'change'|'costs'|'decisions',string>;asks?:[string,string][]};
+/** Trips that look nothing like the sample, and what each page has to say about them. */
+const unusual:Unusual[]=[
+  {name:'one-person',title:'Just me',people:['Sam'],things:[['Train to Pune','2027-02-05']],bills:[['Train ticket','EUR',4250]],
+    says:{plan:'Sam is even',change:'Nothing is waiting.',costs:'€42.50 agreed',decisions:'Nothing is waiting.'},asks:[['What if Sam skips Train to Pune?','Then nobody is left to share the Train ticket.']]},
+  // Farah has not answered, Hana is not going but has a share, and Ines said maybe.
+  {name:'twelve-people',title:'Office trip to the hills',people:['Aarav','Bela','Chen','Dina','Emil','Farah','Goran','Hana','Ines','Jonas','Kavya','Lena'],
+    things:[['Bus','2027-03-05'],['Lodge','2027-03-05'],['Long walk','2027-03-06'],['Dinner','2027-03-06']],bills:[['Bus','USD',100000],['Lodge','USD',240000]],
+    says:{plan:'Hana is not going to Bus but still pays $83.33.',change:'No change is waiting.',costs:'$3,400 agreed',decisions:'No change is waiting. The plan has six other things to look at.'},
+    asks:[['Who is coming?','Ines Maybe'],['Who owes what?','owe $2,833.32 in all.']]},
+  {name:'long-names',title:'The very long weekend of the Featherstonehaugh and Konstantinopolska families in Thiruvananthapuram',
+    people:['Maximiliana Konstantinopolska-Featherstonehaugh','Wolfeschlegelsteinhausenbergerdorffwelchevoralternwaren','Venkatanarasimharajuvaripeta','Al'],
+    things:[['Dinner at the restaurant with the unusually long name by the river','2027-04-09'],['Donaudampfschifffahrtsgesellschaftskapitaen','2027-04-10']],bills:[['Dinner at the restaurant with the unusually long name','INR',1234567890]],
+    says:{plan:'Everything is agreed. Nothing needs you.',change:'Nothing is waiting.',costs:'₹1,23,45,678.90 agreed',decisions:'Nothing is waiting.'},asks:[['Who owes what?','₹92,59,259.17'],['What if Al skips Friday?','Put Al back']]},
+  {name:'two-currencies',title:'Tokyo',people:['Mina','Leo','Omar'],things:[['Hotel','2027-05-01'],['Flight','2027-05-01']],bills:[['Hotel','JPY',90000],['Flight','EUR',120050]],
+    says:{plan:'€800.33',change:'Nothing is waiting.',costs:'¥90,000 + €1,200.50 agreed',decisions:'Nothing is waiting.'},asks:[['What if Mina skips Hotel?','Leo and Omar would each pay ¥15,000 more.']]},
+  {name:'no-bills',title:'Picnic',people:['Mina','Leo','Omar'],things:[['Park','2027-05-08']],bills:[],
+    says:{plan:'No bills yet. Nobody owes anything.',change:'Nothing is waiting.',costs:'Add the first bill to see who owes what.',decisions:'Nothing is waiting.'},asks:[['What if Mina skips Park?','Leo and Omar would still go.']]},
+  {name:'empty-trip',title:'Nothing yet',people:[],things:[],bills:[],
+    says:{plan:'Add the people first.',change:'Nothing is waiting.',costs:'No bills yet',decisions:'Nothing is waiting.'}},
+];
+const open=makePage,use=controls;
+/** What the usual way through the site does not meet: gestures, odd trips, no WebGL, a bad connection and the limits. */
+async function extras(origin:string,publicOrigin:string){
+  const track=unlike,go=goes(track),makePage=(origin:string)=>open(origin,track),controls=(page:Page)=>use(page,track);
+  go('a swipe, a press and hold, and a marble pulled out of the glass');
+  const phone=await makePage(origin);
+  await phone.setViewport({width:390,height:844,hasTouch:true,isMobile:true});
+  await phone.goto(origin);
+  await controls(phone).visible('Open the sample trip');
+  const to=async(top:number)=>{do{await phone.evaluate(top=>window.scrollTo({top,behavior:'instant'}),top);await pause(700)}while(await phone.evaluate(top=>Math.abs(scrollY-top)>5,top))};
+  const words=(selector:string,text:string)=>{track.action='wait for '+text;return phone.waitForFunction((q,text)=>document.querySelector<HTMLElement>(q)?.innerText.includes(text),{},selector,text)};
+  await to(5000);await words('.ph-turn','Friday hotel');
+  await finger(phone,'.ph-hands',-30,0,300);await pause(400);await words('.ph-turn','Friday hotel');
+  await finger(phone,'.ph-hands',-150,0);await words('.ph-turn','Saturday hotel');
+  await pause(400);await finger(phone,'.ph-hands',150,0);await words('.ph-turn','Friday hotel');
+  await to(3700);
+  await finger(phone,'.ph-hold button',0,0,300);await pause(500);await words('.ph-hold','Press and hold to say yes.');
+  await finger(phone,'.ph-hold button',0,0,1200);await words('.ph-hold','Neha said yes');
+  await phone.close();
+  const page=await makePage(origin),c=controls(page);
+  for(const [w,h,x,y,X] of [[1440,900,1290,340,1435],[390,844,290,270,385]] as const){
+    await page.setViewport({width:w,height:h});await page.goto(origin+'/ask');await c.visible('Ask the trip');await page.waitForSelector('.ag-glass.is-drawn canvas,.is-drawn canvas');await pause(900);
+    // A small pull goes back. A long one takes Neha out.
+    await page.mouse.move(x,y);await page.mouse.down();await page.mouse.move(x+20,y,{steps:4});await page.mouse.up();await pause(400);await c.visible('Ask the trip');
+    await page.mouse.move(x,y);await page.mouse.down();await page.mouse.move(X,120,{steps:12});await page.mouse.up();
+    await c.visible('What if Neha skips Friday?');await c.visible('Aman, Priya and Rahul would each pay ₹500 more.');await c.visible('Only a try. Nothing is saved.');
+    await screen(page,'pulled-'+w+'-viewport');
+  }
+
+  go('trips that look nothing like the sample');
+  await page.setViewport({width:1440,height:900});await page.goto(origin+'/plan');await c.visible('Goa weekend');
+  // The marbles stay when the window crosses the width of a phone.
+  for(const w of [390,1440,700,1440]){await page.setViewport({width:w,height:900});await pause(250);await page.waitForSelector('.table-top .wi-stage.is-drawn')}
+  for(const u of unusual){
+    const id=await page.evaluate(async(u)=>{
+      const me=JSON.parse(sessionStorage.getItem('whos-in:organizer')!) as {id:string;token:string};
+      const saved=await fetch('/api/plans',{method:'POST',headers:{Authorization:'Bearer '+me.token,'Content-Type':'application/json','Idempotency-Key':crypto.randomUUID()},
+        body:JSON.stringify({title:u.title,zone:'Asia/Kolkata',participants:u.people.map((name,i)=>({id:'p'+i,name})),activities:u.things.map(([title,date],i)=>({id:'a'+i,title,date}))})});
+      if(!saved.ok)throw Error('No trip: '+saved.status);
+      const {id}=await saved.json() as {id:string};
+      sessionStorage.setItem('whos-in:organizer',JSON.stringify({...me,id}));
+      return id;
+    },u);
+    const row=await db.transaction(sql=>sql.one<{state:Plan}>('select state from whos.plans where id=$1',[id])),state=row!.state;
+    for(const a of Object.values(state.activities))u.people.forEach((_,i)=>{if(i!==5)a.attendance['p'+i]={status:i===7?'cancelled':i===8?'tentative':'confirmed',actor:'organizer',sources:[]}});
+    u.bills.forEach(([title,currency,total],b)=>{
+      const n=u.people.length,each=Math.floor(total/n);
+      state.expenses['b'+b]={id:'b'+b,activity:'a'+b,title,currency,payer:'p'+b%n,version:1,total,shares:Object.fromEntries(u.people.map((_,i)=>['p'+i,each+(i<total-each*n?1:0)])),sources:[]};
+    });
+    await db.transaction(sql=>sql.rows('update whos.plans set state=$2::jsonb where id=$1',[id,JSON.stringify(state)]));
+    const show=async(path:string,name:string,text?:string)=>{
+      // Only the part behind "#" can differ, and then the browser would not load the page again.
+      await page.goto('about:blank');await page.goto(origin+path);await page.waitForSelector('.wi-bar.is-app');
+      if(text)await c.visible(text);
+      // Each page is seen in the size that is open first, and then in the other one.
+      const sizes=[[1440,900],[360,780]] as const;
+      for(const [width,height] of page.viewport()!.width>1000?sizes:[...sizes].reverse()){await page.setViewport({width,height});await screen(page,u.name+'-'+name+'-'+width)}
+    };
+    for(const [name,text] of Object.entries(u.says))await show('/'+name,name,text);
+    if(u.name!=='two-currencies'&&u.name!=='no-bills')await show('/import','import');
+    if(u.name==='empty-trip')await audit(page,u.name+' import');
+    const ask=async(question:string,answer:string)=>{await c.fill('.wi-dock.is-ask input',question);await page.keyboard.press('Enter');await c.visible(answer);await screen(page,u.name+'-answer-viewport')};
+    if(u.people.length)await show('/ask','ask');
+    for(const [question,answer] of u.asks??[])await ask(question,answer);
+    if(u.name==='twelve-people'||u.name==='long-names'){
+      await show('/change#reply.a0.p1.cancelled','change-one');await audit(page,u.name+' change');
+      await page.setViewport({width:1440,height:900});await c.click('Create the change');await c.visible('First, is');await c.click('Not going');await c.visible('Waiting for');
+      await screen(page,u.name+'-waits');await page.setViewport({width:360,height:780});await screen(page,u.name+'-waits-360');
+      for(const name of ['plan','costs','decisions']){await show('/'+name,name+'-waits');await audit(page,u.name+' '+name)}
+      await c.visible('is waiting');await c.absent('Nothing is waiting');
+    }
+  }
+  await page.close();
+
+  go('a browser without WebGL');
+  const plainGlass=await makePage(origin),g=controls(plainGlass);
+  await plainGlass.evaluateOnNewDocument(()=>{
+    const get=HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext=function(this:HTMLCanvasElement,kind:string,...rest:unknown[]){return /webgl/.test(kind)?null:(get as (...a:unknown[])=>unknown).call(this,kind,...rest)} as typeof get;
+  });
+  // The words that lie on marbles have to be readable without them.
+  await plainGlass.setViewport({width:1440,height:900});await plainGlass.goto(origin);await g.visible('Open the sample trip');
+  await plainGlass.evaluate(()=>window.scrollTo({top:.15*(document.documentElement.scrollHeight-innerHeight),behavior:'instant'}));
+  await plainGlass.waitForFunction(()=>getComputedStyle(document.querySelector('.fl-tag')!).color===getComputedStyle(document.querySelector('.film')!).color);
+  for(const [w,h] of [[1440,900],[390,844]] as const){
+    await plainGlass.setViewport({width:w,height:h});
+    await plainGlass.goto(origin+'/plan');await g.visible('Review the change');await plainGlass.waitForSelector('.table-top .no-glass');
+    await g.click('Neha is in for the Friday hotel');await g.visible('Without Neha, the Friday hotel is ₹2,000 each, not ₹1,500.');
+    await plainGlass.waitForFunction(()=>[...document.querySelectorAll('.table-top .bd-cell')].every(b=>b.classList.contains('is-out')===(getComputedStyle(b).backgroundImage==='none')));
+    await screen(plainGlass,'plain-plan-'+w);
+    await g.link('Ask');await g.visible('Who owes what?');await g.row('Who owes what?');await g.visible('Aman, Neha and Priya owe');await screen(plainGlass,'plain-ask-'+w+'-viewport');
+    await plainGlass.goto(origin+'/signin');await g.visible('Send the code');await screen(plainGlass,'plain-signin-'+w+'-viewport');
+  }
+  await plainGlass.close();
+
+  go('many page changes leave nothing behind');
+  const long=await makePage(origin),m=controls(long);
+  await long.evaluateOnNewDocument(()=>{
+    const made:WeakRef<object>[]=[],known=new WeakSet<object>(),get=HTMLCanvasElement.prototype.getContext;
+    (window as unknown as {made:WeakRef<object>[]}).made=made;
+    HTMLCanvasElement.prototype.getContext=function(this:HTMLCanvasElement,...rest:unknown[]){
+      if(!known.has(this)){known.add(this);made.push(new WeakRef(this))}
+      return (get as (...a:unknown[])=>unknown).apply(this,rest);
+    } as typeof get;
+  });
+  await long.setViewport({width:1440,height:900});await long.goto(origin);await m.visible('Open the sample trip');
+  const cdp=await long.createCDPSession();
+  const left:{nodes:number;listeners:number;canvases:number}[]=[];
+  for(let round=0;round<3;round++){
+    await m.link('Open the sample trip');await m.visible('Review the change');
+    await m.link('Costs');await m.visible('₹7,200 agreed');await m.link('Decisions');await m.visible('One change from the chat is waiting for you.');
+    await m.link('Ask');await m.visible('Who owes what?');await m.link('Plan');await m.visible('Review the change');await m.link('Review the change');await m.visible('Create the change');
+    await m.link('Who’s In?, home');await m.visible('Open the sample trip');await settled(long);
+    for(let i=0;i<3;i++){await cdp.send('HeapProfiler.collectGarbage');await pause(150)}
+    const {Nodes=0,JSEventListeners=0}=await long.metrics();
+    left.push({nodes:Nodes,listeners:JSEventListeners,canvases:await long.evaluate(()=>(window as unknown as {made:WeakRef<object>[]}).made.filter(r=>r.deref()).length)});
+  }
+  // The first round can still build what the next ones share.
+  const [,second,third]=left as [unknown,typeof left[number],typeof left[number]];
+  track.action='kept after each round: '+JSON.stringify(left);
+  assert(third.nodes<=second.nodes+60&&third.listeners<=second.listeners+8&&third.canvases<=second.canvases+1,'Pages that closed are still kept');
+  await long.close();
+
+  go('a slow connection');
+  const slow=await makePage(publicOrigin),s=controls(slow);
+  await slow.setViewport({width:1440,height:900});await slow.setRequestInterception(true);
+  let wait=0,fail=false;
+  slow.on('request',r=>{if(!r.url().includes('/api/')&&!r.url().endsWith('client-config.json')){void r.continue();return}setTimeout(()=>void(fail?r.abort():r.continue()),wait)});
+  await slow.goto(publicOrigin);await s.visible('Open the sample trip');wait=700;
+  await s.link('Open the sample trip');await s.visible('Opening the trip…');await s.visible('Review the change');await s.absent('Opening the trip…');
+  await slow.reload();await s.visible('Opening the trip…');await s.visible('Review the change');
+  // Without a connection every action says so, and can be tried again.
+  const offline='Could not reach the planner.';
+  wait=0;fail=true;await s.link('Ask');await s.visible('Who owes what?');await s.row('Who owes what?');await s.visible(offline);
+  fail=false;await s.click('Try again');await s.visible('Aman, Neha and Priya owe');
+  await s.link('Plan');await s.link('Review the change');await s.visible('Create the change');
+  await slow.waitForFunction(()=>document.querySelector<HTMLButtonElement>('.do>.btn')?.disabled===false);await slow.waitForNetworkIdle({idleTime:300});
+  fail=true;await s.click('Create the change');await s.visible(offline);await s.absent('First, is Aman');
+  fail=false;await s.click('Create the change');await s.visible('First, is Aman not going on Friday?');
+
+  go('too many new sample trips');
+  const limit='Too many requests. Wait a minute before trying again.';
+  // The server counts by the minute. All of this has to happen in one of them.
+  const rest=60000-Date.now()%60000;if(rest<25000)await pause(rest);
+  assert(await slow.evaluate(async()=>{sessionStorage.clear();for(let i=0;i<9;i++)if((await fetch('/api/demos',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})).status===429)return true;return false}),'There is no limit on new sample trips');
+  await slow.goto(publicOrigin);await s.link('Open the sample trip');await s.visible('The trip could not open');await s.visible(limit);assert.equal(new URL(slow.url()).pathname,'/');
+  await slow.goto(publicOrigin+'/plan');await s.visible('This page could not open');await s.visible(limit);await s.visible('Try again');await screen(slow,'too-many');await audit(slow,'too many trips');
+  await slow.goto(publicOrigin+'/signin');await s.fill('#si-email','ravi@example.invalid');await s.click('Send the code');await s.click('Use it');await s.visible(limit);await screen(slow,'too-many-signin');
+  await slow.close();
+}
+
 try{
-  const origin=await listen(local),publicOrigin=await listen(demo),connectedOrigin=await listen(connected);
+  const origin=await listen(local),publicOrigin=await listen(demo),connectedOrigin=await listen(connected),otherDemo=await listen(limits);
+  let trouble:unknown;
+  const beside=extras(origin,otherDemo).catch(error=>{trouble=error??Error('Stopped')});
+  const track=usual,go=goes(track);
   const page=await makePage(origin);
   const {visible,absent,click,link,theme,fill,row,select,close,tripMenu}=controls(page);
   const resize=(width:number,height:number)=>page.setViewport({width,height});
-  const at=(path:string)=>{lastAction='address '+path;return page.waitForFunction(p=>location.pathname+location.hash===p,{},path)};
+  const at=(path:string)=>{track.action='address '+path;return page.waitForFunction(p=>location.pathname+location.hash===p,{},path)};
   /** Every theme on a computer, and the narrow widths of a phone. */
   const everywhere=async(name:string)=>{
     const now=page.viewport()!;
@@ -236,7 +431,7 @@ try{
   await click('List');await click('Aman, Friday hotel: going, with a change waiting');
   await visible('Neha, Priya and Rahul would each pay ₹500 more.');await screen(page,'reply-card-viewport');await audit(page,'reply card');
   await page.keyboard.press('Escape');await page.waitForSelector('.wi-pop.is-card',{hidden:true});
-  lastAction='the keyboard returns to the marble';
+  track.action='the keyboard returns to the marble';
   await page.waitForFunction(q=>document.activeElement?.getAttribute('aria-label')===q,{},'Aman, Friday hotel: going, with a change waiting');
   await resize(1280,940);await row('Friday hotel');await visible('₹6,000, paid by Rahul');await settled(page);await audit(page,'plan card');
   await page.keyboard.press('Escape');await page.waitForSelector('.wi-pop.is-card',{hidden:true});await click('Board');
@@ -246,7 +441,7 @@ try{
   await row('Inspect recorded Sentry trace');await visible('Model calls');
   await screen(page,'mobile-source-viewport');await close();
   go('price threshold, dependencies and split');
-  const choose=async(option:string)=>{lastAction='choose '+option;await settled(page);await page.$eval('.chg-more .wi-pick button',b=>b.scrollIntoView({block:'center',behavior:'instant'}));await page.click('.chg-more .wi-pick button');await row(option)};
+  const choose=async(option:string)=>{track.action='choose '+option;await settled(page);await page.$eval('.chg-more .wi-pick button',b=>b.scrollIntoView({block:'center',behavior:'instant'}));await page.click('.chg-more .wi-pick button');await row(option)};
   await link('Review the change');await at('/change');await visible('Ask Neha, Priya and Rahul?');
   await choose('Ask Priya');await visible('Priya is also asked to do check-in.');
   await choose('Keep Aman for now');await absent('Priya is also asked to do check-in.');
@@ -335,7 +530,7 @@ try{
   await close();
   await screen(page,'costs-agreed');await audit(page,'costs agreed');
   await link('Decisions');await at('/decisions');await visible('What everyone agreed to');await visible('₹2,000 each now.');await audit(page,'decisions agreed');
-  await click('Waiting');await visible('Nothing is waiting.');await click('Decided');await visible('All three said yes.');
+  await click('Waiting');await visible('No change is waiting.');await absent('Nothing is waiting');await click('Decided');await visible('All three said yes.');
   await asPerson('Priya','routine');await visible('Your replies');await absent('Your shares now');await click('Yes');await visible('What you do');
   await link('Back to the organizer');await at('/plan');await visible('Everything is agreed. Nothing needs you.');
   await click('Jobs');await visible('Check-in');await visible('Priya');await close();
@@ -434,7 +629,7 @@ try{
   go('per-excerpt consent and removal');
   await visible('It keeps no words.');
   const person='.chg-from label:nth-of-type(1) input',excerpts='.chg-from label:nth-of-type(2) input';
-  const tick=async(box:string)=>{lastAction='tick '+box;await settled(page);await page.$eval(box,el=>el.scrollIntoView({block:'center',behavior:'instant'}));await page.click(box)};
+  const tick=async(box:string)=>{track.action='tick '+box;await settled(page);await page.$eval(box,el=>el.scrollIntoView({block:'center',behavior:'instant'}));await page.click(box)};
   assert.equal(await page.$$eval(excerpts,boxes=>boxes.filter(box=>(box as HTMLInputElement).checked).length),0);
   await tick(excerpts);await visible('This message is kept as you see it here.');
   // Without the reply there is nothing to ask for, and nothing to keep.
@@ -466,7 +661,14 @@ try{
   for(const left of ['Waiting for 2 answers','Waiting for 1 answer','The plan is up to date.']){await click('Yes');await visible(left)}
   await screen(page,'agreed');await audit(page,'agreed');
   await click('Votes and sources');await visible('Friday hotel');await close();
-  await link('Back to the plan');await at('/plan');
+  await link('Back to the plan');await at('/plan');await visible('The change is agreed.');await visible('Aman is responsible for Check-in');
+  go('nothing is called done while something is open');
+  await link('Decisions');await at('/decisions');await visible('One change is decided. The plan has one other thing to look at.');
+  // Neha drops out after everybody agreed. The agreed change does not hide that.
+  await elsewhere('attendance',{activity:'fri',person:'neha',status:'cancelled',sources:[]});
+  await link('Plan');await at('/plan');await page.reload();await visible('Neha is not going to Friday hotel but still pays ₹2,000');await absent('Nothing needs you');
+  await link('Decisions');await at('/decisions');await visible('The plan has two other things to look at.');await absent('Nothing is waiting');
+  await link('Plan');await at('/plan');
   go('new plan, activity, participant link and revocation');
   await click('My trips');await click('New plan');
   await fill('dialog input[placeholder="Sunday brunch"]','Brunch crew');
@@ -545,20 +747,27 @@ try{
   await first.user.visible('Send the code');await first.device.reload();await first.user.visible('Send the code');
   await second.device.reload();await second.user.visible('Sunday potluck');
   await first.device.close();await second.device.close();
+  await beside;
+  if(trouble)throw trouble;
   assert.deepEqual(browserErrors,[]);
   assert.deepEqual(violations,[]);
   console.log(seconds()+': '+checked+' layout checks passed. No browser errors, external requests or automated WCAG violations on audited screens.');
 }catch(error){
   // Do not print invitation URLs, API request bodies or DOM snapshots on failure.
-  console.error('Browser check stopped at '+step+'. Last action: '+lastAction);
+  for(const {stage,action} of [usual,unlike])console.error('Browser check stopped at '+stage+'. Last action: '+action);
   if(error instanceof Error)console.error(error.name+' '+error.message.replace(/[\w-]{36,}/g,'[redacted]').slice(0,260));
   if(violations.length)console.error(violations.join('\n').slice(0,1800));
   // A picture of the sample stays on this computer.
-  const last=(await browser.pages()).at(-1);
-  await last?.screenshot({path:join(folder,'stopped.png') as `${string}.png`}).then(()=>console.error('The page is in '+folder+'/stopped.png'),()=>{});
+  for(const [b,name] of [[browser,'stopped'],[second,'stopped-beside']] as const){
+    const last=(await b.pages()).at(-1);
+    await last?.screenshot({path:join(folder,name+'.png') as `${string}.png`}).then(()=>console.error('The page is in '+folder+'/'+name+'.png'),()=>{});
+  }
   process.exitCode=1;
 }finally{
-  await browser.close();
-  for(const server of [local,demo,connected]){server.close();server.closeAllConnections()}
+  // The output pipes of a closed browser can stay open for minutes and would keep this script running.
+  const pipes=[browser,second].flatMap(b=>b.process()?.stdio??[]);
+  await Promise.all([browser.close(),second.close()]);
+  for(const pipe of pipes)pipe?.destroy();
+  for(const server of [local,demo,limits,connected]){server.close();server.closeAllConnections()}
   await db.close();
 }

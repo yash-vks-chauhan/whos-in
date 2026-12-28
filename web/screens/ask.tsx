@@ -35,6 +35,9 @@ function dayWord(plan:Plan,a:Activity){
   const day=weekday(a);
   return day&&!Object.values(plan.activities).some(x=>x.id!==a.id&&weekday(x)===day)?day:activityLabel(plan,a.id);
 }
+const reply={confirmed:'Going',tentative:'Maybe',cancelled:'Not going'};
+/** What a person answered to one plan. */
+const replied=(r?:Activity['attendance'][string])=>!r?'No reply yet':r.disputed?'Two different replies':r.reconfirm?'Has to confirm again':reply[r.status];
 const isIn=(a:Activity|undefined,id:string)=>{const r=a?.attendance[id];return r?.status==='confirmed'&&!r.disputed&&!r.reconfirm};
 /** The first thing on the plan that a cost depends on, or else the first that people go to. */
 function firstShared(plan:Plan){
@@ -80,6 +83,9 @@ function sourcesOf(plan:Plan,refs:string[],excerpts:Record<string,string|null>){
 function sharesView(plan:Plan,a:Activity,away:string[],split:Split|undefined,saved:'would'|'now',note?:string):View{
   const cast=people(plan),word=dayWord(plan,a),bill=Object.values(plan.expenses).find(e=>e.activity===a.id);
   const later=(id:string)=>{
+    const entry=a.attendance[id];
+    // A maybe, or no answer at all, is not a no.
+    if(!away.includes(id)&&entry?.status!=='cancelled')return replied(entry);
     const next=schedule(plan).find(x=>x.id!==a.id&&isIn(x,id)&&(x.date??'')>(a.date??''));
     return next&&weekday(next)?'Joins on '+weekday(next):'Not going';
   };
@@ -127,7 +133,6 @@ function taskView(plan:Plan,id:string):View{
     text:wanted?owner+' has it until '+wanted+' says yes.':gone?owner+' has it, but is not going'+(word===weekday(a)?' on ':' to ')+word+'. Nobody has taken over yet.':owner+' has it.',
     tags:cast.map(p=>p.id===t.owner?{name:p.name,big:when(a)||t.title,small:[activityLabel(plan,a.id),a.venue].filter(Boolean).join(', ')}:null)};
 }
-const reply={confirmed:'Going',tentative:'Maybe',cancelled:'Not going'};
 function comingView(plan:Plan,only?:string):View{
   const cast=people(plan),all=schedule(plan).filter(a=>!only||a.id===only),days=new Set(all.map(weekday));
   const byDay=days.size===all.length&&!days.has('');
@@ -135,7 +140,7 @@ function comingView(plan:Plan,only?:string):View{
   if(only){
     const a=all[0]!,going=cast.filter(p=>isIn(a,p.id)),title=activityLabel(plan,a.id);
     return {kind:'coming',sources,text:going.length===cast.length?'Everyone is going to the '+title+'.':(going.length?capital(number(going.length))+' of '+number(cast.length)+(going.length>1?' are':' is'):'Nobody is')+' going to the '+title+(going.length?'.':' yet.'),
-      tags:cast.map(p=>{const r=a.attendance[p.id];return {name:p.name,small:!r?'No reply yet':r.disputed?'Two different replies':r.reconfirm?'Has to confirm again':reply[r.status]}})};
+      tags:cast.map(p=>({name:p.name,small:replied(a.attendance[p.id])}))};
   }
   const missing=cast.map(p=>({p,out:all.filter(a=>!isIn(a,p.id))})).filter(x=>x.out.length);
   const skips=missing.every(({p,out})=>out.every(a=>a.attendance[p.id]?.status==='cancelled'));
@@ -144,9 +149,9 @@ function comingView(plan:Plan,only?:string):View{
     text:!missing.length?'Everyone is going.':missing.length===1&&skips&&one!.out.length===1&&cast.length>1?one!.p.name+' skips '+dayWord(plan,one!.out[0]!)+'. Everyone else is going.':
       cast.length===missing.length?'Nobody has said yes to everything yet.':capital(number(cast.length-missing.length))+' of '+number(cast.length)+(cast.length-missing.length===1?' is':' are')+' going to everything.',
     tags:cast.map(p=>{
-      const mine=all.filter(a=>isIn(a,p.id));
+      const mine=all.filter(a=>isIn(a,p.id)),said=[...new Set(all.map(a=>replied(a.attendance[p.id])))];
       return {name:p.name,small:mine.length===all.length?all.length===1?'Going':byDay?'All '+number(all.length)+' days':'Everything':
-        mine.length?byDay&&mine.length<4?listed(mine.map(weekday)):number(mine.length)+' of '+number(all.length)+' things':all.some(a=>a.attendance[p.id])?'Not going':'No reply yet'};
+        mine.length?byDay&&mine.length<4?listed(mine.map(weekday)):capital(number(mine.length))+' of '+number(all.length)+' things':said.length===1?said[0]:'Nothing confirmed yet'};
     })};
 }
 
@@ -279,7 +284,7 @@ export function Ask({trip,stage,after}:{trip:BarTrip;stage?:Stage;after?:ReactNo
   const openReview=()=>review&&show(<Review changes={review.changes} revision={review.revision} reason="Group planning scenario"/>,{wide:true});
   const reviewing=(name:string)=>together?<a className={name} href={topicPath(replies.length>1?{found:true}:{reply:one})} onClick={()=>bring({plan:plan.id,replies})}>Review the change</a>:
     <button type="button" className={name} onClick={openReview}>Review the change</button>;
-  const putBack=found?.type==='try'?'Put '+listed(found.away.map(id=>who(plan,id)))+' back':'';
+  const absent=found?.type==='try'?listed(found.away.map(id=>who(plan,id))):'',putBack='Put '+(absent.length>24?'them':absent)+' back';
 
   const examples=starters(plan);
   const checkin=Object.values(plan.tasks)[0];

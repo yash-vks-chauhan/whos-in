@@ -29,7 +29,7 @@ Start another trip from **My trips**. A trip supports dates, venues, jobs and pa
 
 **Plan** lists every open point at the top: conflicting replies, answers that a changed date made invalid, requests that somebody declined, shares of people who are not going, jobs without an owner, open questions, payments without a receipt and missing replies. Press the button of a line to go to the place where you can settle it. **Everything is agreed. Nothing needs you.** appears only when nothing is open.
 
-Escape, the X, a click outside and the Back button of a phone close a window. If you have typed something, the app asks before it closes. An import is a page of its own. It keeps your messages and findings while you look at another page, until you reload or close the tab. If the connection breaks while something is saved, press the button again. The app repeats the same request, so nothing is added twice. The pages turn off the automatic translation of browsers, because it changes the page and can stop the app.
+Escape, the X, a click outside and the Back button of a phone close a window. If you have typed something, the app asks before it closes. An import is a page of its own. It keeps your messages and findings while you look at another page, until you reload or close the tab. If the connection breaks while something is saved, press the button again. The app repeats the same request, so nothing is added twice. The pages turn off the automatic translation of browsers, because it changes the page and can stop the app. A browser without WebGL shows plain rounds instead of the glass marbles. Everything else works there too.
 
 ## Bring a selected conversation
 
@@ -62,5 +62,9 @@ npm run test:web -- --screenshots
 ```
 
 The browser test launches a fresh installed Chrome or Chromium. Set `WHOS_CHROME_PATH` if necessary. It uses a test provider, an in-memory mailbox, temporary data and local links. Optional screenshots of fictional screens go under the ignored `output/playwright` directory. A separate `npm run test:web -- --local-model` exercises the actual local model on the fictional WhatsApp excerpt. No cloud credential is needed.
+
+The check uses two browsers at the same time. One follows the usual way through the site. The other tries what is unusual: a swipe and a press and hold on a phone, trips with one or twelve people, long names, other currencies, no bills or nothing at all, a browser without WebGL, many page changes in a row, a slow or broken connection, and too many new sample trips. If it fails, it names the stage and saves a picture under `output/playwright`.
+
+The look comes from an approved design. [The comparison with the design](design-check.md) lists every picture of it, how to reach the same state, and what differs. The design's stylesheet and components are in `web/look`. Rules that the app adds are in `web/shell.css` and `web/screens/trip.css`. The windows for editing use `web/base.css` and `web/dialogs.css`. The build keeps those two apart from the design's rules.
 
 Open [How it was tested](http://127.0.0.1:4321/tests) for the recorded before and after examples. The saved screenshots and span summaries illustrate earlier synthetic runs. Replaying them does not contact Sentry or create another model run. Automated accessibility checks cover selected screens. Real phone hardware, screen readers and live services need separate verification before a release.

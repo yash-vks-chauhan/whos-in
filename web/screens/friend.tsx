@@ -379,7 +379,7 @@ export function Friend({token,embedded,leave,after}:{token:string|null;embedded:
   }
 
   const split=!!cost;
-  return frame(<><div className={'fr-head'+fresh}><h1 tabIndex={-1} ref={title}>Hi, {data.person}.</h1><p>{cost?cost.reason:asked.length||incoming.length?'Somebody needs an answer from you.':data.activities&&missing?'Say what you are in for.':'Nothing is waiting for you.'}</p><Wrong text={problem}/></div>
+  return frame(<><div className={'fr-head'+fresh}><h1 tabIndex={-1} ref={title}>Hi, {data.person}.</h1><p>{cost?cost.reason:asked.length||incoming.length?'Somebody needs an answer from you.':data.activities?.some(a=>!a.status||a.reconfirm)?'Say what you are in for.':missing?'The organizer has a question for you.':'Nothing is waiting for you.'}</p><Wrong text={problem}/></div>
     {cost&&<section className={'do fr-do'+fresh} aria-label="Your answer"><p className="tiny">{cost.title}, your share</p><p className="fr-sum num"><s>{money(cost.was,cost.currency)}</s><Arrow/><span className="sr">to</span><b>{money(cost.amount,cost.currency)}</b></p>
       <p className="sub1">{cost.waiting?'This waits for another answer first. You cannot answer it yet.':'It changes only if everyone paying more says yes. One no keeps the old shares.'}</p>
       {!cost.waiting&&<button type="button" className="btn" onClick={()=>toCode({proposal:cost.id,version:cost.version,amount:cost.amount},cost.id)}>Answer</button>}</section>}

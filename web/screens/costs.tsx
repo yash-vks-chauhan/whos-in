@@ -122,7 +122,7 @@ export function Costs(){
     const ids=payers(b.shares),same=each(b.shares),old=goa&&b.id==='room',dots=all.length<=8?all:all.filter(p=>ids.includes(p.id)).slice(0,8);
     const last=cases(plan).findLast(c=>c.splits.some(p=>p.item.expense===b.id)),lastStage=last&&stageOfCase(last),people=last?asked(plan,last.splits.map(p=>p.item)):[],yes=last?people.filter(id=>answerOf(last,id)===true).length:0;
     const next=wanted.get(b.id),about=next?(s=>s?(s.high>s.low?'About ':'')+money(s.low,b.currency)+' each if all agree':'New shares if all agree')(each(next.after)):'';
-    const note=!agreed?'':lastStage==='waiting'&&yes?yes+' of '+people.length+' said yes':next?about:lastStage==='agreed'?same&&same.high>same.low?naming(plan,inNameOrder(plan,ids.filter(id=>b.shares[id]===same.high)))+' pay a little more':people.length?'Agreed by '+everyOf(plan,people):'Nobody pays more':lastStage==='declined'||lastStage==='expired'?'The old shares stay':'';
+    const note=!agreed?'':lastStage==='waiting'&&yes?yes+' of '+people.length+' said yes':next?about:(lastStage==='agreed'||!lastStage)&&same&&same.high>same.low?naming(plan,inNameOrder(plan,ids.filter(id=>b.shares[id]===same.high)))+(ids.filter(id=>b.shares[id]===same.high).length>1?' pay':' pays')+' a little more':lastStage==='agreed'?people.length?'Agreed by '+everyOf(plan,people):'Nobody pays more':lastStage==='declined'||lastStage==='expired'?'The old shares stay':'';
     // The sample leads to its story. Every other bill opens the change that waits, or a new one.
     const href=waiting?requestPath(waiting.p.id):old&&stage&&stage!=='agreed'?'/change':topicPath({split:b.id});
     const plain=goa&&b.id==='taxi'&&!waiting;

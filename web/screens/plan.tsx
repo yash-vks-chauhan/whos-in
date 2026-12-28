@@ -63,7 +63,8 @@ export function useWay(){
 /** Everything that is open besides the change that has a block of its own. */
 export function openPoints(plan:PlanData,story?:Case,settled=false){
   const mine=(x:Todo)=>!!story&&(x.proposal?[...story.replies,...story.splits,...(settled?[]:story.jobs)].some(p=>p.id===x.proposal):
-    x.kind==='share'?story.splits.some(p=>p.item.expense===x.expense):x.kind==='owner'&&!settled&&x.activity===story.activity);
+    // Somebody else who drops out later is not part of the story.
+    x.kind==='share'?!settled&&story.splits.some(p=>p.item.expense===x.expense)&&x.people.every(id=>story.replies.some(p=>p.item.person===id)):x.kind==='owner'&&!settled&&x.activity===story.activity);
   const seen=new Set<string>();
   return todo(plan).filter(x=>{
     if(mine(x))return false;
@@ -302,7 +303,7 @@ function longDates(plan:PlanData){
 function Votes({c,all,href}:{c:Case;all:Friend[];href:string}){
   const {plan}=usePlan(),stage=stageOfCase(c),people=asked(plan,c.splits.map(p=>p.item));
   if(!people.length||people.length>6)return <div className="acts"><a className="btn" href={href}>Open the change</a></div>;
-  return <div style={{display:'grid',gap:18,minWidth:'min(340px, 100%)'}}><ul className="rows">{people.map(id=>{
+  return <div style={{display:'grid',gridTemplateColumns:'minmax(0, 1fr)',gap:18,minWidth:'min(340px, 100%)'}}><ul className="rows">{people.map(id=>{
     const p=all.find(x=>x.id===id),vote=answerOf(c,id),bill=c.splits.find(s=>s.item.required.includes(id))!.item,was=bill.before[id]??0;
     return <li className="row" key={id}><Marble tone={p?.tone??'aman'} state={vote===undefined?'asked':vote?'in':'out'} size={34}/><b>{who(plan,id)}</b>
       <span className="push"><b>{vote===undefined?stage==='asked'?'Not asked yet':stage==='waiting'?'Waiting':'Not needed':vote?'Yes':'No'}</b><br/><span className="tiny num">{money(bill.after[id]??0,bill.currency)}{was?', not '+money(was,bill.currency):' for '+bill.title}</span></span></li>;
