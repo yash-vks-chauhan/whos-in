@@ -764,7 +764,8 @@ check:try{
   await page.bringToFront();await page.reload();await visible('Sam has two different replies for Coffee');await click('See the reply');await visible('Two replies conflict.');await click('Resolve conflicting replies');await visible('Attendance resolved');await absent('two different replies');
   await click('Invite someone');await select('dialog label select',sam);
   await click('Revoke links for Sam');await click('Revoke all for Sam');await visible('were revoked');
-  await remote.reload();await guest.visible('This link has ended.');await remote.close();
+  // A tab in the background draws no frames, and the wait for a text counts them.
+  await remote.bringToFront();await remote.reload();await guest.visible('This link has ended.');await remote.close();await page.bringToFront();
   go('restricted example');
   const limited=await makePage(publicOrigin);
   const publicView=controls(limited);
