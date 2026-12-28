@@ -56,14 +56,18 @@ let step='Start',checked=0,lastAction='';
 const violations:string[]=[],browserErrors:string[]=[];
 const go=(stage:string)=>{step=stage;console.log('Checking '+stage)};
 const cleanText=(v:string)=>v.replace(/\s+/g,' ').trim();
-/** Waits for the fonts and for windows that are still moving. */
+/** Waits for the fonts, for a page that is still turning and for windows that are still moving. */
 async function settled(page:Page){
-  await page.evaluate(async()=>{await document.fonts.ready;await Promise.all(document.getAnimations().filter(a=>Number.isFinite(a.effect?.getTiming().iterations)).map(a=>a.finished.catch(()=>{})))});
+  // A click during a page turn lands on the picture of the old page.
+  await page.waitForFunction(()=>!CSS.supports('selector(:active-view-transition)')||!document.documentElement.matches(':active-view-transition'));
+  await page.evaluate(async()=>{await document.fonts.ready;
+    // Seen once after a theme change: the wait never ended. It must not hold the whole check.
+    await Promise.race([Promise.all(document.getAnimations().filter(a=>Number.isFinite(a.effect?.getTiming().iterations)).map(a=>a.finished.catch(()=>{}))),new Promise(done=>setTimeout(done,4000))])});
 }
 async function screen(page:Page,name:string){
   await settled(page);
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Page overflows at '+name);
-  const clipped=await page.evaluate(()=>Array.from(document.querySelectorAll<HTMLElement>('dialog[open],.plan-nav nav,.cover-copy,.panel-title,.impact,.actions,.guest-page')).filter(el=>el.clientWidth>0&&el.scrollWidth>el.clientWidth+2).map(el=>el.className));
+  const clipped=await page.evaluate(()=>Array.from(document.querySelectorAll<HTMLElement>('dialog[open],.plan-nav nav,.cover-copy,.panel-title,.impact,.actions,.fr-head,.fr-do,.fr-code,.fr-sect,.imp-pane,.imp-more,.t-top,.t-tabs')).filter(el=>el.clientWidth>0&&el.scrollWidth>el.clientWidth+2).map(el=>el.className));
   assert.deepEqual(clipped,[],name+' has clipped controls: '+clipped.join(', '));
   if(capture)await page.screenshot({path:join(folder,name+'.png') as `${string}.png`,fullPage:!name.endsWith('-viewport')});
   checked++;
@@ -141,6 +145,14 @@ try{
   const {visible,absent,click,link,theme,fill,row,select,close}=controls(page);
   const resize=(width:number,height:number)=>page.setViewport({width,height});
   const at=(path:string)=>{lastAction='address '+path;return page.waitForFunction(p=>location.pathname+location.hash===p,{},path)};
+  /** Every theme on a computer, and the narrow widths of a phone. */
+  const everywhere=async(name:string)=>{
+    const now=page.viewport()!;
+    await settled(page);
+    for(const color of ['Dark','Sea glass','Light']){await theme(color);await screen(page,name+'-'+color.split(' ')[0]!.toLowerCase());await audit(page,name+' '+color)}
+    for(const width of [390,360,320]){await resize(width,780);await screen(page,name+'-'+width)}
+    await audit(page,name+' on a phone');await resize(now.width,now.height);
+  };
   // The same organizer changes the plan on another device.
   const elsewhere=(operation:string,body:object)=>page.evaluate(async(operation,body)=>{
     const {id,token}=JSON.parse(sessionStorage.getItem('whos-in:organizer')!) as {id:string;token:string};
@@ -189,7 +201,7 @@ try{
   assert.equal(await page.title(),'Plan · Goa weekend · Who’s In?');
   await link('Costs');await at('/costs');await visible('Agreed shares and confirmed payments only');
   await link('Decisions');await at('/decisions');await page.waitForSelector('[aria-label="Filter decisions"]');
-  await link('Ask');await at('/ask');await visible('Who owes what?');await screen(page,'ask-viewport');
+  await link('Ask');await at('/ask');await visible('Who owes what?');await everywhere('ask');
   await page.goBack();await at('/decisions');await page.waitForSelector('[aria-label="Filter decisions"]');
   await page.goBack();await at('/costs');await visible('Agreed shares and confirmed payments only');
   await page.goForward();await at('/decisions');await page.waitForSelector('[aria-label="Filter decisions"]');
@@ -251,27 +263,35 @@ try{
   };
   const vote=async(name:string,accept:boolean)=>{
     await asPerson(name,'finance');
-    await visible('Your agreed shares');await absent('Your RSVPs');
-    await visible('Increase of ₹500');
+    await visible('Your shares now');await absent('Your replies');
+    await visible('Friday hotel, your share');
+    assert.deepEqual(await page.$$eval('.fr-sum s,.fr-sum b',all=>all.map(el=>el.textContent)),['₹1,500','₹2,000']);
     if(accept&&name==='Neha'){
       await resize(390,844);await screen(page,'participant');await audit(page,'participant');
       await resize(320,700);await screen(page,'participant-small-viewport');
       await resize(390,844);
     }
-    await click(accept?'Review increase':'Decline');
-    await click('Get demo code');await click('Use demo code');await click('Verify code');
-    await visible('No decision has been saved yet.');
+    await click('Answer');await visible('First, a code.');
+    if(accept&&name==='Neha'){
+      await fill('.codes input','111111');await visible('This code is wrong or too old.');
+      await page.waitForFunction(()=>document.querySelector<HTMLInputElement>('.codes input')?.value==='');
+      await screen(page,'participant-code-viewport');await audit(page,'participant code');
+    }
+    // The right code leads to the question by itself.
+    await click('Use it');
+    await visible('Is ₹2,000 fine?');await visible('Nothing is saved until you do.');
     if(accept&&name==='Neha'){await screen(page,'verified-viewport');await audit(page,'verified')}
-    await click(accept?'Approve increase':'Decline increase');
-    await visible(accept&&name!=='Rahul'?'Your response is saved.':'Past decisions');
-    if(accept&&name!=='Rahul')await visible('₹1,500');
-    await click('Organizer');await page.waitForSelector('[aria-label="Filter decisions"]');
+    await row(accept?'if all agree':'Stay at ₹1,500');
+    await visible(!accept?'You said no.':name==='Rahul'?'Everyone said yes.':'You said yes to ₹2,000.');
+    await visible(!accept?'The old shares stay. You pay ₹1,500, as before.':name==='Rahul'?'You now pay ₹2,000.':'You still pay ₹1,500 until everyone paying more says yes.');
+    if(accept&&name!=='Priya'){await screen(page,'participant-answered-'+name.toLowerCase());await audit(page,'participant answered')}
+    await link('Back to the organizer');await page.waitForSelector('[aria-label="Filter decisions"]');
   };
   await vote('Neha',true);await visible('Priya, Rahul to respond');
   await resize(1280,940);await vote('Priya',true);await visible('Rahul to respond');
   await vote('Rahul',true);await visible('Applied');
-  await asPerson('Priya','routine');await visible('Your RSVPs');await absent('Your agreed shares');await click('Accept task');await visible('Your tasks');
-  await click('Organizer');await visible('Check-in');await absent('to respond');
+  await asPerson('Priya','routine');await visible('Your replies');await absent('Your shares now');await click('Yes');await visible('What you do');
+  await link('Back to the organizer');await visible('Check-in');await absent('to respond');
   await click('Expenses');await visible('Agreed shares and confirmed payments only');
   await row('Friday hotel');await visible('₹2,000');await absent('₹1,500');
   if(capture)await screen(page,'approved-room-viewport');
@@ -306,38 +326,50 @@ try{
   await click('Withdraw');await visible('Withdraw this payment');await screen(page,'withdraw-viewport');
   await click('Withdraw');await visible('Payment withdrawn.');
   go('Sentry examples');
-  await click('Trace lab');await visible('Raj was counted twice');await screen(page,'traces');await audit(page,'traces');
-  await click('After');await visible('Model answer · Revised');
+  await click('Trace lab');await visible('Raj was counted twice');await visible('2 going, expected 1');await everywhere('tests');
+  await click('After the fix');await visible('Raj has one seat');await absent('expected 1');
   if(capture)await screen(page,'traces-after');
-  await click('Clinic volunteers');await visible('Two clear replies');
-  await click('Reply links');await visible('Same replies, different people');await click('Swapped');await visible('Model calls');
-  await click('Missing');await visible('2 replies awaiting clarification');
-  await click('Hotel split');await click('₹4,500');await visible('required from Organizer');
-  await click('₹4,501');await visible('₹1,500.34');await link('Plan');await at('/plan');
+  await page.click('.t-runs>summary');await visible('Model calls');await visible('Trace ID');
+  await row('Clinic volunteers');await visible('Two clear replies');
+  await row('Reply links');await visible('Same replies, different people');await click('Swapped');await visible('the two people swap too');
+  await click('Missing');await visible('Both replies need a question first.');await page.click('.t-runs>summary');await visible('Two questions');
+  await row('Hotel split');await click('₹4,500');await visible('Nobody has to be asked.');
+  await click('₹4,501');await visible('All three must say yes.');await page.click('.t-runs>summary');await visible('₹1,500.34');await link('Plan');await at('/plan');
   go('fresh demo and locally masked import');
   await click('Workspace settings');await row('Reset Goa example');await click('Reset example');await visible('Review changes');
-  await click('Import chat');await visible('Private preview'.toUpperCase());
-  await screen(page,'import-viewport');await audit(page,'import');
-  await row('Use Aman');await click('Preview locally');await visible('Choose messages');await click('Review privacy');await visible('Masked messages');
+  await click('Import chat');await at('/import');await visible('It is read in this browser first.');
+  assert.equal(await page.title(),'Add a chat · Goa weekend · Who’s In?');
+  await everywhere('import');
+  await click('Use the sample message');await click('Read it in this browser');await visible('1 message, 1 chosen.');
+  await screen(page,'import-messages');await audit(page,'import messages');
+  await click('Continue');await visible('Match a name only when you are sure.');
+  await page.click('.imp-who .wi-drop-btn');await settled(page);await page.click('.imp-who .wi-item:nth-child(2)');
+  await page.waitForFunction(()=>/Aman/.test(document.querySelector<HTMLElement>('.imp-who .wi-drop-btn')!.innerText));
+  await screen(page,'import-people');await audit(page,'import people');
+  await click('Continue');await visible('Nothing goes to the cloud.');
+  assert.equal(await page.$eval('.gate-side.is-out .gate-from',el=>el.textContent),'P1');
   assert.equal(liveCalls,0);
-  await select('dialog .mapping select','aman');
-  if(capture)await screen(page,'privacy-viewport');
-  await page.click('dialog input[type=checkbox]');
+  await everywhere('import-check');
+  assert.equal(await page.$eval('.imp-foot .btn',el=>(el as HTMLButtonElement).disabled),true);
+  await page.click('.imp-foot .tick input');
   if(realLocal)go('on-device Qwen using fictional messages');
   const resultReady=page.waitForResponse(r=>r.url().endsWith('/analyze')&&r.request().method()==='POST',{timeout:realLocal?2_000_000:15_000});
-  await click('Analyze locally');
+  await click('Read this message');
   const reply=await resultReady;
   assert.equal(reply.status(),200);
-  await visible('Review the findings');
+  await visible('One change, from one message.');await visible('Nothing in the plan has changed yet.');
   if(realLocal){
-    await visible('qwen3.5:4b');
+    await page.click('.imp-foot summary');await visible('qwen3.5:4b');
     assert.equal(liveCalls,0);
     console.log('The on-device model completed the private preview.');
   }else assert.equal(liveCalls,2);
-  await visible('Aman · Friday hotel');
-  await page.keyboard.press('Escape');await visible('These findings will be lost');await click('Keep it open');
-  await click('Preview impact');await visible('Review changes');await click('Cancel');await visible('Review the findings');
-  await click('Preview impact');await visible('₹2,000');
+  await visible('Aman, Friday hotel');await visible('Not going');
+  await everywhere('import-found');
+  // A look at another page does not lose the findings.
+  await link('Costs');await at('/costs');await page.goBack();await at('/import');await visible('One change, from one message.');
+  await click('See what it changes');await visible('Review changes');await click('Cancel');await page.waitForSelector('dialog[open]',{hidden:true});
+  await visible('One change, from one message.');
+  await click('See what it changes');await visible('₹2,000');
   go('per-excerpt consent and removal');
   await visible('References only. No message text will be saved.');
   const excerpts='dialog .consent-box input';
@@ -386,13 +418,13 @@ try{
   const guest=controls(remote);
   await remote.setViewport({width:375,height:800});
   await remote.goto(origin+'/invite#'+invite.token);
-  await guest.visible('Your RSVPs');assert.equal(remote.url(),origin+'/invite');
-  await remote.reload();await guest.visible('Your RSVPs');
-  await guest.click('Maybe');await guest.visible('Organizer review');
+  await guest.visible('Your replies');assert.equal(remote.url(),origin+'/invite');
+  await remote.reload();await guest.visible('Your replies');
+  await guest.click('Maybe');await guest.visible('The organizer has something else and will check it with you.');
   await page.bringToFront();await page.reload();await visible('Conflict');await row('Review Sam for Coffee');await click('Resolve conflicting replies');await absent('Conflict');
   await click('Invite');await select('dialog label select',sam);
   await click('Revoke links for Sam');await click('Revoke all for Sam');await visible('were revoked');
-  await remote.reload();await guest.visible('Link unavailable');await remote.close();
+  await remote.reload();await guest.visible('This link has ended.');await remote.close();
   go('restricted example');
   const limited=await makePage(publicOrigin);
   const publicView=controls(limited);

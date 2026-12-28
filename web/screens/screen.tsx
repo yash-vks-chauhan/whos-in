@@ -15,7 +15,7 @@ function ground(root:Element){
  * The outer element of every page. The theme button in a bar changes its look and remembers it.
  * On the sign-in page, which has steps, the light in the glass follows the pointer over the whole page.
  */
-export function Screen({className='',id,step,children}:{className?:string;id?:string;step?:string;children:ReactNode}){
+export function Screen({className='',id,step,mode,children}:{className?:string;id?:string;step?:string;mode?:string;children:ReactNode}){
   const ref=useRef<HTMLDivElement>(null);
   const [look]=useState(saved);
   useLayoutEffect(()=>ground(ref.current!),[]);
@@ -24,7 +24,7 @@ export function Screen({className='',id,step,children}:{className?:string;id?:st
     watch.observe(ref.current!,{attributes:true,attributeFilter:['data-theme']});
     return()=>watch.disconnect();
   },[]);
-  return <div ref={ref} className={('app '+className).trim()} id={id} data-theme={look} data-step={step} data-stage={step&&''} tabIndex={-1}>{children}</div>;
+  return <div ref={ref} className={('app '+className).trim()} id={id} data-theme={look} data-step={step} data-mode={mode} data-stage={(step??mode)&&''} tabIndex={-1}>{children}</div>;
 }
 export const Skip=()=><a className="skip" href="#content">Skip to the content</a>;
 

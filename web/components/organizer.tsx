@@ -1,4 +1,4 @@
-import { lazy,Suspense,useEffect,useRef,useState } from 'react';
+import { useEffect,useRef,useState } from 'react';
 import { Activity,ArrowRight,ArrowUpFromLine,Bell,CalendarDays,ChevronDown,ChevronRight,CircleCheck,CircleX,ClipboardCheck,Clock3,Coins,History,LayoutGrid,MapPin,MessageCircle,MessagesSquare,ShieldCheck,Sparkles,UserPlus,Users,Wallet,type LucideIcon } from 'lucide-react';
 import { dates,money,pending,people,planURL,schedule,statuses,todo,type Simulation,type Todo } from '../api.js';
 import { Avatar,AvatarGroup,Button,Caption,DialogTitle,Empty,ErrorLine,IconButton,Loading,Message,PanelTitle,RowLink,Tag,sections,useKeptFocus,usePlan,useResource } from '../ui.js';
@@ -9,7 +9,6 @@ import { ActivityDetails,Assign,Attendance,Itinerary,Member,People,Tasks } from 
 import { PlanHistory,Planner } from './assistant.js';
 import { Spans } from './traces.js';
 
-const ImportFlow=lazy(()=>import('./imports.js'));
 const hotelChanges=[{kind:'attendance' as const,person:'aman',activity:'fri',after:'cancelled' as const}];
 function reviewHotel(text:string){
   return <Review changes={hotelChanges} reason="Aman will join on Saturday instead of Friday." sourceText={'Aman · “'+text+'”'} hotel proof={[{app:'whatsapp',ref:'sample_goa_r3',batch:'sample_goa'}]}/>;
@@ -118,7 +117,7 @@ export function Organizer(){
     if(visited&&document.activeElement===document.body)page.current?.focus({preventScroll:true});
     visited=true;
   },[]);
-  const {plan,section,visit,show,config,sample,canReviewSample,trace,hotel,intent,settled}=usePlan();
+  const {plan,section,visit,show,config,sample,canReviewSample,trace,importChat,hotel,intent,settled}=usePlan();
   const everyone=people(plan);
   const activities=schedule(plan);
   const place=activities.find(a=>a.destination)?.destination;
@@ -129,14 +128,12 @@ export function Organizer(){
   // Pending decisions have a list of their own next to these.
   const open=items.filter(x=>x.kind!=='approval');
   const openHistory=()=>show(<PlanHistory/>,{drawer:true});
-  const openImport=()=>config.mode==='public'?show(<HotelSource/>,{drawer:true}):
-    show(<Suspense fallback={<Loading label="Opening the importer…"/>}><ImportFlow/></Suspense>,{wide:true});
-  // A link such as "Add a chat" leads here and opens its window.
+  const openImport=()=>config.mode==='public'?show(<HotelSource/>,{drawer:true}):importChat();
+  // The link to the change leads here and opens its window.
   useEffect(()=>{
     if(!intent)return;
     settled();
-    if(intent==='import')openImport();
-    else if(canReviewSample&&hotel)show(reviewHotel(hotel.messages.find(m=>m.id==='r3')!.text),{wide:true});
+    if(canReviewSample&&hotel)show(reviewHotel(hotel.messages.find(m=>m.id==='r3')!.text),{wide:true});
     else visit('Decisions');
   },[intent]);
   return <>

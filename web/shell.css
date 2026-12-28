@@ -22,10 +22,79 @@ body{margin:0}
 .late{margin-block:48px;color:var(--mute);animation:late .3s .5s both}
 @keyframes late{from{opacity:0}}
 
+/* The tests page: what the recorded runs hold beyond the design's table. */
+.t-wait{min-height:640px}
+.t-runs .tiny{margin-block:14px}
+.t-more summary{min-height:52px}
+.src[open] .src:not([open]) summary svg{transform:none}
+.t-more .rows{padding:0}.t-more .row{min-height:52px;font-size:16px}.t-line{padding:12px 0;font-size:16px}.t-line p{margin:4px 0 0;color:var(--text)}
+.t-more .btn{margin-bottom:18px}
+.t-own{display:grid;grid-template-columns:auto minmax(0,220px) auto;align-items:center;justify-content:start;gap:12px 20px;margin-block:18px}
+@media (max-width:760px){.t-own{grid-template-columns:minmax(0,1fr)}}
+
+/* The ask page: an answer in many words, and more people than the table can hold. */
+.ask-a.is-long{font-size:clamp(24px,2.300vw,34px);line-height:1.2;letter-spacing:-.034em;overflow-wrap:anywhere;text-wrap:pretty}
+.ask[data-mode="plain"] .ask-words{max-width:50%;flex:0 1 auto;min-height:0;overflow:auto;pointer-events:auto}
+.ask[data-mode="plain"] .ask-scene{position:absolute;right:0;top:88px;bottom:128px;width:50%}
+.ask-rows{margin-top:22px}.ask-rows .row{min-height:60px}.ask-rows .push{display:grid;font-size:17px}.ask-rows small{color:var(--mute);font-size:15px}
+.ask-from ul{max-height:min(56vh,520px);overflow:auto}.ask-from b,.ask-from a span,.ask-q,.ask-a{overflow-wrap:anywhere}
+.ask-next .btn{flex:none}
+@media (max-width:760px){
+.ask[data-mode="plain"] .ask-words{max-width:none;max-height:72%}.ask[data-mode="plain"] .ask-scene{position:static;width:auto}
+.ask-a.is-long{font-size:21px}
+.ask[data-mode="whatif"] .ask-next .btn+.btn{width:auto;min-height:48px;padding:0}
+}
+
+/* Adding a chat: more than one message, and the tools for a long chat. */
+.imp-more{max-width:860px;margin:40px auto 0;display:grid;gap:34px}.imp-more>.src+.src,.imp-more .imp-note+.imp-note{margin-top:0}.imp-more:empty{display:none}.imp-more .h2{margin-bottom:14px}
+.imp-more .acts{padding:4px 0 14px}.imp-how{padding:4px 0 14px}.imp-note{padding:8px 0 14px}.imp-note p{margin:0 0 4px;overflow-wrap:anywhere}
+.imp-field{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 20px;min-height:64px}.imp-field>span:first-child{flex:1 1 240px;min-width:0;overflow-wrap:anywhere;font-weight:500}
+.imp-shot{padding:12px 0}.imp-shot input{font-weight:400;font-size:16px;max-width:100%}
+.imp .wi-pick{max-width:100%}.imp .wi-pick .wi-list{max-height:min(46vh,420px);overflow:auto}.imp .wi-pick>.wi-drop-btn>span:first-child{overflow:hidden;text-overflow:ellipsis}
+.imp-tools{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:14px;padding-bottom:14px}.imp-tools .wi-drop-btn{min-height:56px}
+.imp-line.is-many .imp-msg{padding:10px 0}.imp-line.is-many .bubble{padding:12px 18px 14px;border-radius:22px 22px 22px 8px;font-size:18px;letter-spacing:-.015em;font-weight:500;gap:2px}.imp-line.is-many .bubble small{font-size:15px}.imp-line.is-found .bubble{box-shadow:0 0 0 2px var(--ink)}
+.imp-msg .bubble{min-width:0;max-width:100%;overflow-wrap:anywhere}.imp-msg .tick input:disabled{opacity:.35;cursor:default}
+.imp-fixes{padding:0 0 10px 52px}.imp-fix{display:grid;gap:14px;margin:14px 0;padding:22px;border-radius:28px;box-shadow:inset 0 0 0 1px var(--line)}
+.imp-pages{display:flex;align-items:center;justify-content:center;gap:10px 22px;flex-wrap:wrap;padding-top:18px}
+.imp-who.is-many{padding:14px 0}.imp-who p{min-width:0;overflow-wrap:anywhere}.imp-who.is-many .h2{font-size:21px}
+.imp-kinds a{color:var(--ink)}
+.gate-words,.imp-shift,.say-mini span{overflow-wrap:anywhere}
+.gate.is-many{align-items:start;grid-template-rows:auto;gap:0}.gate.is-many .gate-pane{grid-column:2;grid-row:1/span var(--rows);align-self:stretch;place-items:start center}.gate.is-many .gate-pane button{position:sticky;top:42vh;margin:14px 0}
+.gate-top{grid-column:1;grid-row:1;margin:0;padding:18px 0 8px;font-weight:500}.gate-one{grid-column:1;grid-row:var(--row);padding:12px 32px 14px 0;min-width:0}.gate-top.is-out,.gate-one.is-out{grid-column:3;padding-left:44px;padding-right:0}.gate-one.is-out{overflow:hidden}
+.gate-one .gate-from{margin-bottom:4px;font-size:16px}.gate-one .gate-words{font-size:19px;line-height:1.35;letter-spacing:-.02em}
+.imp-read>div:last-child{position:relative}.imp-stop{position:absolute;inset:calc(100% + 14px) auto auto 0}
+.imp-found.is-many .imp-shift>span:last-child{font-size:clamp(24px,2.600vw,34px)}.imp-found.is-many .imp-one+.imp-one{padding-top:18px;border-top:1px solid var(--line)}.imp-one{display:grid;gap:14px}.imp-found:not(.is-many) .imp-one{gap:22px}
+@media (max-width:760px){
+.imp-fixes{padding-left:44px}.imp-who.is-many p{text-align:center}.imp-tools{grid-template-columns:minmax(0,1fr)}.imp-line.is-many .bubble{font-size:17px}
+.gate.is-many{display:block}.gate-top.is-out,.gate-one.is-out{padding-left:0}.gate-one{padding-right:0}.gate.is-many .gate-pane{height:60px;place-items:center;margin-block:12px}.gate.is-many .gate-pane button{position:static;margin:0}
+.imp-foot:has(.tick) .acts{gap:8px 24px}.imp-stop{inset-inline:0;width:fit-content;margin-inline:auto}
+}
+
+/* A friend's own link: what it holds beyond the design's one question. */
+.fr-me b,.fr-brand b{overflow:hidden;max-width:46vw;text-overflow:ellipsis;white-space:nowrap}.fr-me b{font-weight:500;max-width:34vw}
+.fr-head,.fr-main h2,.fr-main dt,.fr-plan b,.fr-main .sub1{min-width:0;overflow-wrap:anywhere}
+.friend .seg.is-none::before{opacity:0}.friend main a{color:var(--ink)}
+.fr-main .fr-sect.is-first{padding-top:0}.friend .fr-replies p:empty{display:block}
+.page.friend>main{min-height:calc(100vh - 72px)}@supports (height:100svh){.page.friend>main{min-height:calc(100svh - 72px)}}
+.friend:has(>.fr-more){grid-template-rows:auto auto auto}.friend:has(>.fr-more)>main{padding-bottom:36px}
+.fr-more{width:100%;max-width:470px;margin-inline:auto;padding:0 22px 64px;display:grid;gap:42px;align-items:start}.fr-more .fr-sect{padding-top:0;min-width:0}.fr-more h2,.fr-more p,.fr-more span{overflow-wrap:anywhere}
+.fr-form{display:grid;gap:12px;justify-items:start;padding-top:12px}.fr-form .lab{width:100%}
+.fr-more .src p{margin:0 0 12px}.fr-more .src .btn{margin-bottom:18px}.fr-more .src .tiny{padding-block:4px}
+.fr-ask+.fr-ask{padding-top:34px}.fr-ask .sub1{margin-bottom:16px}.fr-ask .acts{gap:8px}.fr-wrong{margin-top:10px!important}
+.fr-dl dt small{display:block;color:var(--mute);font-size:15px;font-weight:400;line-height:1.4}
+.fr-acts{display:flex;flex-wrap:wrap;gap:8px 24px;align-items:center;justify-content:center}
+.bd.is-solo .bd-in[data-n] :is(.bd-name,.bd-price){grid-column:1/-1;grid-row:1;max-width:56%}.bd.is-solo .bd-in[data-n] .bd-price{justify-self:end;max-width:42%}
+@media (min-width:920px){
+.friend .fr-main>.fr-sect.is-first{grid-row:1/span 2;padding-top:0}
+.friend .fr-main>.fr-sect[aria-labelledby="asked"]{grid-row:4}
+.page.friend>main,.friend:has(>.fr-more)>main{min-height:calc(100vh - 160px);padding-bottom:110px}
+.fr-more{max-width:1240px;padding:0 clamp(20px,5.200vw,76px) 110px;grid-template-columns:minmax(0,1fr) minmax(0,480px);gap:56px clamp(48px,8vw,130px)}
+}
+
 /* The inside of the screens that still have their first look. */
 .old{min-width:0;background:var(--paper);letter-spacing:normal}
 .app.page>main>.old{flex:1}
-.app.page>main{display:flex;flex-direction:column}
+.app.page>main:has(>.old){display:flex;flex-direction:column}
 /* Their paper also covers the room the page keeps free at its end. */
 .app.page>main>.old{--end:88px;margin-bottom:calc(-1*var(--end));padding-bottom:var(--end)}
 @media (max-width:760px){.app.page>main>.old{--end:calc(136px + env(safe-area-inset-bottom))}}

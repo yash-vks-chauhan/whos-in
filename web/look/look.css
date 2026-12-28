@@ -743,7 +743,7 @@ button.ag-in{pointer-events:auto;margin:0;padding:0;border:0;background:none;col
 .ag-in:not(:has(b)) .ag-who{font-size:26px;color:var(--ink);font-weight:600;letter-spacing:-.035em}.ag-in:not(:has(b)) small{font-size:16.5px;color:var(--text)}
 .ag-x{position:absolute;color:var(--mute);animation:ag-x var(--panel) .7s both}.is-still .ag-x{animation:none}@keyframes ag-x{from{opacity:0}}
 .ag-x.is-sign{transform:translate(-50%,-50%);font-size:46px;font-weight:500;line-height:1;letter-spacing:-.04em}.ag-x.is-line{height:1.5px!important;background:var(--edge)}.ag-x.is-wall{width:1.5px!important;background:linear-gradient(transparent,var(--edge) 14%,var(--edge) 86%,transparent)}
-.ag-name{position:absolute;left:0;top:0;z-index:3;padding:9px 16px 10px;border-radius:20px;background:var(--ink);color:var(--bg);font-size:16px;font-weight:600;letter-spacing:-.015em;white-space:nowrap;opacity:0;pointer-events:none;transition:opacity var(--fast)}.ag-name.is-on{opacity:1}.ag-name.is-away::after{content:" skips Friday"}
+.ag-name{position:absolute;left:0;top:0;z-index:3;padding:9px 16px 10px;border-radius:20px;background:var(--ink);color:var(--bg);font-size:16px;font-weight:600;letter-spacing:-.015em;white-space:nowrap;opacity:0;pointer-events:none;transition:opacity var(--fast)}.ag-name.is-on{opacity:1}.ag-name.is-away::after{content:attr(data-gone)}
 /* the dock on a wide page: the question, and three you could ask */
 .wi-dock.is-ask{position:absolute;z-index:10;left:0;right:0;bottom:36px}.wi-dock-in{display:flex;align-items:center;gap:34px}
 .wi-dock-more,.wi-dock-nav{display:none}

@@ -4,15 +4,15 @@ import { accountAside,dismissedExample,errorText,forgetInvite,planURL,readOrgani
 import { Button,Context,ErrorLine,Toast,type Section,type Workspace } from './ui.js';
 import { Boundary,goTo,useDialogs } from './windows.js';
 import { Organizer } from './components/organizer.js';
-import { Participant } from './components/participant.js';
-import { TraceLab } from './components/traces.js';
 import { CreatePlan } from './components/manage.js';
-import { Planner } from './components/assistant.js';
 import { followLinks,isTrip,keepPlaces,parse,placeOf,rememberPlace,sectionPath,turn,type Route } from './route.js';
 import { barTrip,isGoa,load,loadHotel,type Ready } from './trip.js';
+import { Ask } from './screens/ask.js';
+import { Friend } from './screens/friend.js';
 import { Landing } from './screens/landing.js';
 import { Notice,PlainBar,Screen,TripScreen } from './screens/screen.js';
 import { SignIn } from './screens/signin.js';
+import { Tests,TestsFoot } from './screens/tests.js';
 import './look/font.css';
 import './look/look.css';
 import './style.css';
@@ -24,7 +24,10 @@ keepPlaces();
 const mount=document.getElementById('root')!;
 const start=parse(location.href)??parse('/')!;
 type Told={title:string;text?:string};
-const names={home:'',signin:'Sign in',tests:'How it was tested',invite:'Your invitation',plan:'Plan',costs:'Costs',decisions:'Decisions',ask:'Ask'} as const;
+const names={home:'',signin:'Sign in',tests:'How it was tested',invite:'Your invitation',plan:'Plan',costs:'Costs',decisions:'Decisions',ask:'Ask',import:'Add a chat'} as const;
+/** The chat reader is large, so it is loaded before its page opens and not earlier. */
+let ImportPage:typeof import('./screens/import.js').Import|undefined;
+const loadImport=async()=>{ImportPage??=(await import('./screens/import.js')).Import};
 
 function App(){
   const [config,setConfig]=useState<WebMode>();
@@ -94,7 +97,7 @@ function App(){
     }else if(isTrip(to.page)||to.page==='tests'&&now.current.session&&!now.current.data){
       const slow=setTimeout(()=>tell({title:'Opening the trip…'}),900);
       try{
-        const found=await prepare(!!to.sample);
+        const [found]=await Promise.all([prepare(!!to.sample),to.page==='import'&&loadImport()]);
         if(found==='signin')to=to.page==='tests'?to:parse('/signin')!;else trip=found;
       }catch(e){
         if(visit!==visits.current)return;
@@ -250,11 +253,11 @@ function App(){
     <div className="hero-acts"><button type="button" className="btn" onClick={retry}>Try again</button><a className="btn plain" href="/">Go to the start</a></div></div>);
 
   if(failedConfig&&route.page!=='home')return failed(failedConfig,()=>location.reload());
-  if(guest!==undefined)return <Screen><div className="old whole">{config?<Participant key={guest} token={guest} embedded={!!session&&trying.current} config={config} leave={()=>{
+  if(guest!==undefined)return <Friend key={'friend'+guest} token={guest} embedded={!!session&&trying.current} after={after} leave={()=>{
     if(session&&history.state?.guest)history.back();
     else if(session&&trying.current)turn(()=>setGuest(undefined));
     else{forgetInvite();location.replace('/')}
-  }}/>:null}</div></Screen>;
+  }}/>;
   if(route.page==='home')return <Landing key="home" after={after}/>;
   if(!config||!ready)return plain(route.page!=='signin'&&<p className="wrap late" role="status">Opening the trip…</p>);
   if(route.page==='signin')return <SignIn key="signin" config={config} enter={keep} after={after}
@@ -270,24 +273,28 @@ function App(){
       (p.item.kind==='attendance'&&p.item.person==='aman'&&p.item.activity==='fri')||
       (p.item.kind==='split'&&p.item.expense==='room'&&p.state==='pending')));
   const bar=plan&&barTrip(plan,hotel,canReviewSample,dismissed===plan.id);
-  if(route.page==='tests')return <TripScreen key={'tests'+serial} tab="Tests" {...bar} after={after}><div className="old"><TraceLab/></div></TripScreen>;
+  if(route.page==='tests')return <TripScreen key={'tests'+serial} tab="Tests" {...bar} after={<><TestsFoot/>{after}</>}><Tests/></TripScreen>;
   if(!session||!data||!plan||!bar){
     if(loadError||!session)return failed(loadError||'The trip could not be loaded.',()=>void open(location.href,{first:true}));
     return plain(<div className="old"><div className="welcome"><div className="card col"><CreatePlan standaloneSession={session} finish={id=>void changePlan(id)}/><Button tone="plain" onClick={logout}>Sign out</Button></div></div></div>);
   }
   const workspace:Workspace={
     config,data,plan,session,section:route.section,visit,query,write,refresh,show,close,back,notify,asGuest,
-    changePlan:id=>void changePlan(id),logout,trace:()=>{close();void open('/tests')},hotel:isSample?hotel:undefined,
+    changePlan:id=>void changePlan(id),logout,trace:()=>{close();void open('/tests')},importChat:()=>{close();void open('/import')},hotel:isSample?hotel:undefined,
     sample:canReviewSample&&dismissed!==plan.id,canReviewSample,
     dismissSample:()=>{rememberDismissal(plan.id);setDismissed(plan.id);notify('Dismissed. You can reopen it from Updates.')},
     intent:route.intent,settled:()=>setRoute(r=>({...r,intent:undefined})),
   };
   const message=toast&&<Toast message={toast} close={()=>notify('')}/>;
   const tab=({plan:'Plan',costs:'Costs',decisions:'Decisions',ask:'Ask'} as const)[route.page as 'plan'];
+  const over=<>{after}<div className="old">{windows.view(message)}{!windows.open&&message}</div></>;
+  const late=<>{over}{loadError&&!told&&<Notice title="This may be out of date" text={loadError} close={()=>setLoadError('')}/>}</>;
+  if(route.page==='ask')return <Context.Provider value={workspace}><Ask key={'ask'+plan.id} {...bar} after={late}/></Context.Provider>;
+  if(route.page==='import'&&ImportPage)return <Context.Provider value={workspace}><ImportPage key={'import'+plan.id} {...bar} after={late}/></Context.Provider>;
   return <Context.Provider value={workspace}>
-    <TripScreen key={route.page+plan.id} tab={tab} {...bar} after={<>{after}<div className="old">{windows.view(message)}{!windows.open&&message}</div></>}>
+    <TripScreen key={route.page+plan.id} tab={tab} {...bar} after={over}>
       <div className="old">{loadError&&<ErrorLine message={loadError} retry={refresh}/>}
-        {route.page==='ask'?<div className="shell"><Planner/></div>:<Organizer/>}</div>
+        <Organizer/></div>
     </TripScreen>
   </Context.Provider>;
 }
