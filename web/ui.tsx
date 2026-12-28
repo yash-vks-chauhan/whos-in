@@ -12,10 +12,13 @@ export type Workspace={
   close:()=>void;
   /** Closes only this window. A window that was kept below comes back. */
   back:()=>void;
-  visit:(section:Section)=>void; changePlan:(id:string)=>void;
+  /** `stay` keeps the page that is open, for the sample that starts again. */
+  visit:(section:Section)=>void; changePlan:(id:string,stay?:boolean)=>void;
   refresh:()=>Promise<void>; notify:(message:string)=>void; logout:()=>void;
+  /** The short message of the design, with a title and a line below it. */
+  say:(title:string,text?:string)=>void;
   /** What a link such as "Add a chat" wants to open on the plan. Call `settled` once it is open. */
-  intent?:'change'|'import'; settled:()=>void;
+  intent?:'import'; settled:()=>void;
   asGuest:(token:string)=>void; trace:()=>void; dismissSample:()=>void;sample:boolean;canReviewSample:boolean;
   query:<T>(path:string,body?:unknown,signal?:AbortSignal)=>Promise<T>;
   write:<T=Record<string,unknown>>(path:string,body?:unknown,method?:Method)=>Promise<T>;
@@ -29,7 +32,7 @@ export function usePlan():Workspace{
   // Work that ends after its window was closed must not touch the window that is open now.
   return {...value,show:layer.show,close:layer.close,back:layer.back,
     visit:section=>{if(layer.open())value.visit(section)},
-    changePlan:id=>{if(layer.open())value.changePlan(id)}};
+    changePlan:(id,stay)=>{if(layer.open())value.changePlan(id,stay)}};
 }
 
 /**

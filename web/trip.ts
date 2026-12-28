@@ -1,4 +1,5 @@
 import { dates,people,planURL,request,todo,type Hotel,type Plan,type Session,type Snapshot,type Trip } from './api.js';
+import { stageOfCase,storyOf } from './cases.js';
 import type { BarTrip,Stage } from './look/index.js';
 
 export type Ready={session:Session;data:Snapshot;hotel?:Hotel};
@@ -33,12 +34,8 @@ export function toned(names:string[]){
 /** Where Aman's change stands. Nothing is said about it when the plan took another way. */
 function stageOf(plan:Plan,open:boolean,dismissed:boolean):Stage|undefined{
   if(open)return dismissed?'dismissed':'review';
-  const latest=plan.proposals.filter(p=>p.state!=='stale'&&(p.item.kind==='split'&&p.item.expense==='room'||
-    p.item.kind==='attendance'&&p.item.person==='aman'&&p.item.activity==='fri'));
-  const split=latest.findLast(p=>p.item.kind==='split');
-  if(split?.state==='declined')return 'declined';
-  if(split?.state==='applied')return 'agreed';
-  if(latest.some(p=>p.state==='pending'))return 'waiting';
+  const story=storyOf(plan),stage=story&&stageOfCase(story);
+  return stage==='expired'?undefined:stage;
 }
 /** The chat with the first answer to a question directly below it. Everything else keeps its place. */
 function answered(messages:Hotel['messages']){

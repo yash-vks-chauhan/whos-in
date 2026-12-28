@@ -2,7 +2,7 @@ import { flushSync } from 'react-dom';
 import { sections,type Section } from './ui.js';
 
 /** The pages that show a trip, and the ones that work without one. */
-export type TripPage='plan'|'costs'|'decisions'|'ask';
+export type TripPage='plan'|'change'|'costs'|'decisions'|'ask';
 export type Page='home'|'signin'|'tests'|'invite'|TripPage;
 export type Route={
   page:Page;
@@ -12,11 +12,11 @@ export type Route={
   /** The visitor asked for the sample trip and not for their own. */
   sample?:boolean;
   /** What opens on top of the plan. */
-  intent?:'change'|'import';
+  intent?:'import';
 };
 export const sectionPath:Record<Section,string>={Overview:'/plan',Itinerary:'/plan#itinerary',People:'/plan#people',Expenses:'/costs',Decisions:'/decisions'};
 const onPlan:Section[]=['Overview','Itinerary','People'];
-export const isTrip=(page:Page):page is TripPage=>['plan','costs','decisions','ask'].includes(page);
+export const isTrip=(page:Page):page is TripPage=>['plan','change','costs','decisions','ask'].includes(page);
 
 /** Reads an address of this site. Addresses of the first version, such as "/#people", still lead to their page. */
 export function parse(url:string):Route|undefined{
@@ -35,7 +35,8 @@ export function parse(url:string):Route|undefined{
       const section=onPlan.find(s=>'#'+s.toLowerCase()===hash)??'Overview';
       return {page:'plan',path:sectionPath[section],section};
     }
-    case '/change':return {...plain('plan'),intent:'change'};
+    // The part after "#" names the change. Without it the page shows the newest one.
+    case '/change':return plain('change','/change'+hash);
     case '/import':return {...plain('plan'),intent:'import'};
     case '/costs':return {...plain('costs'),section:'Expenses'};
     case '/decisions':return {...plain('decisions'),section:'Decisions'};

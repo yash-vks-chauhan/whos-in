@@ -13,7 +13,7 @@ function ground(root:Element){
 
 /**
  * The outer element of every page. The theme button in a bar changes its look and remembers it.
- * On the sign-in page, which has steps, the light in the glass follows the pointer over the whole page.
+ * On sign-in, which has steps, and on the pages of a trip, the light in the glass follows the pointer over the whole page.
  */
 export function Screen({className='',id,step,children}:{className?:string;id?:string;step?:string;children:ReactNode}){
   const ref=useRef<HTMLDivElement>(null);
@@ -24,7 +24,7 @@ export function Screen({className='',id,step,children}:{className?:string;id?:st
     watch.observe(ref.current!,{attributes:true,attributeFilter:['data-theme']});
     return()=>watch.disconnect();
   },[]);
-  return <div ref={ref} className={('app '+className).trim()} id={id} data-theme={look} data-step={step} data-stage={step&&''} tabIndex={-1}>{children}</div>;
+  return <div ref={ref} className={('app '+className).trim()} id={id} data-theme={look} data-step={step} data-stage={step||className.startsWith('page')?'':undefined} tabIndex={-1}>{children}</div>;
 }
 export const Skip=()=><a className="skip" href="#content">Skip to the content</a>;
 
@@ -36,11 +36,11 @@ export function PlainBar(){
 }
 
 /** A page about one trip: the bar above, the page, and the tabs at the bottom of a phone. */
-export function TripScreen({tab,trip,stage,children,after}:{tab:Tab;trip?:BarTrip;stage?:Stage;children:ReactNode;after?:ReactNode}){
+export function TripScreen({tab,trip,stage,wrap,children,after}:{tab:Tab;trip?:BarTrip;stage?:Stage;wrap?:boolean;children:ReactNode;after?:ReactNode}){
   const tabs=['Plan','Costs','Decisions','Ask'].includes(tab);
   return <Screen className="page"><Skip/>
     <header className="wi-top stick app-top"><div className="wrap"><WhosIn.AppBar page={tab} stage={stage} trip={trip}/></div></header>
-    <main id="content" tabIndex={-1}>{children}</main>
+    <main id="content" tabIndex={-1} className={wrap?'wrap':undefined}>{children}</main>
     {tabs&&<WhosIn.Tabs page={tab} name={trip?.title}/>}{after}
   </Screen>;
 }
@@ -48,5 +48,5 @@ export function TripScreen({tab,trip,stage,children,after}:{tab:Tab;trip?:BarTri
 /** The short message of the design. It closes itself after six seconds. */
 export function Notice({title,text,close}:{title:string;text?:string;close:()=>void}){
   useEffect(()=>{const id=setTimeout(close,6000);return()=>clearTimeout(id)},[title,text]);
-  return <div className="toast" role="status"><p><b>{title}</b>{text&&<span>{text}</span>}</p><button type="button" onClick={close}>Close</button></div>;
+  return <div className="toast" role="status"><p><b><span>{title}</span></b>{text&&<span>{text}</span>}</p><button type="button" onClick={close}>Close</button></div>;
 }

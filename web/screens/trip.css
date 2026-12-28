@@ -1,0 +1,97 @@
+/* Plan, Change, Costs and Decisions: what a real trip needs on top of the design's stylesheet. */
+.trouble{margin-block:12px 0;color:var(--text)}
+.chg-h1,.page-head .h1,.dec-head .h2,.do .h2,.bill-name,.name-btn b,.need>span:first-child{overflow-wrap:anywhere}
+.page-head>div:first-child{min-width:0}
+
+/* A trip can have more or fewer than three plans on one board. */
+.table-top.is-rows{height:calc((clamp(600px,48vw,730px) - 44px)*var(--r)/3 + 44px)}
+@media (max-width:760px){.table-top.is-rows{height:calc(760px*var(--r)/3)}}
+.bd-who b,.bd-name b{overflow-wrap:anywhere}
+.slim-plan ul.is-many{grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:8px 0}.slim-plan li>span{max-width:100%;overflow-wrap:anywhere;text-align:center}
+.needs{margin-top:22px}.need{padding-block:8px;flex-wrap:wrap}.need>span:first-child{flex:1 1 260px}
+.sub1+.needs{margin-top:16px}
+.pop-more{gap:0 20px;margin-top:8px}.pop-more:empty{display:none}
+.plan-more{padding-top:14px;gap:4px 28px}
+.is-miss{color:var(--ink);font-weight:600}
+
+/* Many people do not fit on one tray. */
+.chg-stage.is-crowd{height:auto;margin:0;padding-bottom:68px}.chg-stage.is-crowd .chg-seg{left:0}
+.crowd-top{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px;margin:0 0 18px;font-size:clamp(19px,1.7vw,24px);letter-spacing:-.03em}.crowd-top b{font-weight:600}.crowd-top .num{margin-left:auto}
+.crowd ul{display:grid;grid-template-columns:repeat(auto-fill,minmax(84px,1fr));gap:12px 4px;margin:0;padding:0;list-style:none}.crowd li{display:grid;justify-items:center;gap:4px;font-size:15px;text-align:center;overflow-wrap:anywhere}.crowd .cell{cursor:inherit}.crowd button.cell{cursor:pointer}
+
+.code-name{padding-top:28px}
+.bill-open{padding:0;border:0;background:none;color:inherit;text-align:left;cursor:pointer}.bill-open:hover{text-decoration:underline;text-underline-offset:5px;text-decoration-thickness:1.5px}
+.bill-who{flex-wrap:wrap;align-items:center}
+.payers.is-many{grid-template-columns:repeat(auto-fill,minmax(92px,1fr));max-height:236px;overflow:auto;padding:3px;margin:-3px}.payers .choice>span:last-child{max-width:100%;overflow-wrap:anywhere}
+.bill-more{justify-self:start;margin-top:-8px}
+.paid .push .acts{justify-content:flex-end;gap:0 18px}.paid .push>span:first-child{color:var(--mute);font-size:15px}
+.pay-acts{padding-top:10px}
+@media (max-width:760px){.paid:has(.acts){flex-wrap:wrap;padding-block:12px}.paid:has(.acts)>span:nth-child(2){flex:1}.paid:has(.acts) .push{width:100%;text-align:left}.paid .push .acts{justify-content:flex-start}}
+/* The form can be taller than what is left of the screen below its button. */
+.wi-pop.is-bill .wi-pick .wi-pop{max-height:260px;overflow:auto}
+
+/* The windows for editing keep their parts, in the colours, type and shapes of the design. */
+.old.win{
+  --ink:inherit;--line:inherit;--ink2:var(--text);--muted:var(--mute);--paper:var(--card);--sub:var(--soft);
+  --accent:var(--ink);--accentHover:var(--ink);--coral:var(--ink);--peach:var(--soft);--green:var(--ink);--emerald:var(--soft);
+  --radius:22px;--shadow:0 1px 3px rgba(0,0,0,.12);--display:Figtree,system-ui,-apple-system,sans-serif;--base:var(--display);
+  --bad:#b3261e;background:none;font-size:16px;letter-spacing:-.01em
+}
+[data-theme="dark"] .old.win{--bad:#ff9d8c}
+.win dialog{border:0;border-radius:30px;background:var(--card);color:var(--ink);box-shadow:var(--lift)}
+.win dialog.sheet{border-radius:30px 0 0 30px}
+.win dialog::backdrop{background:rgba(8,10,14,.44);opacity:1}
+.win :is(h1,h2,h3,h4){font-weight:600;letter-spacing:-.035em}
+.win :is(strong,b,label,summary,.caption b){font-weight:600}
+.win .modal-x,.win .icon-btn{background:var(--soft);color:var(--ink)}
+.win .icon-btn:hover:not(:disabled),.win .btn.plain:hover:not(:disabled){background:var(--line);color:var(--ink)}
+.win .btn{min-height:48px;padding:10px 22px;border-radius:999px;font-size:16px;font-weight:600;letter-spacing:-.015em;box-shadow:none}
+.win a.btn{text-decoration:none}
+.win .btn.sm{min-height:44px;padding:8px 16px;border-radius:999px;font-size:15px}
+.win .btn:is(.primary,.ink,.danger){background:var(--ink);color:var(--card);box-shadow:none}
+.win .btn:is(.primary,.ink,.danger):hover:not(:disabled){background:var(--ink);box-shadow:0 10px 24px -10px color-mix(in srgb,var(--ink) 60%,transparent)}
+.win .btn:is(.outline,.soft,.subtle),.win .btn:is(.outline,.soft,.subtle):hover:not(:disabled){border-color:transparent;background:var(--soft);color:var(--ink);box-shadow:none}
+.win .btn.outline:hover:not(:disabled){background:var(--line)}
+.win .btn.plain{padding-inline:12px;color:var(--ink)}
+.win :is(button,a,summary):focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+.win :is(input:not([type=checkbox],[type=radio],[type=search]),select,textarea){min-height:52px;padding:12px 16px;border:0;border-radius:16px;background-color:var(--soft);color:var(--ink);font-size:16px;font-weight:400}
+.win input[type=search]{background:none;color:var(--ink)}
+.win select{padding-right:40px}
+.win select.compact-select{min-height:44px;padding:9px 38px 9px 14px;border-radius:14px;background-color:var(--soft);font-size:15px}
+.win :is(input:not([type=checkbox],[type=radio],[type=search]),select,textarea):focus-visible{background-color:var(--card);box-shadow:inset 0 0 0 2px var(--ink)}
+.win :is(select,input):disabled{background-color:var(--soft);color:var(--mute)}
+[data-theme="dark"] .win select{background-image:url('../assets/down-light.svg')}
+.win input[type=checkbox]{accent-color:var(--ink)}
+.win .file-zone input{min-height:0;padding:0;background:none}
+.win ::placeholder{color:var(--mute);opacity:1}
+.win :is(.ask-input,.search){min-height:52px;border:0;border-radius:16px;background:var(--soft)}
+.win :is(.ask-input,.search):focus-within{box-shadow:inset 0 0 0 2px var(--ink)}
+.win .ask-input input{background:none;box-shadow:none}
+.win .ask-input button{background:var(--ink);color:var(--card);border-radius:50%}
+.win .dialog-title+.card .panel-title:first-child h2{display:none}.win .dialog-title+.card .panel-title:first-child{justify-content:flex-start}
+.win .card{border:0;padding:0;border-radius:0;background:none;box-shadow:none}
+.win :is(.tag,.tile,.counter,.avatar.more),.win :is(.green,.amber,.blue,.grey,.coral,.peach,.purple){background:var(--soft);color:var(--ink)}
+.win .tag.amber{background:none;box-shadow:inset 0 0 0 1.5px var(--edge)}
+.win .avatars .avatar{border-color:var(--card)}
+.win :is(.safe-box,.simulated,.note,.note.warn,.error-line,blockquote,.bubble,.bubble.pivot,.chat-meta,.trace-board>div,.trace-metrics>div,code){border-radius:18px;background:var(--soft);color:var(--text)}
+.win .bubble.pivot{box-shadow:inset 0 0 0 1.5px var(--edge)}.win .bubble.pivot .tag{background:var(--card)}
+.win blockquote{border-left:0}
+.win .error-line,.win :is(.higher,.span-row strong){color:var(--bad)}.win .lower{color:var(--ink)}
+.win :is(.chat-meta p,.reply-area p,.source-app,.impact s){color:var(--mute)}
+.win .review-item,.win .response,.win details,.win .chat-picker,.win .consent-box{border-color:var(--line);border-radius:18px}
+.win .review-item.checked{border-color:var(--ink);background:none}
+.win :is(.rows>*+*,.people.compact .person+.person){border-color:var(--line)}
+.win .row-link:hover>.tile{box-shadow:none;background:var(--line)}.win .row-link>.lucide-chevron-right{color:var(--mute)}
+.win .segmented{padding:4px;border-radius:26px;background:var(--soft)}.win .segmented button{min-height:44px;border-radius:22px;color:var(--text)}
+.win .segmented button:hover:not(:disabled){background:none;color:var(--ink)}.win .segmented button[aria-pressed=true]{background:var(--card);color:var(--ink)}
+[data-theme="dark"] .win .segmented button[aria-pressed=true]{background:#2b303a}
+.win .file-zone,.win .file-zone:hover{border-color:var(--edge);border-radius:22px;background:var(--soft)}
+.win .pick-row.found{background:var(--soft);box-shadow:-14px 0 var(--soft),14px 0 var(--soft)}
+.win .ask-close{background:var(--soft);color:var(--ink);box-shadow:0 1px 0 var(--line)}
+.win .starters button{border-color:var(--line);background:var(--soft)}
+.win .toast{padding:12px 12px 12px 22px;border-radius:26px;background:var(--block);color:var(--on);box-shadow:var(--lift);font-size:16px}
+.win .toast .icon-btn,.win .toast .icon-btn:hover:not(:disabled){width:44px;height:44px;background:var(--on-soft);color:var(--on)}
+@media (max-width:760px){.win>.toast{bottom:calc(112px + env(safe-area-inset-bottom))}}
+
+.dec-next{padding-top:clamp(40px,4.6vw,68px)}.dec-next>.dec:first-child{padding-top:0}
+.dec-many{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px 20px;margin:0;padding:0;list-style:none}.dec-many li{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:0 12px;overflow-wrap:anywhere}.dec-many .gm{grid-row:span 2}

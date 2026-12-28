@@ -133,7 +133,7 @@ export function Report({expense}:{expense:Charge}){
   </form>;
 }
 const kinds={payment:'Payment',refund:'Refund',adjustment:'Correction'};
-function Withdraw({id}:{id:string}){
+export function Withdraw({id}:{id:string}){
   const {plan,write,back,notify}=usePlan();
   const saved=plan.payments.find(x=>x.id===id);
   const [opened]=useState(saved);

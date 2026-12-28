@@ -15,17 +15,19 @@ The default server listens on loopback, ignores the repository's `.env`, uses in
 
 ## Try the approval flow
 
-1. Open **View chat**. The highlighted reply changes one person's stay. Inspect the recorded Sentry trace. This example replays fictional messages and a recorded proposal.
-2. Open **Review changes**. The Friday room costs ₹6,000. Four shares of ₹1,500 become three shares of ₹2,000. Enter ₹4,500 and then ₹4,501 to see how a single rupee changes the approval list. Return to ₹6,000.
-3. Select a new check-in owner. The task needs their acceptance. Remove the attendance change and check which dependent suggestions disappear. Restore the changes you want and create proposals.
-4. In **Decisions**, confirm the RSVP as the organizer. A participant can also confirm their own attendance. Conflicting replies show up in **People** for explicit resolution.
-5. Select **Invite**, choose the person and access scope, create a link and choose **Try as…**. Routine access covers replies and tasks. Finance access shows personal shares and decisions. Full access combines them.
+1. On **Plan**, press **Sample chat** at the end of the page. The highlighted reply changes one person's stay. Inspect the recorded Sentry trace. This example replays fictional messages and a recorded proposal.
+2. Press **Review the change**. The Friday room costs ₹6,000. Four shares of ₹1,500 become three shares of ₹2,000. Enter ₹4,500 and then ₹4,501 as the total to see how a single rupee changes who must agree. Return to ₹6,000.
+3. Choose who does check-in. That person has to accept it. Press a name on the board to see the price without that person. Then press **Create the change**.
+4. Press **Not going** to confirm the reply as the organizer. A participant can also confirm their own attendance. Conflicting replies show up on **Plan** and in **People** for explicit resolution.
+5. Press **Make a link** next to a name and choose what the link shows, or use **Invite someone** on **Plan** for a link with another scope. In the sample, **See what … sees** opens the page of that person. The two buttons under **This is a sample** give an answer for a friend.
 6. Review the amount, request a simulated code and verify it. The final approve or decline button records the decision. An increase takes effect only after every affected payer accepts. A decline leaves the old amount in place. No money moves.
-7. Return to the organizer to check **Expenses**, **Decisions** and **History**. Use workspace settings to reset the sample. Resetting replaces the example and revokes its links. It leaves other plans alone.
+7. Return to the organizer to check **Costs**, **Decisions** and **History**. **Start the sample again** replaces the example and revokes its links. It leaves other plans alone.
 
-Start another plan from **My plans** or the plan title. The itinerary supports dates, venues, tasks and participant replies. **Ask planner** answers questions from the current plan. A what-if preview can lead to proposals. Check the proposed changes and the participant-visible reason before saving.
+The board on **Plan** is a place to try things. Press a marble to see what it would cost everyone else. Nothing is saved. **List** shows the saved replies. Press a marble there to change a reply, or the name of a plan to see its details. **Change the plan** at the end of the page leads to new plans, people, jobs, links and the history.
 
-**Overview** lists every open point under **To check**: conflicting replies, answers that a changed date made invalid, requests that somebody declined, shares of people who are not going, tasks without an owner, open questions, payments without a receipt and missing replies. Select a line to go to the place where you can settle it. **Up to date** appears only when nothing is open. The bell shows the same list. It gets a red dot for everything except missing replies.
+Start another trip from **My trips**. A trip supports dates, venues, jobs and participant replies. **Ask** answers questions from the current plan. A what-if preview can lead to proposals. Check the proposed changes and the participant-visible reason before saving.
+
+**Plan** lists every open point at the top: conflicting replies, answers that a changed date made invalid, requests that somebody declined, shares of people who are not going, jobs without an owner, open questions, payments without a receipt and missing replies. Press the button of a line to go to the place where you can settle it. **Everything is agreed. Nothing needs you.** appears only when nothing is open.
 
 Escape, the X, a click outside and the Back button of a phone close a window. If you have typed something, or if an import has findings, the app asks before it closes. If the connection breaks while something is saved, press the button again. The app repeats the same request, so nothing is added twice. The pages turn off the automatic translation of browsers, because it changes the page and can stop the app.
 

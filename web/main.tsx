@@ -3,20 +3,24 @@ import { createRoot } from 'react-dom/client';
 import { accountAside,dismissedExample,errorText,forgetInvite,planURL,readOrganizer,rememberDismissal,request,RequestError,save,saveOrganizer,setAccountAside,takeInvite,type Hotel,type Method,type Session,type Snapshot,type Trip,type WebMode } from './api.js';
 import { Button,Context,ErrorLine,Toast,type Section,type Workspace } from './ui.js';
 import { Boundary,goTo,useDialogs } from './windows.js';
-import { Organizer } from './components/organizer.js';
 import { Participant } from './components/participant.js';
 import { TraceLab } from './components/traces.js';
 import { CreatePlan } from './components/manage.js';
 import { Planner } from './components/assistant.js';
 import { followLinks,isTrip,keepPlaces,parse,placeOf,rememberPlace,sectionPath,turn,type Route } from './route.js';
 import { barTrip,isGoa,load,loadHotel,type Ready } from './trip.js';
+import { Change } from './screens/change.js';
+import { Costs } from './screens/costs.js';
+import { Decisions } from './screens/decisions.js';
 import { Landing } from './screens/landing.js';
+import { Plan } from './screens/plan.js';
 import { Notice,PlainBar,Screen,TripScreen } from './screens/screen.js';
 import { SignIn } from './screens/signin.js';
 import './look/font.css';
 import './look/look.css';
 import './style.css';
 import './shell.css';
+import './screens/trip.css';
 // A reload keeps the history entry of a window that is no longer open.
 if(history.state?.window||history.state?.guest)history.replaceState(null,'');
 const invite=takeInvite();
@@ -24,7 +28,7 @@ keepPlaces();
 const mount=document.getElementById('root')!;
 const start=parse(location.href)??parse('/')!;
 type Told={title:string;text?:string};
-const names={home:'',signin:'Sign in',tests:'How it was tested',invite:'Your invitation',plan:'Plan',costs:'Costs',decisions:'Decisions',ask:'Ask'} as const;
+const names={home:'',signin:'Sign in',tests:'How it was tested',invite:'Your invitation',plan:'Plan',change:'The change',costs:'Costs',decisions:'Decisions',ask:'Ask'} as const;
 
 function App(){
   const [config,setConfig]=useState<WebMode>();
@@ -143,7 +147,7 @@ function App(){
       const to=parse(location.href),from=now.current.route;
       // Back leaves the page of a guest that the organizer tries out.
       if(trying.current&&!history.state?.guest){trying.current=false;turn(()=>setGuest(undefined));return}
-      if(!to||history.state?.window||to.page===from.page&&to.section===from.section)return;
+      if(!to||history.state?.window||to.page===from.page&&to.section===from.section&&(to.page!=='change'||to.path===from.path))return;
       if(to.page==='invite'){location.reload();return}
       void opening.current(location.href,{pop:true});
     };
@@ -164,13 +168,14 @@ function App(){
   const query=useCallback(async <T,>(path:string,body?:unknown,signal?:AbortSignal):Promise<T>=>
     request<T>(path,{body,bearer:session?.token,signal}),[session?.token]);
   /** Shows another plan of the same session. */
-  const changePlan=async(id:string)=>{
+  const changePlan=async(id:string,stay=false)=>{
     const own=now.current.session!;
     ++reads.current;
     close();
     try{
       const found=await load({...own,id});
       if(!found)return;
+      if(stay){keep(found.session,found);return}
       const address=sectionPath.Overview;
       if(location.pathname+location.hash!==address)goTo(address);
       turn(()=>{keep(found.session,found);moved.current=true;scroll.current=0;setRoute(parse(address)!);setReady(true);setSerial(n=>n+1)});
@@ -267,7 +272,8 @@ function App(){
       const r=a?.attendance.aman;
       return a?.version===1&&a.rosterVersion===1&&r?.status==='confirmed'&&!r.disputed&&!r.reconfirm;
     })&& !plan.proposals.some(p=>p.state!=='stale'&&(
-      (p.item.kind==='attendance'&&p.item.person==='aman'&&p.item.activity==='fri')||
+      // "Still going" keeps the plan as it was, so the change can be reviewed again.
+      (p.item.kind==='attendance'&&p.item.person==='aman'&&p.item.activity==='fri'&&!p.votes.some(v=>!v.accept&&v.person==='organizer'))||
       (p.item.kind==='split'&&p.item.expense==='room'&&p.state==='pending')));
   const bar=plan&&barTrip(plan,hotel,canReviewSample,dismissed===plan.id);
   if(route.page==='tests')return <TripScreen key={'tests'+serial} tab="Tests" {...bar} after={after}><div className="old"><TraceLab/></div></TripScreen>;
@@ -277,17 +283,19 @@ function App(){
   }
   const workspace:Workspace={
     config,data,plan,session,section:route.section,visit,query,write,refresh,show,close,back,notify,asGuest,
-    changePlan:id=>void changePlan(id),logout,trace:()=>{close();void open('/tests')},hotel:isSample?hotel:undefined,
+    changePlan:(id,stay)=>void changePlan(id,stay),say:(title,text)=>tell({title,text}),logout,trace:()=>{close();void open('/tests')},hotel:isSample?hotel:undefined,
     sample:canReviewSample&&dismissed!==plan.id,canReviewSample,
-    dismissSample:()=>{rememberDismissal(plan.id);setDismissed(plan.id);notify('Dismissed. You can reopen it from Updates.')},
+    dismissSample:()=>{rememberDismissal(plan.id);setDismissed(plan.id);tell({title:'Change dismissed',text:'The plan stays as it was.'})},
     intent:route.intent,settled:()=>setRoute(r=>({...r,intent:undefined})),
   };
   const message=toast&&<Toast message={toast} close={()=>notify('')}/>;
-  const tab=({plan:'Plan',costs:'Costs',decisions:'Decisions',ask:'Ask'} as const)[route.page as 'plan'];
+  const tab=({plan:'Plan',change:'Change',costs:'Costs',decisions:'Decisions',ask:'Ask'} as const)[route.page as 'plan'];
+  const problem=loadError&&<p className="wrap trouble" role="alert">{loadError} <button type="button" className="quiet" onClick={()=>void refresh()}>Try again</button></p>;
+  // The sample keeps its page when it starts again.
   return <Context.Provider value={workspace}>
-    <TripScreen key={route.page+plan.id} tab={tab} {...bar} after={<>{after}<div className="old">{windows.view(message)}{!windows.open&&message}</div></>}>
-      <div className="old">{loadError&&<ErrorLine message={loadError} retry={refresh}/>}
-        {route.page==='ask'?<div className="shell"><Planner/></div>:<Organizer/>}</div>
+    <TripScreen key={route.page+(isSample?'sample':plan.id)} tab={tab} {...bar} wrap={['change','costs','decisions'].includes(route.page)} after={<>{after}<div className="old win">{windows.view(message)}{!windows.open&&message}</div></>}>
+      {route.page==='ask'?<div className="old">{problem}<div className="shell"><Planner/></div></div>:<>{problem}
+        {route.page==='change'?<Change key={serial} at={route.path}/>:route.page==='costs'?<Costs/>:route.page==='decisions'?<Decisions/>:<Plan/>}</>}
     </TripScreen>
   </Context.Provider>;
 }

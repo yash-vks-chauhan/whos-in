@@ -16,7 +16,7 @@ function reviewHotel(text:string){
 }
 
 export function HotelSource(){
-  const {hotel,show,canReviewSample}=usePlan();
+  const {hotel,canReviewSample}=usePlan();
   const [debug,setDebug]=useState(false);
   if(!hotel)return <DialogTitle>No example available</DialogTitle>;
   const pivot=hotel.messages.find(m=>m.id==='r3')!;
@@ -28,7 +28,7 @@ export function HotelSource(){
       <p>{m.text}</p></div>)}</div>
     <Button size="sm" onClick={()=>setDebug(!debug)}><Activity size={16}/>{debug?'Hide':'Inspect'} recorded Sentry trace <ChevronDown size={16}/></Button>
     {debug&&<Spans recording={hotel.recording}/>}
-    {canReviewSample&&<Button tone="primary" onClick={()=>show(reviewHotel(pivot.text),{wide:true,stack:true})}>Review changes <ArrowRight size={15}/></Button>}
+    {canReviewSample&&<a className="btn primary" href="/change">Review the change <ArrowRight size={15}/></a>}
   </div>;
 }
 function Updates(){
