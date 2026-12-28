@@ -9,6 +9,7 @@ import { still } from '../route.js';
 import { askAgain,cut,overruled,recorded,sharing,typed as minor } from '../rules.js';
 import { isGoa } from '../trip.js';
 import { useAction,usePlan,useResource } from '../ui.js';
+import { saysDone,WaitButton } from '../waits.js';
 import { Arrow,friends,Marble,readAmount,signOf,StartAgain,useNarrow,whenShort,whole,type Friend } from './parts.js';
 import { refusedBy } from './plan.js';
 
@@ -86,7 +87,7 @@ const answersIn=(c?:Case)=>c?.splits.flatMap(p=>p.votes.filter(v=>v.person!=='or
 
 type View='none'|'review'|CaseStage;
 export function Change({at,about}:{at:string;about:(title:string)=>void}){
-  const w=usePlan(),{data,show,query,write,refresh,say,asGuest,config}=w;
+  const w=usePlan(),laid=!!w.laid,{data,show,query,write,refresh,say,asGuest,config}=w;
   const action=useAction(),link=useAction();
   // While a change is saved in several steps, the page keeps the plan that it was made for.
   const saved=useRef(w);
@@ -112,7 +113,7 @@ export function Change({at,about}:{at:string;about:(title:string)=>void}){
   const [open,setOpen]=useState<string>(),[fresh,setFresh]=useState(false),[made,setMade]=useState<Record<string,string>>({});
   const [copied,setCopied]=useState<''|'yes'|'no'>(''),[shows,setShows]=useState('all'),[lasts,setLasts]=useState('7');
   const title=useRef<HTMLHeadingElement>(null),head=useRef<HTMLHeadingElement>(null),stage=useRef<HTMLDivElement>(null),from=useRef<HTMLElement>(null);
-  const timers=useRef<ReturnType<typeof setTimeout>[]>([]),soon=useRef<ReturnType<typeof setTimeout>>(undefined),touched=useRef(false),quiet=useRef(false),toMade=useRef(false);
+  const timers=useRef<ReturnType<typeof setTimeout>[]>([]),soon=useRef<ReturnType<typeof setTimeout>>(undefined),touched=useRef(false),quiet=useRef(false),waited=useRef(laid),toMade=useRef(false);
   const later=(ms:number,f:()=>void)=>{timers.current.push(setTimeout(f,ms))};
   const goTo=(top:number)=>window.scrollTo({top:Math.max(0,top),behavior:live?'smooth':'auto'});
   // The old button is gone after a step: move on to the new heading, and bring it into view if it is not there.
@@ -127,14 +128,18 @@ export function Change({at,about}:{at:string;about:(title:string)=>void}){
   // As in the design, the price rolls back and the marble returns at once. Both leave again after a moment.
   useLayoutEffect(()=>{if(live&&real==='review')setFace('now')},[]);
   useEffect(()=>{
+    if(laid)return;
     if(live&&real==='review')later(2600,()=>{if(!touched.current)setFace('then')});
     late.forEach((person,i)=>later(1700+i*800,()=>setLate(all=>all.filter(id=>id!==person))));
     return()=>{timers.current.forEach(clearTimeout);timers.current=[];clearTimeout(soon.current)};
-  },[]);
+  },[laid]);
   const marks=answersIn(c).map(v=>v.id).join();
   useEffect(()=>{if(marks)remember(marks.split(','))},[marks]);
   // The page follows the change. After the last yes it waits until that marble has landed.
   useEffect(()=>{
+    if(laid)return;
+    // The trip has just come. It stands as it is, and nothing moves to it.
+    if(waited.current){waited.current=false;if(held!==real)setHeld(real);return}
     if(held===real||late.length||action.busy)return;
     if(held==='waiting'&&real==='agreed'){
       const box=stage.current?.getBoundingClientRect();
@@ -144,7 +149,7 @@ export function Change({at,about}:{at:string;about:(title:string)=>void}){
     }
     setHeld(real);setOpen(undefined);
     if(quiet.current)quiet.current=false;else settle();
-  },[held,real,late.length,action.busy]);
+  },[held,real,late.length,action.busy,laid]);
   const g:View=held!==real&&held==='waiting'&&(real==='agreed'||late.length>0)?'waiting':real;
   const review=g==='review',place=(t:Topic|undefined)=>{setTopic(t);history.replaceState(history.state,'',t?topicPath(t):'/change')};
   const drop=()=>{setText({});setTotals({});setJobs({});setReason(undefined);setChosen(undefined);setOpen(undefined);setFresh(false);setMade({});setCopied('');setWithout([]);setWords([])};
@@ -161,7 +166,7 @@ export function Change({at,about}:{at:string;about:(title:string)=>void}){
     ...Object.entries(jobs).filter(([,after])=>after).map(([task,after])=>({kind:'task' as const,task,after})),
   ]:[];
   const input=JSON.stringify(changes);
-  const check=useResource<Simulation|null>(plan.revision+input,signal=>changes.length?query<Simulation>(planURL(plan.id,'simulate'),{revision:plan.revision,changes},signal):Promise.resolve(null));
+  const check=useResource<Simulation|null>((laid?'laid':'')+plan.revision+input,signal=>changes.length?query<Simulation>(planURL(plan.id,'simulate'),{revision:plan.revision,changes},signal):Promise.resolve(null));
   const certain=check.data?.items.flatMap(({item})=>item.kind==='split'?[billFrom(item)]:[]);
   const bills:Bill[]=c?c.splits.map(p=>billFrom(p.item)):certain?[...guess.flatMap(b=>certain.find(x=>x.expense===b.expense)??(draft?.bill||totals[b.expense]!==undefined?[{...b,required:[]}]:[])),
     ...certain.filter(b=>!guess.some(x=>x.expense===b.expense))]:guess;
@@ -212,8 +217,10 @@ export function Change({at,about}:{at:string;about:(title:string)=>void}){
   const proof:Reference[]=chat?[...new Map(draft!.replies.flatMap(sources).map(r=>[r.ref,r])).values()]:draft?.story&&!draft.bill?[{app:'whatsapp',ref:'sample_goa_r3',batch:'sample_goa'}]:[];
   const texts=config.mode==='public'?[]:proof.flatMap(({ref})=>{const text=chat?.texts?.[ref]?.trim();return text&&text.length<=1200&&!plan.evidence[ref]?[{ref,text}]:[]});
   const decide=(p:{id:string;version:number},accept:boolean,resolve=false)=>write<{state:string}>('/api/proposals/'+p.id+'/decisions?plan='+plan.id,{version:p.version,accept,...(resolve?{resolve:true}:{})});
+  const [sent,setSent]=useState(false);
   const create=()=>action.run(async()=>{
     if(!draft||stuck)return;
+    const began=performance.now();
     const ready=await query<Simulation>(planURL(plan.id,'simulate'),{revision:plan.revision,changes});
     if(!ready.items.length)throw new InputError('Nothing would change.');
     const memo=cut((reason??draft.reason).trim()||draft.reason),excerpts=texts.filter(t=>words.includes(t.ref)).map(t=>({...t,approved:true}));
@@ -223,6 +230,7 @@ export function Change({at,about}:{at:string;about:(title:string)=>void}){
     // Nobody pays more, so nobody has to be asked. An answer that a person gave stays theirs to change.
     if(rows.every(({item})=>item.kind==='split'?item.required.every(id=>id==='organizer'):item.kind==='task'||!overruled(plan,item)))
       for(const step of ['attendance','split'])for(const {item,p} of rows)if(item.kind===step)await decide(p,true);
+    setSent(true);await saysDone(began);setSent(false);
     setText({});setOpen(undefined);setFresh(false);setMade({});touched.current=true;
     place(draft.story?undefined:{request:proposals[0]!.id});
   });
@@ -331,7 +339,7 @@ export function Change({at,about}:{at:string;about:(title:string)=>void}){
         {shows==='plan'&&<p className="tiny">{name} will not see the amounts, so they cannot say yes to the cost.</p>}
         {noAddress&&shows==='all'&&<p className="tiny">No email address is saved for {name}, so the code for a yes cannot reach them. <button type="button" className="quiet" onClick={()=>show(<Contact person={id}/>)}>Save an address</button></p>}
         {link.error&&<p className="tiny is-miss" role="alert">{link.error}</p>}
-        <button type="button" className="btn" aria-busy={link.busy||undefined} onClick={()=>make(id)}>Make {name}’s link</button></div>}
+        <WaitButton busy={link.busy} onClick={()=>make(id)}>Make {name}’s link</WaitButton></div>}
       {isMade&&<div className="link-make came"><p className="link-once" tabIndex={-1} ref={el=>{if(el&&toMade.current){toMade.current=false;el.focus({preventScroll:true})}}}>Share this only with {name}. You will not see it again, and nothing has been sent.{onlyThisComputer(location.hostname)?' It opens only on this computer.':''}</p>
         {copied==='no'&&<><input className="box" type="text" readOnly value={inviteUrl(made[id]!)} aria-label={'Address of '+name+'’s link'} ref={el=>{el?.select()}}/><p className="tiny">Copying is blocked here. Copy the address yourself.</p></>}
         <div className="acts"><button type="button" className="btn" onClick={()=>void copy(id)}>{copied==='yes'?'Copied':'Copy the link'}</button>
@@ -355,7 +363,7 @@ export function Change({at,about}:{at:string;about:(title:string)=>void}){
     <div className="chg-side">
       {review&&<section className="do" aria-labelledby="do"><h2 id="do" className="h2" tabIndex={-1} ref={head}>{ask.title}</h2><p className="sub1">{ask.text}</p>
         {warnings.map(x=><p className="tiny" key={x}>{x}</p>)}{replaces&&<p className="tiny">This replaces the request that is still open. Its answers are lost.</p>}{problem}
-        <button type="button" className="btn not-slim" onClick={create} disabled={stuck} aria-busy={action.busy||undefined}>{ask.button}</button></section>}
+        <WaitButton className="btn not-slim" onClick={create} disabled={stuck} busy={action.busy} ready={sent} done={askers.length?'Links are ready':'Approved'}>{ask.button}</WaitButton></section>}
       {g==='asked'&&<section className="do" aria-labelledby="do"><h2 id="do" className="h2" tabIndex={-1} ref={head}>{pendingText}</h2>
         <p className="sub1">{who(plan,waitingReply!.item.person)} or you can confirm this. {askers.length?'The old shares stay until '+every+' '+says(askers)+' yes.':'Nothing else changes.'}</p>
         {own&&<p className="tiny">{who(plan,waitingReply!.item.person)} answered “{statusLabel[own]}”. Check with {who(plan,waitingReply!.item.person)} before you change that.</p>}{problem}

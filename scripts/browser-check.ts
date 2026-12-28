@@ -42,6 +42,7 @@ const local=httpServer(createApi(db,{secret:token(),localSandbox:true,provider:r
 const demo=httpServer(createApi(db,{secret:token(),publicDemo:true}),webSite({mode:'public'}));
 // A second public example with counters of its own, so that its limit can be reached.
 const limits=httpServer(createApi(db,{secret:token(),publicDemo:true}),webSite({mode:'public'}));
+const waiting=httpServer(createApi(db,{secret:token(),publicDemo:true}),webSite({mode:'public'}));
 let simulatedCode='';
 const connected=httpServer(createApi(db,{secret:token(),sender:async(address,code)=>{
   assert.equal(address,'planner@example.invalid');
@@ -69,6 +70,8 @@ async function settled(page:Page){
   // A click during a page turn lands on the picture of the old page.
   await page.waitForFunction(()=>!CSS.supports('selector(:active-view-transition)')||!document.documentElement.matches(':active-view-transition'));
   await page.evaluate(async()=>{await document.fonts.ready});
+  // The opening, the lines of a page that comes, and a marble that rolls along a button or an answer.
+  await page.waitForFunction(()=>!document.querySelector('.spl,.wt[data-live]:not(:has(.wt-fail)),.wt-open,.wb-lane,.spoken'));
   // Nothing is drawn inside a closed "details", so Chrome never reports the end of a colour change there.
   // The accessibility check starts such a change by asking for the styles. Only what is drawn has to come to rest.
   await page.waitForFunction(()=>document.getAnimations().every(a=>{
@@ -89,6 +92,8 @@ async function screen(page:Page,name:string){
   checked++;
 }
 async function audit(page:Page,name:string){
+  // Words that still fade in have no contrast yet.
+  await settled(page);
   const result=await page.evaluate(async()=>{
     const axe=(window as unknown as {axe:{run:(options:object)=>Promise<AxeResults>}}).axe;
     const report=await axe.run({runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']}});
@@ -96,17 +101,19 @@ async function audit(page:Page,name:string){
   });
   for(const v of result)violations.push(name+' '+v);
 }
-async function makePage(origin:string,track=usual){
+async function makePage(origin:string,track=usual,opens=false){
   const p=await track.browser.newPage();
   p.setDefaultTimeout(15000);
   p.on('pageerror',()=>browserErrors.push(track.stage+': page exception'));
   p.on('console',msg=>{if(msg.type()==='error'&&!/Failed to load resource/.test(msg.text()))browserErrors.push(track.stage+': console error')});
   p.on('request',req=>{if(!(req.url().startsWith(origin+'/')||req.url().startsWith('data:')))browserErrors.push(track.stage+': external request')});
   await p.evaluateOnNewDocument(axeSource);
+  // The opening plays once in each visit. It has a check of its own.
+  if(!opens)await p.evaluateOnNewDocument(()=>{try{sessionStorage.setItem('whos-in:opened','1')}catch{ /* not on this page */ }});
   return p;
 }
 function controls(page:Page,track=usual){
-  const visible=(text:string)=>{track.action='visible '+text;return page.waitForFunction(q=>(document.querySelector<HTMLElement>('dialog[open]')??document.body).innerText.replace(/\s+/g,' ').includes(q),{},cleanText(text))};
+  const visible=(text:string)=>{track.action='visible '+text;return page.waitForFunction(q=>(!document.querySelector('main>[inert]')||!!document.querySelector('.wt-fail'))&&(document.querySelector<HTMLElement>('dialog[open]')??document.body).innerText.replace(/\s+/g,' ').includes(q),{},cleanText(text))};
   const absent=(text:string)=>{track.action='absent '+text;return page.waitForFunction(q=>!document.body.innerText.replace(/\s+/g,' ').includes(q),{},cleanText(text))};
   const press=async(action:string,name:string,index:number,exact:boolean,tag:'button'|'a'='button')=>{
     track.action=action+' '+name;
@@ -191,9 +198,62 @@ const unusual:Unusual[]=[
     says:{plan:'Add the people first.',change:'Nothing is waiting.',costs:'No bills yet',decisions:'Nothing is waiting.'}},
 ];
 const open=makePage,use=controls;
+/** What a page shows while it waits, and how the website and the app open. "--loading" checks only this. */
+async function loading(publicOrigin:string,track:Track){
+  const go=goes(track),makePage=(origin:string,opens=false)=>open(origin,track,opens),controls=(page:Page)=>use(page,track);
+  go('pages that wait');
+  const slow=await makePage(publicOrigin),s=controls(slow);
+  await slow.setViewport({width:1440,height:900});await slow.setRequestInterception(true);
+  let wait=0,fail=false;
+  slow.on('request',r=>{if(!r.url().includes('/api/')&&!r.url().endsWith('client-config.json')){void r.continue();return}setTimeout(()=>void(fail?r.abort():r.continue()).catch(()=>{}),wait)});
+  await slow.goto(publicOrigin);await s.visible('Open the sample trip');wait=700;
+  // The page stands at once with a line for each block of words. Nobody can press or hear what is not there yet.
+  const waits=(kind:string)=>slow.waitForFunction(kind=>{
+    const main=document.querySelector('main')!;
+    return main.getAttribute('aria-busy')==='true'&&main.querySelectorAll('.wt-lo path').length>5&&main.querySelector('p[role=status]')?.textContent==='Loading Goa weekend'&&
+      [...main.children].every(el=>el.classList.contains('wt')||el.hasAttribute('inert'))&&document.querySelector('.wi-nav [aria-current]')?.textContent===kind&&
+      [...main.querySelectorAll<HTMLElement>('h1,.do .h2')].every(el=>kind==='Decisions'||el.style.clipPath!=='');
+  },{},kind);
+  await s.link('Open the sample trip');await waits('Plan');await s.visible('Review the change');await settled(slow);
+  assert.equal(await slow.evaluate(()=>document.querySelectorAll('main [inert],main .wt-e,.wt-lines').length+[...document.querySelectorAll<HTMLElement>('main *')].filter(el=>el.style.clipPath&&el.style.clipPath!=='none').length),0,'Something of the waiting stayed on the page');
+  await slow.reload();await waits('Plan');await s.visible('Review the change');
+  await slow.goto(publicOrigin+'/costs');await waits('Costs');await s.visible('₹7,200 agreed');
+  await slow.goto(publicOrigin+'/decisions');await waits('Decisions');await s.visible('One change from the chat is waiting for you.');
+  // A long wait gets words, and then a way out: the last state of this tab.
+  wait=11500;await slow.goto(publicOrigin+'/plan');await slow.waitForFunction(()=>document.querySelector('.wt-cap')?.textContent==='Still fetching Goa weekend.');
+  await slow.waitForFunction(()=>document.querySelector('.wt-cap')?.textContent==='Slower than usual.See the last copy');
+  await slow.evaluate(()=>document.querySelector<HTMLButtonElement>('.wt-cap button')!.click());wait=0;await s.visible('Review the change');await settled(slow);
+  // Without a connection the last copy stands, and the page says so. Without a copy it says that it did not load.
+  fail=true;await slow.reload();await s.visible('Review the change');await s.visible('You are offline. Last saved');
+  fail=false;await slow.evaluate(()=>window.dispatchEvent(new Event('online')));await s.visible('Up to date again');await s.absent('You are offline');
+  fail=true;await slow.evaluate(()=>sessionStorage.removeItem('whos-in:copy'));await slow.reload();await slow.waitForFunction(()=>(document.querySelector('.wt-fail [class=btn]') as HTMLElement|null)?.style.clipPath==='none');
+  await s.visible('The plan did not load.');await s.visible('Nothing in the plan has changed.');await screen(slow,'not-loaded');await audit(slow,'not loaded');
+  fail=false;await slow.evaluate(()=>document.querySelector<HTMLButtonElement>('.wt-fail button')!.click());await s.visible('Review the change');await settled(slow);
+  await slow.close();
+
+  go('the openings');
+  for(const [name,width,height] of [['computer',1440,900],['phone',390,844]] as const){
+    const first=await makePage(publicOrigin,true),f=controls(first);
+    await first.setViewport({width,height,isMobile:width<700,hasTouch:width<700});
+    await first.goto(publicOrigin);await first.waitForSelector('.spl.is-lit');
+    assert.equal(await first.$eval('.spl',el=>(el as HTMLElement).dataset.way),width<700?'in':'out',name+' opens the wrong way');
+    const from=performance.now();await first.keyboard.press('Space');await first.waitForFunction(()=>!document.querySelector('.spl'));
+    assert(performance.now()-from<3600,'A key does not make the opening faster');await f.visible('Open the sample trip');
+    await first.reload();await f.visible('Open the sample trip');assert(!await first.$('.spl'),'The website opens a second time');await first.close();
+    const app=await makePage(publicOrigin,true),a=controls(app);
+    await app.setViewport({width,height,isMobile:width<700,hasTouch:width<700});
+    await app.goto(publicOrigin+'/plan');await app.waitForSelector('.wt-open');await a.visible('Review the change');await app.waitForFunction(()=>!document.querySelector('.wt-open'));
+    await app.reload();await a.visible('Review the change');assert(!await app.$('.wt-open'),'The app opens a second time');await app.close();
+  }
+  // Who asks for less motion gets the page and nothing before it.
+  const calm=await makePage(publicOrigin,true),q=controls(calm);
+  await calm.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'reduce'}]);
+  await calm.goto(publicOrigin);await q.visible('Open the sample trip');assert(!await calm.$('.spl'),'The opening ignores the wish for less motion');
+  await q.link('Open the sample trip');await q.visible('Review the change');await q.link('Costs');await q.visible('₹7,200 agreed');assert(!await calm.$('.wt-open'));await calm.close();
+}
 /** What the usual way through the site does not meet: gestures, odd trips, no WebGL, a bad connection and the limits. */
 async function extras(origin:string,publicOrigin:string){
-  const track=unlike,go=goes(track),makePage=(origin:string)=>open(origin,track),controls=(page:Page)=>use(page,track);
+  const track=unlike,go=goes(track),makePage=(origin:string,opens=false)=>open(origin,track,opens),controls=(page:Page)=>use(page,track);
   go('a swipe, a press and hold, and a marble pulled out of the glass');
   const phone=await makePage(origin);
   await phone.setViewport({width:390,height:844,hasTouch:true,isMobile:true});
@@ -319,8 +379,7 @@ async function extras(origin:string,publicOrigin:string){
   let wait=0,fail=false;
   slow.on('request',r=>{if(!r.url().includes('/api/')&&!r.url().endsWith('client-config.json')){void r.continue();return}setTimeout(()=>void(fail?r.abort():r.continue()),wait)});
   await slow.goto(publicOrigin);await s.visible('Open the sample trip');wait=700;
-  await s.link('Open the sample trip');await s.visible('Opening the trip…');await s.visible('Review the change');await s.absent('Opening the trip…');
-  await slow.reload();await s.visible('Opening the trip…');await s.visible('Review the change');
+  await s.link('Open the sample trip');await s.visible('Review the change');
   // Without a connection every action says so, and can be tried again.
   const offline='Could not reach the planner.';
   wait=0;fail=true;await s.link('Ask');await s.visible('Who owes what?');await s.row('Who owes what?');await s.visible(offline);
@@ -335,16 +394,23 @@ async function extras(origin:string,publicOrigin:string){
   // The server counts by the minute. All of this has to happen in one of them.
   const rest=60000-Date.now()%60000;if(rest<25000)await pause(rest);
   assert(await slow.evaluate(async()=>{sessionStorage.clear();for(let i=0;i<9;i++)if((await fetch('/api/demos',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})).status===429)return true;return false}),'There is no limit on new sample trips');
-  await slow.goto(publicOrigin);await s.link('Open the sample trip');await s.visible('The trip could not open');await s.visible(limit);assert.equal(new URL(slow.url()).pathname,'/');
-  await slow.goto(publicOrigin+'/plan');await s.visible('This page could not open');await s.visible(limit);await s.visible('Try again');await screen(slow,'too-many');await audit(slow,'too many trips');
+  await slow.goto(publicOrigin);await s.link('Open the sample trip');await s.visible('The plan did not load.');await s.visible(limit);assert.equal(new URL(slow.url()).pathname,'/plan');
+  await slow.goto(publicOrigin+'/plan');await s.visible('The plan did not load.');await s.visible(limit);await s.visible('Try again');await screen(slow,'too-many');await audit(slow,'too many trips');
   await slow.goto(publicOrigin+'/signin');await s.fill('#si-email','ravi@example.invalid');await s.click('Send the code');await s.click('Use it');await s.visible(limit);await screen(slow,'too-many-signin');
   await slow.close();
 }
 
-try{
-  const origin=await listen(local),publicOrigin=await listen(demo),connectedOrigin=await listen(connected),otherDemo=await listen(limits);
+check:try{
+  const origin=await listen(local),publicOrigin=await listen(demo),connectedOrigin=await listen(connected),otherDemo=await listen(limits),waitingDemo=await listen(waiting);
   let trouble:unknown;
-  const beside=extras(origin,otherDemo).catch(error=>{trouble=error??Error('Stopped')});
+  const beside=(process.argv.includes('--loading')?Promise.resolve():extras(origin,otherDemo)).then(()=>loading(waitingDemo,unlike)).catch(error=>{trouble=error??Error('Stopped')});
+  if(process.argv.includes('--loading')){
+    await beside;
+    if(trouble)throw trouble;
+    assert.deepEqual([...browserErrors,...violations],[]);
+    console.log(seconds()+': the waiting and the openings are fine.');
+    break check;
+  }
   const track=usual,go=goes(track);
   const page=await makePage(origin);
   const {visible,absent,click,link,theme,fill,row,select,close,tripMenu}=controls(page);
@@ -773,6 +839,6 @@ try{
   const pipes=[browser,second].flatMap(b=>b.process()?.stdio??[]);
   await Promise.all([browser.close(),second.close()]);
   for(const pipe of pipes)pipe?.destroy();
-  for(const server of [local,demo,limits,connected]){server.close();server.closeAllConnections()}
+  for(const server of [local,demo,limits,waiting,connected]){server.close();server.closeAllConnections()}
   await db.close();
 }

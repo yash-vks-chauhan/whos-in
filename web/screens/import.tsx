@@ -12,6 +12,8 @@ import { failureHint,recorded } from '../rules.js';
 import { toned } from '../trip.js';
 import { Caption,usePlan } from '../ui.js';
 import { Screen,Skip } from './screen.js';
+import { Wait } from '../wait.js';
+import { Reading } from '../waits.js';
 import { Steps } from './tests.js';
 
 type Row=Draft['messages'][number];
@@ -96,13 +98,14 @@ function Fix({row,draft,save,cancel}:{row:Row;draft:Draft;save:(next:Draft)=>voi
     <div className="acts"><button type="submit" className="btn" disabled={!sender||!text.trim()||text.length>1200||sender==='new'&&!name.trim()}>Keep this line</button><button type="button" className="quiet" onClick={cancel}>Cancel</button></div></form>;
 }
 
-export function Import({trip,stage,after}:{trip:BarTrip;stage?:Stage;after?:ReactNode}){
+export function Import({trip,stage,blank:laid,after}:{trip:BarTrip;stage?:Stage;blank?:boolean;after?:ReactNode}){
   const {plan,config,session,hotel,query,refresh,show}=usePlan();
   const key=plan.id+session.token;
   const [s,setAll]=useState<State>(()=>kept?.key===key?{...kept.state,step:kept.state.step===5&&!kept.state.result&&!kept.state.recorded&&!kept.state.stop?4:kept.state.step}:blank());
   const set=(next:Partial<State>)=>setAll(old=>({...old,...next}));
   useEffect(()=>{kept={key,state:s}},[key,s]);
   const [over,setOver]=useState(false),[opening,setOpening]=useState(false),[error,setError]=useState('');
+  const [hit,setHit]=useState<{at:number;text:string;who:string;more:number}>();
   const [waiting,setWaiting]=useState(false),[settled,setSettled]=useState(false),[secs,setSecs]=useState(0),[again,setAgain]=useState(0);
   const [term,setTerm]=useState(''),[filter,setFilter]=useState('usable'),[picked,setPage]=useState<number>(),[found,setFound]=useState(''),[fixing,setFixing]=useState(''),[tools,setTools]=useState(false);
   const running=useRef<AbortController>(undefined),timer=useRef<ReturnType<typeof setInterval>>(undefined),last=useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -159,7 +162,10 @@ export function Import({trip,stage,after}:{trip:BarTrip;stage?:Stage;after?:Reac
   const tones=useMemo(()=>{const all=draft?.participants??[],t=toned(all.map(p=>p.label));return new Map(all.map((p,i)=>[p.id,t[i]!.tone]))},[draft]);
   const tone=(sender?:string|null)=>tones.get(sender??'')??'Aman';
   const row=(id:string)=>draft?.messages.find(m=>m.id===id);
+  const senderOf=(r:Row)=>draft?.participants.find(p=>p.id===r.sender)?.label??'somebody';
   const chosen=new Set(selected);
+  // Six places are enough to see it read. Of a longer chat they stand for messages from all parts of it.
+  const all=draft?.messages.filter(m=>chosen.has(m.id))??[],looked=all.length<=6?all:Array.from({length:6},(_,i)=>all[Math.round(i*(all.length-1)/5)]!);
   const hidden=useMemo(()=>phrases(s.hide,draft?.messages.filter(m=>s.selected.includes(m.id)).map(m=>m.text)??[]),[s.hide,draft,s.selected]);
   const {masked,problem}=useMemo(():{masked?:Masked;problem?:string}=>{
     if(!draft||!selected.length)return {};
@@ -181,10 +187,11 @@ export function Import({trip,stage,after}:{trip:BarTrip;stage?:Stage;after?:Reac
   // Without a model the sample can still show the saved answer to exactly this message.
   const saved=!enabled&&!!hotel?.messages.some(m=>m.text===sampleText)&&draft?.messages.length===1&&draft.messages[0]!.text===sampleText&&labels.get(draft.messages[0]!.sender??'')==='Aman';
   const able=(enabled||saved)&&!!chat&&s.checked&&(!cloud||s.cloud);
-  const wait=(end:(stop?:Stop)=>void)=>{
+  const wait=(end:(stop?:Stop)=>void,found?:typeof hit)=>{
     clearInterval(timer.current);setSettled(true);
-    // The marble comes to rest before the result shows.
-    last.current=setTimeout(()=>{lead.current=true;setWaiting(false);end()},still()?0:800);
+    // The marble rolls to the message that changes something before the result shows.
+    if(found)setHit(found);
+    last.current=setTimeout(()=>{lead.current=true;setWaiting(false);setHit(undefined);end()},still()?0:found?1900:300);
   };
   const analyze=async()=>{
     if(!able||!draft||!masked)return;
@@ -194,7 +201,7 @@ export function Import({trip,stage,after}:{trip:BarTrip;stage?:Stage;after?:Reac
       return;
     }
     halt();go(5,{result:undefined,recorded:undefined,stop:undefined,settled:{}});
-    setWaiting(true);setSettled(false);setSecs(0);
+    setWaiting(true);setSettled(false);setSecs(0);setHit(undefined);
     const start=Date.now(),ctrl=running.current=new AbortController();
     timer.current=setInterval(()=>setSecs(Math.floor((Date.now()-start)/1000)),200);
     const payload=approvedPayload(draft,masked,links,mapping,s.batch,draft.messages.filter(edited).map(m=>m.id));
@@ -215,7 +222,8 @@ export function Import({trip,stage,after}:{trip:BarTrip;stage?:Stage;after?:Reac
         ['It found nothing to change.',more?'A few things below still need your eyes.':'These messages say nothing new about this plan.','Choose other messages',2];
       // What the plan said when this was found. It stays on the page after the change is made.
       const before=result.changes.map(c=>{const now=c.kind==='attendance'?plan.activities[c.activity]?.attendance[c.person]?.status:undefined;return now?statusLabel[now]:'No reply'});
-      wait(()=>set({result,before,stop}));
+      const from=result.changes.length?original(result.citations[0]?.sources[0]??''):undefined;
+      wait(()=>set({result,before,stop}),from&&{at:Math.max(0,looked.indexOf(from)),text:from.text,who:senderOf(from),more:result.changes.length});
     }catch(e){
       if(gone.current||ctrl.signal.aborted)return;
       let text=errorText(e);
@@ -243,7 +251,7 @@ export function Import({trip,stage,after}:{trip:BarTrip;stage?:Stage;after?:Reac
   const readIt=!enabled&&saved?'Show the saved answer':'Read '+many;
   const change=s.result?.changes.length??0;
   const sources=new Set(s.result?.citations.flatMap(c=>c.sources)).size||1;
-  const heading=waiting?'Reading '+(sent>1?'the messages':'the message'):titles[step-1]!;
+  const heading=waiting?'Reading the chat':titles[step-1]!;
   const subline=['It is read in this browser first. You choose what goes further.','Only the messages you choose are used.','Match a name only when you are sure.',
     enabled?cloud?'The cloud model that is set up here reads this. Names are hidden first.':'The model on your own computer reads this. Nothing goes to the cloud.':
       saved?'This sample shows a saved answer. Nothing is sent.':'No model is set up here, so these messages stay in this browser.',
@@ -302,7 +310,7 @@ export function Import({trip,stage,after}:{trip:BarTrip;stage?:Stage;after?:Reac
 
   return <Screen className="page"><Skip/>
     <header className="wi-top stick app-top"><div className="wrap"><WhosIn.AppBar page="Import" stage={stage} trip={trip}/></div></header>
-    <main id="content" tabIndex={-1} className="wrap imp">
+    <main id="content" tabIndex={-1} className="wrap imp"><Wait kind="import" blank={laid}/>
       <a className="quiet back" href="/plan"><Left/>{plan.title}</a>
       <div className="imp-track"><WhosIn.Track at={step} titles={titles} far={Math.max(far,step)} onStep={jump} label="Steps"/></div>
       <section className={'imp-pane '+(s.moved?'came':'')} key={'s'+step+(waiting?'w':'')} aria-labelledby="imp-title">
@@ -362,8 +370,10 @@ export function Import({trip,stage,after}:{trip:BarTrip;stage?:Stage;after?:Reac
             <button type="button" className="btn not-slim" onClick={()=>void analyze()} disabled={stuck}>{readIt}</button></div></div></div>}
 
         {step===5&&<div className="imp-body" aria-live="polite">
-          {waiting&&<div className="imp-read"><div className={'bowl'+(settled?' is-still':'')} aria-hidden="true"><span className="bowl-run"><span className={'gm gm-'+tone(senders[0]?.[0]).toLowerCase()+' is-in'}/></span></div>
-            <div><p className="imp-clock num" role="timer" aria-label="Elapsed time">{Math.floor(secs/60)}:{String(secs%60).padStart(2,'0')}</p><p className="sub1">This can take a few minutes. Keep this window open. Nothing changes by itself.</p><button type="button" className="quiet imp-stop" onClick={cancel} disabled={settled}>Stop</button></div></div>}
+          {waiting&&<div className="imp-reading"><Reading texts={looked.map(r=>r.text)} found={hit} tone={hit?toned([hit.who])[0]!.tone.toLowerCase():'aman'}>
+              <p className="h2 num">{sent===1?'One message':sent.toLocaleString('en')+' messages'}, <span role="timer" aria-label="Elapsed time">{Math.floor(secs/60)}:{String(secs%60).padStart(2,'0')}</span></p>
+              <p className="sub1">{hit?'Found '+(hit.more>1?hit.more+' changes':'one change')+', from '+hit.who+'.':cloud?'The cloud model reads this. It can take a minute.':'Read on your own computer. This can take a few minutes.'}</p></Reading>
+            <button type="button" className="quiet" onClick={cancel} disabled={settled}>Stop</button></div>}
           {done&&s.recorded&&!s.stop&&<><section className="do imp-found"><Said r={messages[0]} tone={tone}/><Shift person="Aman" plan="Friday hotel" before="Going" now="Not going"/>
               <div className="acts"><a className="btn" href="/change">See what it changes</a><p className="tiny">{Object.values(links).some(id=>id&&id!=='aman')?'This sample goes on with Aman.':stage==='review'||stage==='dismissed'?'Nothing in the plan has changed yet.':'The plan already has this request.'}</p></div></section>
             <div className="imp-foot">{back}<details className="src"><summary><span>How it was read</span><Chevron/></summary><p className="tiny imp-how">{modelName(hotel?.recording.model)} read this message in a run that was saved{hotel?.recording.recordedAt?' on '+stamp(hotel.recording.recordedAt).replace(/,.*/,''):''}. Nothing was read just now.</p>{hotel&&<Steps title="The steps of that run" run={hotel.recording}/>}</details></div></>}

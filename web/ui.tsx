@@ -1,12 +1,15 @@
 import { createContext,useContext,useEffect,useRef,useState,type ReactNode,type ComponentProps,type FormEvent } from 'react';
-import { Check, CircleAlert, ChevronRight, LoaderCircle, X, type LucideIcon } from 'lucide-react';
+import { Check, CircleAlert, ChevronRight, X, type LucideIcon } from 'lucide-react';
 import { errorText,people,type Snapshot,type Plan,type WebMode,type Session,type Hotel,type Method } from './api.js';
 import { useLayer,type Show } from './layer.js';
 import { toned } from './trip.js';
+import { ListWait,Rolling } from './waits.js';
 
 export const sections=['Overview','Itinerary','People','Expenses','Decisions'] as const;
 export type Section=typeof sections[number];
 export type Workspace={
+  /** The trip is still on its way. The page is only laid out, and nobody can see or press its words. */
+  laid?:boolean;
   config:WebMode;session:Session; data:Snapshot; plan:Plan; hotel?:Hotel; section:Section;
   show:Show;
   /** Closes every open window. */
@@ -65,14 +68,14 @@ export function Button({className='',tone='outline',size='md',busy,children,type
   // A busy button keeps the keyboard focus, so it is not disabled. It only ignores a press.
   return <button {...props} type={type} aria-disabled={busy||undefined} aria-busy={busy||undefined}
       onClick={e=>{if(busy)e.preventDefault();else onClick?.(e)}} className={`btn ${tone} ${size} ${className}`}>
-    {busy?<LoaderCircle className="spin" aria-hidden="true" size={17}/>:null}{children}
+    {busy?<Rolling size={20}/>:null}{children}
   </button>;
 }
 export function IconButton({label,icon:Icon,className='',...props}:ComponentProps<'button'>&{label:string;icon:LucideIcon}){
   return <button type="button" {...props} className={'icon-btn '+className} aria-label={label} title={label}><Icon size={20} aria-hidden="true"/></button>;
 }
 export function Loading({label='Loading…'}:{label?:string}){
-  return <div role="status" className="loading"><LoaderCircle size={20} className="spin" aria-hidden="true"/>{label}</div>;
+  return <ListWait label={label}/>;
 }
 export function ErrorLine({message,retry}:{message?:string;retry?:()=>void}){
   return message?<div className="error-line" role="alert"><CircleAlert size={18}/><span>{message}</span>{retry&&<Button size="sm" onClick={retry}>Retry</Button>}</div>:null;

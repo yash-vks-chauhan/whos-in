@@ -1,5 +1,7 @@
-import { useEffect,useLayoutEffect,useRef,useState,type ReactNode } from 'react';
+import { Fragment,useContext,useEffect,useLayoutEffect,useRef,useState,type ReactNode } from 'react';
 import WhosIn,{ type BarTrip,type Look,type Stage,type Tab } from '../look/index.js';
+import { usePull,Wait,type Kind } from '../wait.js';
+import { Context } from '../ui.js';
 
 const looks:Look[]=['light','dark','sea'];
 const saved=():Look=>looks.find(l=>l===WhosIn.memory.get('theme'))??'light';
@@ -36,11 +38,13 @@ export function PlainBar(){
 }
 
 /** A page about one trip: the bar above, the page, and the tabs at the bottom of a phone. */
-export function TripScreen({tab,trip,stage,wrap,children,after}:{tab:Tab;trip?:BarTrip;stage?:Stage;wrap?:boolean;children:ReactNode;after?:ReactNode}){
+export function TripScreen({tab,trip,stage,wrap,blank,sample,children,after}:{tab:Tab;trip?:BarTrip;stage?:Stage;wrap?:boolean;blank?:boolean;sample?:boolean;children:ReactNode;after?:ReactNode}){
   const tabs=['Plan','Costs','Decisions','Ask'].includes(tab);
+  const main=useRef<HTMLElement>(null),refresh=useContext(Context)?.refresh;
+  usePull(main,blank?undefined:refresh);
   return <Screen className="page" glass={tab!=='Tests'}><Skip/>
     <header className="wi-top stick app-top"><div className="wrap"><WhosIn.AppBar page={tab} stage={stage} trip={trip}/></div></header>
-    <main id="content" tabIndex={-1} className={wrap?'wrap':undefined}>{children}</main>
+    <main id="content" ref={main} tabIndex={-1} className={wrap?'wrap':undefined}><Wait key={blank?'blank':'page'} kind={tab.toLowerCase() as Kind} blank={blank} sample={sample}/><Fragment key={blank&&!sample?'laid':'there'}>{children}</Fragment></main>
     {tabs&&<WhosIn.Tabs page={tab} name={trip?.title}/>}{after}
   </Screen>;
 }

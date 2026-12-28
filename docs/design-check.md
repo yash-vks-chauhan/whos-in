@@ -288,3 +288,32 @@ In `web/look/whosin.js`:
 4. Motion is always on. In the design it is off when the window has exactly the size of the artboard.
 5. The board keeps its glass when it is drawn again. Before, the marbles vanished when a window was dragged across the width of a phone. The design has the same fault.
 6. A board without WebGL keeps the class `no-glass` when it is drawn again, so that the plain rounds stay.
+7. A marble can grow out of a point, the board can hold its marbles back and let them out, and the glass can carry a word. These come from the later version of the design. The parts that `motion.js` needs are handed over in `WhosIn.parts`.
+8. While its page waits, a board starts empty. A marble has its full size again when the board is laid out anew in the middle of a flight.
+
+## Opening and loading
+
+The design got 72 more artboards on 28 December 2026: the way into the website and the app, and everything that waits.
+
+| Part | Where it is | What runs it |
+| --- | --- | --- |
+| The website opens | `SiteSplash` in `web/look/motion.js`, shown by `web/screens/landing.tsx` | The first visit in a tab, at the top of the page |
+| The app opens with its mark | `Opening` in `motion.js` | The first page of a trip in a tab, unless the website opened before |
+| Lines, marbles and arrival of a page | `Waiter` in `motion.js` | `web/wait.tsx`, from the moment the data is asked for until it is there |
+| One page becomes the next | `Leaver` and `Waiter` | `leave()` in `web/wait.tsx`, called by `turnTo` in `web/main.tsx` |
+| Slow, offline, back, not loaded | `Cap` and `Failed` | `web/wait.tsx` |
+| Pull to refresh | `web/wait.tsx` | A finger on a touch screen |
+| Button, saving, answer, list, reading a chat | `web/waits.tsx` | The real request behind each |
+
+`web/look/motion.js` and `web/look/motion.css` are the design's own code without its demos. Styles in markup are set by script, because the security policy forbids them.
+
+While a trip is on its way, its page is laid out with the untouched sample (`web/blank.ts`, written by `npm run blank`) and all words stay hidden, also from a screen reader and the keyboard. The lines therefore stand where the words will be.
+
+What differs, and why:
+
+- **An opening plays once in each tab.** A new tab plays it again. A reload does not.
+- **While a chat is read, the page counts messages and time, not progress.** The design says "3 of 6 messages". The model does not tell how far it is, and the design itself never guesses.
+- **"See the last copy" needs a copy.** The tab keeps the last state of the open trip until it is closed or signed out. Without one the button says "Try again".
+- **The marble ring belongs to the list on Plan.** The board there is only for trying, so nothing is saved from it.
+- **A list in a window waits with three places.** The messages of the sample are always there already, so they never wait.
+- **A failure can have another reason than the connection,** such as too many sample trips. Then the page gives that reason.

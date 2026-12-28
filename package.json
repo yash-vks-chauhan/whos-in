@@ -25,6 +25,7 @@
     "app": "npm run build:web && tsx scripts/app.ts",
     "app:connected": "npm run build:web && tsx src/server/start.ts --web",
     "build:web": "tsx scripts/build-web.ts",
+    "blank": "tsx scripts/blank.ts",
     "test:web": "npm run build:web && tsx scripts/browser-check.ts",
     "preview": "tsx scripts/app.ts",
     "demo": "tsx scripts/demo.ts",

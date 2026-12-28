@@ -10,6 +10,7 @@ import { isGoa } from '../trip.js';
 import { useAction,usePlan } from '../ui.js';
 import { amountText,friends,Marble,readAmount,signOf } from './parts.js';
 import { storyStage } from './plan.js';
+import { WaitButton } from '../waits.js';
 
 type Line=Pick<Charge,'id'|'title'|'payer'|'currency'|'total'|'shares'>;
 type Sum={paid:number;share:number;parts:number[];settled:number;bal:number;bills:string[];with:string[]};
@@ -152,7 +153,7 @@ export function Costs(){
           <div className="payers is-many wi-tray-many">{all.map(p=><label className="choice" key={p.id}><input type="checkbox" checked={share.includes(p.id)} onChange={()=>setShare(s=>s.includes(p.id)?s.filter(x=>x!==p.id):[...s,p.id])}/><Marble tone={p.tone} state={share.includes(p.id)?'in':'out'} size={34}/><span>{p.name}</span></label>)}</div>}</div>
         <p className="pop-say" aria-live="polite"><b className="num"><span>{line}</span></b><span>Everyone given a share must say yes first.</span></p>
         {action.error&&<p className="tiny is-miss" role="alert">{action.error}</p>}
-        <button type="submit" className="btn" style={{width:'100%'}} aria-busy={action.busy||undefined}>Ask them</button>
+        <WaitButton type="submit" style={{width:'100%'}} busy={action.busy}>Ask them</WaitButton>
         <button type="button" className="quiet bill-more" onClick={()=>{setAdding(false);show(<BillEditor/>)}}>Another currency or different shares</button></form></>}</div></div>
       {bills.length||pending.length?<ul className="rows">{bills.map(b=>billRow(b,pending.find(({p})=>p.item.expense===b.id),true))}{pending.filter(({p})=>!plan.expenses[p.item.expense]).map(x=>billRow({...x.p.item,id:x.p.item.expense,shares:x.p.item.after},x,false))}</ul>:<p className="sub1">Nothing to split yet.</p>}</section>
     <section className="sect" aria-labelledby="pays"><h2 id="pays" className="h2" style={{marginBottom:22}}>Payments</h2>

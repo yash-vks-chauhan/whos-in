@@ -25,7 +25,7 @@ export function Privacy({config}:{config:WebMode}){
       <li><b>A friend with a private link</b> sees the plan and what it means for them. Anybody who has the link can open it, so share it only with that friend. Links end after seven days at the latest.</li>
     </Points></Part>
     <Part id="browser" title="In your browser"><Points>
-      <li><b>No cookies, no adverts, no tracking.</b> The tab remembers your session until you close it, and the browser remembers whether you like it light or dark.</li>
+      <li><b>No cookies, no adverts, no tracking.</b> The tab remembers your session and the last state of the open trip until you close it or sign out, and the browser remembers whether you like it light or dark.</li>
     </Points></Part>
     <Part id="where" title="Where it is, and how to have it deleted"><Points>
       {hosted&&<li><b>Vercel</b> runs the site and <b>Neon</b> stores the trips, both in Singapore.{!open&&' An email service delivers the codes.'}</li>}

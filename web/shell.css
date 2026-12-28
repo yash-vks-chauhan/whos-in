@@ -23,9 +23,8 @@ body{margin:0}
 .bd.no-glass .wi-flat{top:auto;bottom:-6px;width:max-content;max-width:94%;transform:translateX(-50%)}.bd.no-glass.is-solo .wi-flat,.bd.no-glass.is-slim .wi-flat{display:none}
 .no-glass .fl-tag,.no-glass .fl-end,.no-glass .fin-sign{color:var(--ink);text-shadow:none}.no-glass .fl-end :is(h2,p){text-shadow:none}.no-glass .fl-end .btn{background:var(--ink);color:var(--bg)}
 
-/* Only a slow connection sees this line. */
-.late{margin-block:48px;color:var(--mute);animation:late .3s .5s both}
-@keyframes late{from{opacity:0}}
+/* Before the page can draw: the colours of the glass that the website opens out of. */
+html.sp-first body::before{content:"";position:fixed;inset:0;background:radial-gradient(70% 80% at 12% 8%,#e8481f,transparent 70%),radial-gradient(70% 80% at 92% 10%,#8fae1c,transparent 70%),radial-gradient(70% 80% at 88% 96%,#2f4cf0,transparent 72%),#b8379c}
 
 /* The tests page: what the recorded runs hold beyond the design's table. */
 .t-wait{min-height:640px}
@@ -104,3 +103,8 @@ body{margin:0}
 /* The privacy page: the design's rows with words in them. */
 .plain-page{padding-bottom:88px}.plain-page>*{max-width:760px}.plain-page .sect{padding-top:44px}.plain-page .page-head+.sect{padding-top:12px}
 .plain-rows{margin-top:16px}.plain-rows>li{padding:16px 0;color:var(--text);font-size:17px;line-height:1.5}.plain-rows b{color:var(--ink);font-weight:600}.plain-rows a{color:var(--ink)}
+/* A chat while it is read, and a reply that could not be saved. */
+.imp-reading{display:grid;justify-items:center;gap:10px}.imp-reading .sm-read{width:100%}
+.unsaved{margin:18px 0 0}.unsaved .quiet{font-size:inherit;color:var(--ink)}
+/* The page has a pull to refresh of its own. */
+@media (pointer:coarse){html:has(.wt){overscroll-behavior-y:contain}}

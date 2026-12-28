@@ -18,7 +18,7 @@ export function PlanHistory(){
       {schedule(plan).map(a=><option value={a.id} key={a.id}>{activityLabel(plan,a.id)}</option>)}
     </select>
     <ErrorLine message={list.error} retry={list.retry}/>{!list.data&&!list.error&&<Loading/>}
-    <div className="rows">{list.data?.slice().reverse().map(row=><RowLink key={row.revision} title={actionNames[row.action]??'Plan updated'} detail={who(plan,row.actor)+' · '+stamp(row.recorded)} onClick={()=>show(<Version revision={row.revision}/>,{drawer:true})}>
+    <div className="rows written">{list.data?.slice().reverse().map(row=><RowLink key={row.revision} title={actionNames[row.action]??'Plan updated'} detail={who(plan,row.actor)+' · '+stamp(row.recorded)} onClick={()=>show(<Version revision={row.revision}/>,{drawer:true})}>
       <Tag>v{row.revision}</Tag></RowLink>)}</div>
   </div>;
 }

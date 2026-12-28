@@ -53,7 +53,7 @@ export function Plans(){
   return <div className="col">
     <DialogTitle lead={config.mode==='local'?'These plans live in this temporary, local session.':'Switch to another plan you organize.'}>My trips</DialogTitle>
     <ErrorLine message={list.error} retry={list.retry}/>{!list.data&&!list.error&&<Loading/>}
-    <div className="rows">{list.data?.map(row=><RowLink key={row.id} title={row.title} detail={row.id===plan.id?dates(plan):'Revision '+row.revision}
+    <div className="rows written">{list.data?.map(row=><RowLink key={row.id} title={row.title} detail={row.id===plan.id?dates(plan):'Revision '+row.revision}
       onClick={()=>row.id===plan.id?close():changePlan(row.id)}>{row.id===plan.id&&<Tag tone="green">Current</Tag>}</RowLink>)}</div>
     {config.mode!=='public'&&(!plan.demo||config.mode==='local')&&<Button tone="primary" onClick={()=>show(<CreatePlan/>)}><Plus size={16}/>New plan</Button>}
   </div>;

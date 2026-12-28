@@ -210,6 +210,13 @@ export function readOrganizer(key=hostKey):Session|undefined{
     if(user && credential.test(user.token) && (!user.id || credential.test(user.id)))return user;
   }catch{ /* an invalid tab session never grants access */ }
 }
+/** The last state of the open trip, kept in this tab. It helps when the connection is slow or gone. */
+export type Copy={id:string;at:number;data:Snapshot;hotel?:Hotel;config?:WebMode};
+export const keepCopy=(copy?:Copy)=>writeSession('whos-in:copy',copy&&JSON.stringify(copy));
+export function lastCopy(id?:string):Copy|undefined{
+  try{const copy=JSON.parse(readSession('whos-in:copy')??'null') as Copy|null;if(copy&&copy.id===id&&copy.data.plan.id===id)return copy}
+  catch{ /* no copy */ }
+}
 export function saveOrganizer(session?:Session){writeSession(hostKey,session?JSON.stringify(session):undefined)}
 /** Decimal places of a currency: two for INR, none for JPY. */
 function places(currency:string){

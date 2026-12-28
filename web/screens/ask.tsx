@@ -9,6 +9,8 @@ import { still } from '../route.js';
 import { listed,toned } from '../trip.js';
 import { usePlan } from '../ui.js';
 import { Screen,Skip } from './screen.js';
+import { Wait } from '../wait.js';
+import { Spoken } from '../waits.js';
 
 /** What came back for a question. Everything it shows is read from the plan again when the plan changes. */
 type Found=
@@ -163,7 +165,7 @@ function useSlim(){
 }
 const nothing='I can answer who is coming, what it costs and who does what.';
 
-export function Ask({trip,stage,after}:{trip:BarTrip;stage?:Stage;after?:ReactNode}){
+export function Ask({trip,stage,blank,after}:{trip:BarTrip;stage?:Stage;blank?:boolean;after?:ReactNode}){
   const {plan,data,hotel,query,refresh,show}=usePlan();
   const [state,setState]=useState<{q:string;found?:Found;busy:boolean;fresh:boolean}>({q:'',busy:false,fresh:false});
   const [typed,setTyped]=useState('');
@@ -295,7 +297,7 @@ export function Ask({trip,stage,after}:{trip:BarTrip;stage?:Stage;after?:ReactNo
 
   return <Screen className="page ask" mode={mode}><Skip/>
     <header className="wi-top stick app-top"><div className="wrap"><WhosIn.AppBar page="Ask" stage={stage} trip={trip}/></div></header>
-    <main id="content" tabIndex={-1} className="ask-main">
+    <main id="content" tabIndex={-1} className="ask-main"><Wait kind="ask" blank={blank}/>
       {cast.length>0&&<WhosIn.AskGlass key={names.join()} kind={kind==='plain'?'start':kind} busy={busy} names={names.slice(0,8)} tones={tones}
         out={shown?.out} share={shown?.share} base={shown?.base??names.map(()=>1)} was={shown?.was} bal={shown?.bal} doer={shown?.doer} tags={shown?.kind==='plain'?[]:shown?.tags}
         playable={playable} here={onDay?'is in on '+word:'is in for '+word} gone={'skips '+word} onPull={flip} onFlip={flip}/>}
@@ -303,7 +305,7 @@ export function Ask({trip,stage,after}:{trip:BarTrip;stage?:Stage;after?:ReactNo
         <div className="ask-words">{!asked&&<div className={fresh?'came':''}><h1 className="ask-title">Ask the trip <span>anything.</span></h1>
           {playable?<p className="ask-lede"><span className="is-more">The answer comes from your plan. Or pull</span><span className="is-less">Type, tap, or pull</span> someone out of the glass<span className="is-more"> to see {word} without them</span>.</p>:<p className="ask-lede">The answer comes from your plan.</p>}</div>}
           {asked&&<div className={fresh?'came':''}><h1 className="ask-q" tabIndex={-1} ref={heading}>{q}</h1>
-            <div aria-live="polite">{busy&&<p className="ask-a is-busy">Checking the plan</p>}{shown&&<p className={'ask-a came'+(shown.text.length>90?' is-long':'')}>{shown.text}</p>}</div>
+            <div aria-live="polite">{busy&&<p className="ask-a is-busy">Checking the plan</p>}{shown&&(fresh?<Spoken key={q+shown.text} text={shown.text}/>:<p className={'ask-a'+(shown.text.length>90?' is-long':'')}>{shown.text}</p>)}</div>
             {shown?.rows&&<ul className="rows ask-rows came">{shown.rows.map((r,i)=><li className="row" key={i}><WhosIn.Ball who={toned(names)[names.indexOf(r!.name)]?.tone} size={32}/><b>{r!.name}</b><span className="push">{r!.big&&<b className="num">{r!.big}</b>}<small>{r!.small}</small></span></li>)}</ul>}</div>}</div>
         <div className="ask-scene" data-scene/>
         <div className="ask-foot">{told&&(kind==='whatif'||!!review)&&<section className="came ask-next" aria-label="What to do next">

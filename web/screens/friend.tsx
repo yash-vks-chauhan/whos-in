@@ -1,10 +1,13 @@
-import { useCallback,useEffect,useRef,useState,type MouseEvent,type ReactNode } from 'react';
+import { Fragment,useCallback,useEffect,useRef,useState,type MouseEvent,type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { codeDigits,codeOver,codeWait,displayDate,displayTime,errorText,InputError,money,pastRequest,request,RequestError,sameDetails,save,statusLabel,type ChargeVote,type Guest,type GuestProposal,type Hotel,type SentCode } from '../api.js';
 import WhosIn from '../look/index.js';
 import { still } from '../route.js';
 import { loadHotel,toned } from '../trip.js';
 import { useAction } from '../ui.js';
 import { Screen } from './screen.js';
+import { failWait,helpWith,setOffline,Wait } from '../wait.js';
+import { WaitButton } from '../waits.js';
 
 /** What a code has to confirm: one exact share, or one exact payment. */
 type Target={proposal:string;version:number;amount:number}|{payment:string;amount:number};
@@ -98,7 +101,7 @@ function Words({question,preference='',act}:{question?:Question;preference?:stri
   },e)}>
     <label className="lab">{question?.question??'Anything the organizer should know?'}
       <input className="box" value={text} placeholder={question?'Your answer':'For example, a window seat'} maxLength={120} pattern=".*\S.*" title="Write a few words" required onChange={e=>{setTyped(e.target.value);setSaved(false)}}/></label>
-    <button type="submit" className="btn line" aria-busy={action.busy||undefined}>{question?'Send the answer':'Save it'}</button>
+    <WaitButton type="submit" className="btn line" busy={action.busy}>{question?'Send the answer':'Save it'}</WaitButton>
     <p className="tiny" aria-live="polite">{saved?'Saved. The organizer can see it.':''}</p><Wrong text={action.error}/>
   </form>;
 }
@@ -119,12 +122,17 @@ function seatsOf(cost:ChargeVote,person:string,hotel?:Hotel){
   return {names,tones:names.map((_,i)=>i===me?mine:rest[i<me?i:i-1]!),plan:names.map(()=>1),me,asked:names.map((_,i)=>i===me)};
 }
 
+/** The page of a friend with one question, for its lines. Nobody sees these words. */
+const laid={title:'',demo:true,person:'Neha',proposals:[{id:'',version:1,kind:'split',state:'pending',reason:'Aman will join on Saturday, not Friday.',activity:'Friday hotel',waiting:false,responded:false,title:'Friday hotel',currency:'INR',amount:200000,was:150000,increase:50000,total:600000,sharing:3,payer:'Rahul'}],
+  activities:['Friday hotel','Saturday hotel','Airport cab'].map((title,i)=>({id:String(i),title,version:1,rosterVersion:1,date:'2027-01-1'+(5+i),time:'14:00',status:'confirmed',disputed:false})),
+  charges:[{title:'Friday hotel',currency:'INR',amount:150000,total:600000,sharing:4,payer:'Rahul'},{title:'Airport cab',currency:'INR',amount:30000,total:120000,sharing:4,payer:'Priya'}]} as unknown as Guest;
+
 /**
  * The page behind a private link. One question at a time, as in the design. Below it stands
  * whatever else the link allows: replies, tasks, notes for the organizer and payments.
  */
 export function Friend({token,embedded,leave,after}:{token:string|null;embedded:boolean;leave:()=>void;after?:ReactNode}){
-  const [data,setData]=useState<Guest>();
+  const [loaded,setData]=useState<Guest>();
   const [hotel,setHotel]=useState<Hotel>();
   const [error,setError]=useState('');
   const [invalid,setInvalid]=useState(!token);
@@ -150,14 +158,21 @@ export function Friend({token,embedded,leave,after}:{token:string|null;embedded:
       const view=await request<Guest>('/api/participant',{bearer:token});
       const sample=view.demo&&view.title==='Goa weekend'?await loadHotel():undefined;
       // A slow answer must not replace a newer one.
-      if(ticket===serial.current){setData(view);setHotel(sample);setError('')}
+      if(ticket===serial.current){flushSync(()=>{setData(view);setHotel(sample);setError('')});setOffline()}
       return view;
     }catch(e){
       if(ticket!==serial.current)return;
-      if(e instanceof RequestError&&[401,403,404].includes(e.status)){setInvalid(true);setData(undefined);setPage({live:true})}
+      if(e instanceof RequestError&&[401,403,404].includes(e.status)){flushSync(()=>{setInvalid(true);setData(undefined);setPage({live:true});setError(errorText(e))});return}
+      if(e instanceof RequestError&&e.code==='network'){
+        if(there.current){setOffline('');return}
+        failWait('Nothing in the plan has changed. Check the connection, then try again.');
+      }else if(!there.current)failWait(errorText(e));
       setError(errorText(e));
     }
   },[token]);
+  const there=useRef(false);
+  there.current=!!loaded;
+  helpWith({name:'your page',retry:()=>void refresh()});
   useEffect(()=>{void refresh()},[refresh]);
   const answering=page.view==='code'||page.view==='decide';
   useEffect(()=>{
@@ -294,15 +309,13 @@ export function Friend({token,embedded,leave,after}:{token:string|null;embedded:
   });
   const back=embedded&&<a href="/plan" onClick={e=>{e.preventDefault();leave()}}>Back to the organizer</a>;
 
+  const blank=!loaded&&!invalid,data=loaded??laid;
   const fresh=page.live?' came':'';
-  const top=<header className="fr-top"><span className="fr-brand"><WhosIn.Mark size={24}/><b>{data?.title??'Who’s In?'}</b></span>
-    {data&&<span className="fr-me"><span className={'gm gm-'+toned([data.person])[0]!.tone.toLowerCase()+' is-in'} style={{'--s':'24px'} as object} aria-hidden="true"/><b>{data.person}</b></span>}</header>;
-  const frame=(content:ReactNode,below?:ReactNode,mode='wait')=><Screen className="page friend" mode={mode}>{top}<main id="content" tabIndex={-1} className="fr-main">{content}</main>{below}{after}</Screen>;
+  const top=<header className="fr-top"><span className="fr-brand"><WhosIn.Mark size={24}/><b>{loaded?.title??'Who’s In?'}</b></span>
+    {loaded&&<span className="fr-me"><span className={'gm gm-'+toned([loaded.person])[0]!.tone.toLowerCase()+' is-in'} style={{'--s':'24px'} as object} aria-hidden="true"/><b>{loaded.person}</b></span>}</header>;
+  const frame=(content:ReactNode,below?:ReactNode,mode='wait')=><Screen className="page friend" mode={mode}>{top}<main id="content" tabIndex={-1} className="fr-main"><Wait key={blank?'blank':'page'} kind="friend" blank={blank}/><Fragment key={blank?'laid':'there'}>{content}</Fragment></main>{!blank&&below}{after}</Screen>;
   if(invalid)return frame(<><div className={'fr-head'+fresh}><h1 tabIndex={-1} ref={title}>This link has ended.</h1><p>Ask the organizer for a new one. {back}</p></div>
     <div className="fr-gone" aria-hidden="true"><span className="wi-hollow"/></div></>,undefined,'expired');
-  if(!data)return frame(error?<div className="fr-head came"><h1 tabIndex={-1}>This page could not open.</h1><p role="alert">{error}</p><p><button type="button" className="btn" onClick={()=>void refresh()}>Try again</button></p></div>:
-    <p className="tiny late" role="status">Opening your page…</p>);
-
   const splits=data.proposals.filter((p):p is ChargeVote=>p.kind==='split'),others=data.proposals.filter(p=>p.kind!=='split');
   const open=splits.filter(p=>p.state==='pending'&&!p.responded),question=open.find(p=>!p.waiting)??open[0];
   const asked=others.filter(p=>p.state==='pending'&&!p.responded||said[p.id]!==undefined&&page.live&&p.state!=='stale');
@@ -341,7 +354,7 @@ export function Friend({token,embedded,leave,after}:{token:string|null;embedded:
       {places.length>0&&<details className="src"><summary><span>Where it is</span><Chevron/></summary>{places.map(a=><p className="tiny" key={a.id}>{a.title}: {[a.venue,a.destination].filter(Boolean).join(', ')}.</p>)}</details>}
       {past.length>0&&<details className="src"><summary><span>Earlier answers</span><Chevron/></summary>{past.map(p=>{const {title,detail,state}=pastRequest(p);return <p className="tiny" key={p.id}>{title}: {state.toLowerCase()}. {detail}</p>})}</details>}
       {!embedded&&<details className="src"><summary><span>Leave this plan</span><Chevron/></summary><p className="tiny">Your link stops working on every device. Ask for a new one to come back.</p>
-        <button type="button" className="btn line" aria-busy={leaving.busy||undefined} onClick={()=>void stop()}>End this link</button><Wrong text={leaving.error}/></details>}
+        <WaitButton className="btn line" busy={leaving.busy} onClick={()=>void stop()}>End this link</WaitButton><Wrong text={leaving.error}/></details>}
     </div></div>;
   const problem=page.problem||error;
 
@@ -355,7 +368,7 @@ export function Friend({token,embedded,leave,after}:{token:string|null;embedded:
       <button type="button" className="quiet" onClick={()=>go('home')}>Not now</button></section></>,undefined,'code');
 
   if(view==='decide'&&payment)return frame(<><div className={'fr-head'+fresh}><h1 tabIndex={-1} ref={title}>Did {money(payment.amount,payment.currency)} arrive?</h1><p>{from(payment)}, for the {payment.title}. Nothing is saved until you press.</p></div>
-    <section className={'fr-pick'+fresh} aria-label="Your answer"><button type="button" className="btn" aria-busy={!!fall||undefined} onClick={()=>decide(true)}>Yes, I have it</button><button type="button" className="quiet" onClick={()=>go('home')}>Not now</button><Wrong text={problem}/></section></>,undefined,'decide');
+    <section className={'fr-pick'+fresh} aria-label="Your answer"><WaitButton busy={!!fall} onClick={()=>decide(true)}>Yes, I have it</WaitButton><button type="button" className="quiet" onClick={()=>go('home')}>Not now</button><Wrong text={problem}/></section></>,undefined,'decide');
   if(view==='decide'&&cost)return frame(<><div className={'fr-head'+fresh}><h1 tabIndex={-1} ref={title}>Is {money(cost.amount,cost.currency)} fine?</h1><p>Press a side. Nothing is saved until you do.</p></div>
     <section className={'fr-pick'+fresh} aria-label="Your answer"><div className={'verdict'+(fall?' to-'+fall:'')}><span className="verdict-ball" aria-hidden="true"><span className={'gm gm-'+toned([data.person])[0]!.tone.toLowerCase()+' is-in'} style={{'--s':'92px'} as object}/></span>
       <button type="button" className="verdict-no" onClick={()=>decide(false)}><i aria-hidden="true"/><b>No</b><span>Stay at {money(cost.was,cost.currency)}</span></button>

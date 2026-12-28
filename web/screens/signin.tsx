@@ -4,6 +4,7 @@ import WhosIn from '../look/index.js';
 import { still } from '../route.js';
 import { listed,load,shortDates,toned,type Ready } from '../trip.js';
 import { PlainBar,Screen } from './screen.js';
+import { WaitButton } from '../waits.js';
 
 const samples=['482913','607254','135860'] as const;
 const address=/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -168,7 +169,7 @@ export class SignIn extends Component<Props,State>{
             <div className={'pill'+(bad?' is-bad':'')}>
               <input id="si-email" type="email" inputMode="email" autoComplete="email" autoCapitalize="off" enterKeyHint="send" spellCheck={false} placeholder="you@example.com" value={email} readOnly={sending}
                 onChange={e=>this.setState({email:e.target.value,bad:false,wrong:''})} ref={this.emailRef} aria-invalid={bad}/>
-              <button type="submit" className="btn" aria-busy={sending||undefined}>{sending?'Sending…':'Send the code'}</button></div></form>}
+              <WaitButton type="submit" busy={sending}>Send the code</WaitButton></div></form>}
           <p className="si-foot">Just looking? <a href="/sample">Open the sample trip</a></p></div>}
         {step==='code'&&<><div className={'si-pane is-code'+fresh}>
           <div className="si-words"><h1 className="si-title" tabIndex={-1}>Enter the code</h1><p className={wrong?'is-wrong':''} aria-live="polite">{wrong||(email?'Code for '+email:'Six digits, good for five minutes.')}</p></div>

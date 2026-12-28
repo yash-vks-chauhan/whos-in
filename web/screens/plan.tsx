@@ -1,6 +1,6 @@
 import { useEffect,useRef,useState,type KeyboardEvent,type MouseEvent,type ReactNode } from 'react';
 import { answerOf,asked,caseOf,caseText,cases,cap,each,evenly,everyOf,naming,payers,replyText,requestPath,says,stageOfCase,storyOf,the,topicPath,upTo,type Case,type CaseStage } from '../cases.js';
-import { inNameOrder,money,planURL,schedule,tasksInOrder,todo,who,type Activity,type Plan as PlanData,type Todo } from '../api.js';
+import { inNameOrder,money,planURL,RequestError,schedule,tasksInOrder,todo,who,type Activity,type Plan as PlanData,type Todo } from '../api.js';
 import { PlanHistory } from '../components/assistant.js';
 import { AddPerson,Account,Invite,Plans } from '../components/manage.js';
 import { ActivityDetails,Assign,Attendance,EditActivity,Member,People,Tasks } from '../components/itinerary.js';
@@ -8,6 +8,7 @@ import { SampleChat } from '../components/traces.js';
 import WhosIn,{ type Stage } from '../look/index.js';
 import { barTrip,isGoa } from '../trip.js';
 import { DialogTitle,useAction,usePlan } from '../ui.js';
+import { Ring } from '../waits.js';
 import { Chevron,friends,Marble,NeedRow,StartAgain,toTop,useNarrow,whenShort,whenText,whole,type Friend,type MarbleState } from './parts.js';
 
 const answers={in:'confirmed',maybe:'tentative',out:'cancelled'} as const;
@@ -90,6 +91,8 @@ export function Plan(){
   const [pop,setPop]=useState<Pop>(),[reply,setReply]=useState<Answer>();
   const [tried,setTried]=useState<{key:string;plan:number[]}>();
   const save=useAction();
+  /** A reply that is being saved. The plan shows it at once, with a line around the marble until it is stored. */
+  const [saving,setSaving]=useState<{a:string;person:string;value:Answer;state:'going'|'done'|'failed';why?:string}>();
   const title=useRef<HTMLHeadingElement>(null),spot=useRef<HTMLDivElement>(null),from=useRef<HTMLElement>(null);
   const toTitle=()=>setTimeout(()=>title.current?.focus({preventScroll:true}),0);
   const edit=config.mode!=='public';
@@ -149,13 +152,14 @@ export function Plan(){
 
   /** The marble of one person in the list, and what a screen reader says about it. */
   const cell=(a:Activity,p:Friend,size:number)=>{
-    const entry=a.attendance[p.id],value=answerIn(a,p.id),is=pop?.kind==='reply'&&pop.a===a.id&&pop.person===p.id;
+    const mine=saving?.a===a.id&&saving.person===p.id&&saving.state!=='failed'?saving:undefined;
+    const entry=a.attendance[p.id],value=mine?.value??answerIn(a,p.id),is=pop?.kind==='reply'&&pop.a===a.id&&pop.person===p.id;
     const waits=goa&&a.id==='fri'&&p.id==='aman'&&value==='in'&&(stage==='review'||stage==='asked')||
       plan.proposals.some(x=>x.state==='pending'&&x.item.kind==='attendance'&&x.item.person===p.id&&x.item.activity===a.id)||!!entry?.disputed||!!entry?.reconfirm;
     const state:MarbleState=waits&&value!=='out'?'asked':value??'none';
     const words=entry?.disputed?'two different answers':entry?.reconfirm?'has to answer again':value==='out'?'not going':value==='maybe'?'maybe':value?waits?'going, with a change waiting':'going':'no answer yet';
     return <button type="button" className={'cell'+(is?' is-open':'')} aria-label={p.name+', '+a.title+': '+words} aria-haspopup="dialog" aria-expanded={is}
-      onClick={e=>open('reply',a.id,p.id,waits&&goa&&a.id==='fri'&&p.id==='aman'?'out':value,e)}><Marble tone={p.tone} state={state} size={size}/></button>;
+      onClick={e=>open('reply',a.id,p.id,waits&&goa&&a.id==='fri'&&p.id==='aman'?'out':value,e)}><Marble tone={p.tone} state={state} size={size}/>{mine&&<Ring key={mine.value} done={mine.state==='done'}/>}</button>;
   };
   const planButton=(a:Activity)=>{
     const is=pop?.kind==='plan'&&pop.a===a.id;
@@ -179,6 +183,16 @@ export function Plan(){
     return [!bills.length?'Nothing':same?cap(upTo(one!.shares,one!.currency)):bills.length>1?bills.length+' bills':'By hand',note];
   };
 
+  const store=(a:string,person:string,value:Answer)=>void save.run(async()=>{
+    const mine={a,person,value};
+    setSaving({...mine,state:'going'});
+    try{
+      await write(planURL(plan.id,'attendance'),{revision:plan.revision,activity:a,person,status:answers[value]});
+      setSaving({...mine,state:'done'});
+      say(who(plan,person)+(value==='maybe'?' may come':value==='out'?' is not going':' is going'),'The agreed shares stay the same.');
+      setTimeout(()=>setSaving(now=>now?.state==='done'?undefined:now),1100);
+    }catch(e){setSaving({...mine,state:'failed',why:e instanceof RequestError&&e.code!=='network'?e.message:''})}
+  });
   const card=pop&&plan.activities[pop.a],person=pop&&all.find(p=>p.id===pop.person);
   const popStyle=pop?{left:pop.left,top:pop.top,right:'auto'}:undefined;
   const heading=(text:string)=><h3 tabIndex={-1} ref={el=>{if(el&&from.current&&!el.dataset.seen){el.dataset.seen='1';el.focus({preventScroll:true})}}}>{text}</h3>;
@@ -197,22 +211,20 @@ export function Plan(){
       reply!=='out'||!goa&&!bills.length?'Nobody’s share changes.':!bills.length?'Nobody pays more. There is no bill yet.':!shares?'Nobody would pay more.':bills.length>1||!same?'The shares have to be set again.':more<1?'Nobody would pay more.':sayMore(inNameOrder(plan,others));
     const note=isKey&&stage==='agreed'?askers.length?cap(everyOf(plan,askers))+' said yes.':'You approved this yourself.':isKey&&stage==='declined'?needText(plan,story!,'declined')[0].split('.')[0]+'. Aman still has a '+money(room!.shares.aman??0,room!.currency)+' share.':
       locked?'Not going is confirmed. The old shares stay until all three say yes.':!goa&&!bills.length?'There is no bill yet.':reply==='out'&&shares?'They must say yes first. Until then, the old shares stay.':reply==='maybe'?'A maybe still counts in the split.':'The split stays as agreed.';
-    const saveReply=()=>save.run(async()=>{
+    const saveReply=()=>{
       if(!reply)return;
-      if(reply!==value)await write(planURL(plan.id,'attendance'),{revision:plan.revision,activity:card.id,person:person.id,status:answers[reply]});
-      setTried(undefined);
-      say(person.name+(reply==='maybe'?' may come':reply==='out'?' is not going':' is going'),'The agreed shares stay the same.');
-      shut();
-    });
+      setTried(undefined);shut();
+      if(reply===value)say(person.name+(reply==='maybe'?' may come':reply==='out'?' is not going':' is going'),'The agreed shares stay the same.');
+      else store(card.id,person.id,reply);
+    };
     const effect=!isKey&&!own&&!!reply&&reply!==value&&bills.length>0&&(reply==='in'?bills.some(b=>!b.shares[person.id]):shares);
     return <div className="wi-pop is-card" role="dialog" aria-label={person.name+', '+card.title} style={popStyle}>{heading(person.name+', '+card.title)}<p className="tiny">{whenText(card)}{card.venue||card.destination?', '+(card.venue??card.destination):''}</p>
       {!locked&&<fieldset className="choices"><legend className="sr">Is {person.name} going?</legend>{([['in','Going'],['maybe','Maybe'],['out','Not going']] as const).map(([k,label])=>
         <label className="choice" key={k}><input type="radio" name="reply" checked={reply===k} onChange={()=>setReply(k)}/><Marble tone={person.tone} state={k} size={38}/>{label}</label>)}</fieldset>}
       <p className="pop-say" aria-live="polite">{own?<><b>{entry?.disputed?person.name+' has two different answers.':entry?.reconfirm?'The plan changed after '+person.name+' answered.':person.name+' gave this answer.'}</b><span>Check with {person.name} before you change it.</span></>:<><b><span>{line}</span></b><span>{note}</span></>}</p>
-      {save.error&&<p className="tiny is-miss" role="alert">{save.error}</p>}
       {isKey&&<a className="btn" style={{width:'100%'}} href="/change">{gone?'Open the change':'See what it changes'}</a>}
       {!locked&&(own?<button type="button" className="btn" style={{width:'100%',marginTop:8}} onClick={()=>instead(<Attendance aid={card.id} person={person.id}/>)}>Settle the answer</button>:
-        <button type="button" className={isKey?'btn line':'btn'} style={{width:'100%',marginTop:8}} disabled={!reply} aria-busy={save.busy||undefined} onClick={saveReply}>{isKey?'Save the reply only':'Save the reply'}</button>)}
+        <button type="button" className={isKey?'btn line':'btn'} style={{width:'100%',marginTop:8}} disabled={!reply||save.busy} onClick={saveReply}>{isKey?'Save the reply only':'Save the reply'}</button>)}
       <div className="acts pop-more">{effect&&<a className="quiet" href={topicPath({reply:{activity:card.id,person:person.id,after:answers[reply!]}})}>See what it changes</a>}
         <button type="button" className="quiet" onClick={()=>instead(<Member p={plan.participants[person.id]!}/>)}>More about {person.name}</button></div></div>;
   };
@@ -270,6 +282,7 @@ export function Plan(){
           <td className="end"><span className="num" style={{fontSize:20,fontWeight:600,letterSpacing:'-.03em'}}>{sum}</span><small>{note}</small></td></tr>})}</tbody></table></div>}
       <ul className={'rows '+(all.length<=8?'only-slimx':'is-crowd')}>{activities.map(a=><li className="slim-plan" key={a.id}><div className="slim-head">{planButton(a)}<span className="num" style={{fontSize:18,fontWeight:600,textAlign:'right'}}>{eachOf(a)[0]}</span></div>
         <ul className={all.length===4?undefined:'is-many'}>{all.map(p=><li key={p.id}>{cell(a,p,44)}<span>{p.name}</span></li>)}</ul></li>)}</ul>
+      {saving?.state==='failed'&&<p className="sub1 unsaved" role="alert">That did not save. {saving.why||who(plan,saving.person)+' is still '+({in:'in',maybe:'a maybe',out:'out'} as const)[answerIn(plan.activities[saving.a]!,saving.person)??'in']+'.'} <button type="button" className="quiet" onClick={()=>store(saving.a,saving.person,saving.value)}>Try again</button></p>}
       {pop&&<button type="button" className="shade" tabIndex={-1} aria-label="Close" onClick={shut}/>}
       {pop?.kind==='reply'?replyCard():pop?planCard():null}</div></section>}
     <section className="wrap sect" aria-labelledby="stand"><div style={{display:'flex',flexWrap:'wrap',alignItems:'baseline',justifyContent:'space-between',gap:'8px 24px',marginBottom:22}}><h2 className="h2" id="stand">Who owes what</h2><a className="quiet" href="/costs">See the costs</a></div>
