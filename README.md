@@ -17,7 +17,7 @@ npm ci
 npm run app
 ```
 
-Click **Review changes** on the fictional Goa trip. Aman's Friday cancellation raises the other guests' proposed shares from ₹1,500 to ₹2,000. Review the source message, change the room total and check who needs to approve. Use **Invite** to try the experience from a participant's phone-sized view. Open [Trace lab](http://127.0.0.1:4321/trace) for the recorded Sentry examples and interactive comparisons.
+Choose **Open the sample trip** and click **Review changes** on the fictional Goa trip. Aman's Friday cancellation raises the other guests' proposed shares from ₹1,500 to ₹2,000. Review the source message, change the room total and check who needs to approve. Use **Invite** to try the experience from a participant's phone-sized view. Open [Trace lab](http://127.0.0.1:4321/trace) for the recorded Sentry examples and interactive comparisons.
 
 The default app binds to this computer, uses a disposable database and simulates verification. It ignores the project's `.env`. The sample needs no API key. Analyzing your own selection separately requires local Ollama with `qwen3.5:4b`. Read the [browser guide](docs/web.md) before importing messages, enabling accounts or using persistent storage. The hosted API linked above runs separately and does not serve this frontend.
 

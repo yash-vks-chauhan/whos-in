@@ -54,7 +54,7 @@ details[open] summary{padding-bottom:10px;border-bottom:1px solid var(--line)}
 .note.warn{background:#fff5da;color:#714c0d}
 .error-line{background:#fff0e9;color:#9c311b}
 .error-line span{flex:1}
-#root>.error-line{border-radius:0;justify-content:center}
+.old>.error-line{border-radius:0;justify-content:center}
 blockquote{color:#38483f;border-left:3px solid #93b3a2;border-radius:0 11px 11px 0}
 .checkline{display:flex;align-items:flex-start;gap:10px;font-size:14px;cursor:pointer;line-height:1.45;overflow-wrap:anywhere}
 .checkline .tag{margin-left:auto}

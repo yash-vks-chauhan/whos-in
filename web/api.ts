@@ -177,7 +177,7 @@ export async function save<T>(path:string,opts:{bearer?:string;body?:unknown;met
 }
 
 const credential=/^[\w-]{43}$/;
-const guestKey='whos-in:guest', hostKey='whos-in:organizer';
+const guestKey='whos-in:guest', hostKey='whos-in:organizer', asideKey='whos-in:account';
 function readSession(key:string){try{return sessionStorage.getItem(key)}catch{return null}}
 function writeSession(key:string,value?:string){
   try{if(value)sessionStorage.setItem(key,value);else sessionStorage.removeItem(key)}catch{ /* in-memory session only */ }
@@ -200,9 +200,12 @@ export function inviteUrl(token:string){
 export const forgetInvite=()=>writeSession(guestKey);
 export const dismissedExample=()=>readSession('whos-in:dismissed')??'';
 export const rememberDismissal=(id?:string)=>writeSession('whos-in:dismissed',id);
-export function readOrganizer():Session|undefined{
+/** A signed-in organizer who looks at the sample trip comes back to their own session afterwards. */
+export const setAccountAside=(session?:Session)=>writeSession(asideKey,session&&JSON.stringify(session));
+export const accountAside=()=>readOrganizer(asideKey);
+export function readOrganizer(key=hostKey):Session|undefined{
   try{
-    const user=JSON.parse(readSession(hostKey)??'null');
+    const user=JSON.parse(readSession(key)??'null');
     if(user && credential.test(user.token) && (!user.id || credential.test(user.id)))return user;
   }catch{ /* an invalid tab session never grants access */ }
 }

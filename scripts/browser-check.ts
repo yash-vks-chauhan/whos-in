@@ -6,7 +6,7 @@ import { once } from 'node:events';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
-import puppeteer, { type Page } from 'puppeteer';
+import puppeteer, { type ElementHandle,type Page } from 'puppeteer';
 import type { AxeResults } from 'axe-core';
 import { database } from '../src/server/db.js';
 import { createApi } from '../src/server/api.js';
@@ -88,43 +88,59 @@ async function makePage(origin:string){
 function controls(page:Page){
   const visible=(text:string)=>{lastAction='visible '+text;return page.waitForFunction(q=>(document.querySelector<HTMLElement>('dialog[open]')??document.body).innerText.replace(/\s+/g,' ').includes(q),{},cleanText(text))};
   const absent=(text:string)=>{lastAction='absent '+text;return page.waitForFunction(q=>!document.body.innerText.replace(/\s+/g,' ').includes(q),{},cleanText(text))};
-  const press=async(action:string,name:string,index:number,exact:boolean)=>{
+  const press=async(action:string,name:string,index:number,exact:boolean,tag:'button'|'a'='button')=>{
     lastAction=action+' '+name;
     for(;;){
-      const ref=await page.waitForFunction((q,n,exact)=>{
+      const ref=await page.waitForFunction((q,n,exact,tag)=>{
         const root=document.querySelector('dialog[open]')??document;
-        return [...root.querySelectorAll<HTMLButtonElement>('button')].filter(b=>b.getClientRects().length&&!b.disabled&&
+        return [...root.querySelectorAll<HTMLButtonElement|HTMLAnchorElement>(tag)].filter(b=>b.checkVisibility({visibilityProperty:true})&&!('disabled' in b&&b.disabled)&&
           (exact?(b.getAttribute('aria-label')||b.innerText).replace(/\s+/g,' ').trim()===q:b.innerText.includes(q)))[n]??false;
-      },{},name,index,exact);
-      const button=await ref.asElement()!.toElement('button');
+      },{},name,index,exact,tag);
+      const button=ref.asElement() as ElementHandle<HTMLElement>;
       await settled(page);
       // The page can replace a button while its window is still opening.
       const there=await button.evaluate(b=>b.isConnected);
-      if(there)await button.click();
+      if(there){
+        // The bar at the bottom of a phone can lie over a button, so scroll to it first like a person does.
+        await button.evaluate(b=>{
+          const {left,top,width,height}=b.getBoundingClientRect(),on=document.elementFromPoint(left+width/2,top+height/2);
+          if(!on||!b.contains(on))b.scrollIntoView({block:'center',behavior:'instant'});
+        });
+        await button.click();
+      }
       await ref.dispose();
       if(there)return;
     }
   };
   const click=(name:string,index=0)=>press('click',name,index,true);
+  const link=(name:string,index=0)=>press('link',name,index,true,'a');
   const row=(text:string)=>press('row',text,0,false);
+  const theme=async(name:string)=>{
+    lastAction='theme '+name;
+    await page.click('.wi-theme .wi-drop-btn');await click(name);
+    await page.waitForFunction(q=>document.querySelector('.app')?.getAttribute('data-theme')===q,{},name.split(' ')[0]!.toLowerCase());
+    await page.waitForFunction(()=>!document.querySelector('.wi-theme [data-open=true],.wi-under'));
+  };
   const fill=async(selector:string,value:string)=>{
     lastAction='fill '+selector;
     const input=await page.waitForSelector(selector,{visible:true});
     assert(input);
+    await settled(page);
     await input.click({count:3});
     await page.keyboard.press('Backspace');
     await page.keyboard.type(value);
   };
   const select=async(selector:string,value:string)=>{await page.waitForSelector(selector,{visible:true});await page.select(selector,value)};
   const close=async()=>{await click('Close');await page.waitForSelector('dialog[open]',{hidden:true})};
-  return {visible,absent,click,fill,row,select,close};
+  return {visible,absent,click,link,theme,fill,row,select,close};
 }
 
 try{
   const origin=await listen(local),publicOrigin=await listen(demo),connectedOrigin=await listen(connected);
   const page=await makePage(origin);
-  const {visible,absent,click,fill,row,select,close}=controls(page);
+  const {visible,absent,click,link,theme,fill,row,select,close}=controls(page);
   const resize=(width:number,height:number)=>page.setViewport({width,height});
+  const at=(path:string)=>{lastAction='address '+path;return page.waitForFunction(p=>location.pathname+location.hash===p,{},path)};
   // The same organizer changes the plan on another device.
   const elsewhere=(operation:string,body:object)=>page.evaluate(async(operation,body)=>{
     const {id,token}=JSON.parse(sessionStorage.getItem('whos-in:organizer')!) as {id:string;token:string};
@@ -133,8 +149,53 @@ try{
     const saved=await fetch('/api/plans/'+id+'/'+operation,{method:'POST',headers,body:JSON.stringify({revision:plan.revision,...body})});
     if(!saved.ok)throw Error('The other device got '+saved.status);
   },operation,body);
-  go('responsive dashboard');
+  go('website, three themes and widths');
   await page.goto(origin);
+  await visible('A friend drops out in the group chat.');
+  for(const name of ['Dark','Sea glass','Light']){
+    await theme(name);await screen(page,'website-'+name.split(' ')[0]!.toLowerCase()+'-viewport');await audit(page,'website '+name);
+  }
+  await theme('Dark');await page.reload();
+  await page.waitForFunction(()=>document.querySelector('.app')?.getAttribute('data-theme')==='dark');
+  await theme('Light');
+  // The whole story runs forwards and backwards with the scroll.
+  for(const part of [.1,.25,.4,.55,.7,.85,1,.6,.3,0]){
+    await page.evaluate(p=>window.scrollTo({top:p*(document.documentElement.scrollHeight-innerHeight),behavior:'instant'}),part);
+    await new Promise(done=>setTimeout(done,250));
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'The website overflows at '+part);
+  }
+  // The film holds a reader at each of its two big moments, so the way to the top can take more than one scroll.
+  await page.waitForFunction(()=>{if(!scrollY)return true;window.scrollTo({top:0,behavior:'instant'});return false},{polling:500});
+  for(const [w,h] of [[1024,768],[761,900],[760,900],[390,844],[360,740],[320,650]] as const){
+    await resize(w,h);await visible('Open the sample trip');await screen(page,'website-'+w+'-viewport');
+  }
+  await resize(390,844);await audit(page,'website on a phone');
+  await click('Menu');await visible('How it was tested');await screen(page,'website-menu-viewport');await audit(page,'website menu');
+  await page.keyboard.press('Escape');await page.waitForSelector('.wi-swell',{hidden:true});
+  go('sample sign-in, page changes and the Back button');
+  await resize(1440,1000);await page.waitForSelector('.wi-bar a[href="/signin"]',{visible:true});
+  await link('Sign in');await at('/signin');await visible('We’ll email you a code.');
+  assert.equal(await page.title(),'Sign in · Who’s In?');
+  assert(await page.evaluate(()=>document.activeElement?.classList.contains('app')),'The keyboard stays on the page that closed');
+  await screen(page,'signin');await audit(page,'sign-in');
+  await fill('#si-email','ravi');await click('Send the code');await visible('That address is not complete');
+  await fill('#si-email','ravi@example.invalid');await click('Send the code');await visible('Sample, no email was sent.');
+  await screen(page,'signin-code');await audit(page,'sign-in code');
+  await fill('#si-code','111111');await visible('This code is wrong or too old.');
+  await page.waitForFunction(()=>document.querySelector<HTMLInputElement>('#si-code')?.value==='');
+  await click('Use it');await visible('You’re in.');await visible('Goa weekend');
+  await screen(page,'signin-done');await audit(page,'signed in');
+  await link('Open Goa weekend');await at('/plan');await visible('Review changes');
+  assert.equal(await page.title(),'Plan · Goa weekend · Who’s In?');
+  await link('Costs');await at('/costs');await visible('Agreed shares and confirmed payments only');
+  await link('Decisions');await at('/decisions');await page.waitForSelector('[aria-label="Filter decisions"]');
+  await link('Ask');await at('/ask');await visible('Who owes what?');await screen(page,'ask-viewport');
+  await page.goBack();await at('/decisions');await page.waitForSelector('[aria-label="Filter decisions"]');
+  await page.goBack();await at('/costs');await visible('Agreed shares and confirmed payments only');
+  await page.goForward();await at('/decisions');await page.waitForSelector('[aria-label="Filter decisions"]');
+  assert.equal(await page.title(),'Decisions · Goa weekend · Who’s In?');
+  go('responsive dashboard');
+  await page.goto(origin+'/plan');
   await visible('₹2,000');
   await screen(page,'dashboard');
   await screen(page,'dashboard-viewport');
@@ -252,7 +313,7 @@ try{
   await click('Reply links');await visible('Same replies, different people');await click('Swapped');await visible('Model calls');
   await click('Missing');await visible('2 replies awaiting clarification');
   await click('Hotel split');await click('₹4,500');await visible('required from Organizer');
-  await click('₹4,501');await visible('₹1,500.34');await click('Back to planner');
+  await click('₹4,501');await visible('₹1,500.34');await link('Plan');await at('/plan');
   go('fresh demo and locally masked import');
   await click('Workspace settings');await row('Reset Goa example');await click('Reset example');await visible('Review changes');
   await click('Import chat');await visible('Private preview'.toUpperCase());
@@ -335,7 +396,7 @@ try{
   go('restricted example');
   const limited=await makePage(publicOrigin);
   const publicView=controls(limited);
-  await limited.goto(publicOrigin);await publicView.click('Open Goa weekend');
+  await limited.goto(publicOrigin);await publicView.link('Open the sample trip');
   await publicView.visible('Review changes');await publicView.absent('Import chat');
   await publicView.click('Sample chat');await publicView.visible('Source conversation');await publicView.close();
   await publicView.click('Review changes');await publicView.visible('Create 2 proposals');
@@ -347,16 +408,19 @@ try{
     const device=await makePage(connectedOrigin);
     const user=controls(device);
     await device.setViewport({width:390,height:844});
-    await device.goto(connectedOrigin);
+    // Without a session a trip page leads to the sign-in page.
+    await device.goto(connectedOrigin+'/plan');
     await user.fill('input[type=email]','planner@example.invalid');
-    await user.click('Send sign-in code');await user.visible('Verification code');
+    await user.click('Send the code');await user.visible('Enter the code');
     assert(simulatedCode);
-    await user.visible('Send again');
+    await user.visible('New code in');await user.absent('no email was sent');
+    // The last digit sends the code.
     await user.fill('input[autocomplete=one-time-code]',simulatedCode.slice(0,3)+' '+simulatedCode.slice(3));
-    await user.click('Sign in');
+    await user.visible('You’re in.');
     return {device,user};
   };
   const first=await startSession();
+  await first.user.visible('No trip yet');await first.user.link('Start a trip');
   await first.user.visible('New plan');
   await first.user.fill('input[placeholder="Sunday brunch"]','Sunday potluck');
   await first.user.fill('textarea','Sam, sam');await first.user.click('Create plan');
@@ -365,10 +429,10 @@ try{
   await first.user.visible('Sunday potluck');
   await screen(first.device,'new-plan-viewport');await audit(first.device,'empty plan');
   const second=await startSession();
-  await second.user.visible('Sunday potluck');
+  await second.user.link('Open Sunday potluck');await second.user.visible('Import chat');
   await first.device.bringToFront();
   await first.user.click('Workspace settings');await first.user.row('Sign out');await first.user.click('End session');
-  await first.user.visible('Send sign-in code');await first.device.reload();await first.user.visible('Send sign-in code');
+  await first.user.visible('Send the code');await first.device.reload();await first.user.visible('Send the code');
   await second.device.reload();await second.user.visible('Sunday potluck');
   await first.device.close();await second.device.close();
   assert.deepEqual(browserErrors,[]);

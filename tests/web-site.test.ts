@@ -8,11 +8,11 @@ import { webSite } from '../src/server/site.js';
 import { httpServer } from '../src/server/http.js';
 
 const dir=mkdtempSync(join(tmpdir(),'planner-static-'));
-const asset='app-QW8D5X6C.js';
+const asset='app-QW8D5X6C.js',glass='aman-QW8D5X6C.webp',icon='tick-QW8D5X6C.svg';
 for(const [name,content] of Object.entries({
   'index.html':'<main>Local</main>',
-  'assets.json':JSON.stringify([asset]),
-  [asset]:'// public',
+  'assets.json':JSON.stringify([asset,glass,icon]),
+  [asset]:'// public',[glass]:'glass',[icon]:'<svg/>',
   'unlisted-QW8D5X6C.js':'private',
   '.env':'private',
 })) writeFileSync(join(dir,name),content);
@@ -45,7 +45,7 @@ function send(path:string,headers:Record<string,string>={},method='GET',data='',
 const nav={'Sec-Fetch-Site':'cross-site','Sec-Fetch-Mode':'navigate','Sec-Fetch-Dest':'document'};
 
 test('top-level external links can open the planner shell, never a data request or an iframe',async()=>{
-  for(const path of ['/','/invite','/trace']){
+  for(const path of ['/','/signin','/sample','/plan','/costs','/decisions','/ask','/change','/import','/tests','/invite','/trace']){
     const res=await send(path,nav);
     expect(res.status).toBe(200);
     expect(res.body).toBe('<main>Local</main>');
@@ -73,6 +73,10 @@ test('top-level external links can open the planner shell, never a data request 
 test('the asset manifest limits public files even if private files are in the build folder',async()=>{
   expect((await send('/'+asset+'?foo=1')).body).toBe('// public');
   expect((await send('/'+asset,{},'HEAD')).body).toBe('');
+  for(const [path,type,body] of [[glass,'image/webp','glass'],[icon,'image/svg+xml','<svg/>']] as const){
+    const image=await send('/'+path);
+    expect([image.status,image.headers['content-type'],image.body]).toEqual([200,type,body]);
+  }
   expect((await send('/',{},'POST')).status).toBe(405);
   for(const path of ['/.env','/assets.json','/unlisted-QW8D5X6C.js','/assets/../.env','/../.env','/%2e%2e/.env','/local','/invite/token','/index.html.js','/evidence/other.jpg']){
     const res=await send(path);

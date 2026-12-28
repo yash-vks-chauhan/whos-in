@@ -1,0 +1,33 @@
+/* The few rules the website needs on top of the design's own stylesheet. */
+body{margin:0}
+.app{outline:none}
+/* The new page can be used while it is still arriving. */
+::view-transition{pointer-events:none}
+
+/* What the keyboard reaches is not left under the bars that stay in place. */
+@media (max-width:760px){html:has(nav.wi-dock){scroll-padding:84px 0 calc(104px + env(safe-area-inset-bottom))}}
+
+/* Names that people type can be longer than "Goa weekend". */
+.wi-trip .wi-drop-btn>span:first-child{overflow:hidden;max-width:clamp(96px,44.8vw - 392px,210px);text-overflow:ellipsis}
+.wi-swell-top .wi-word{right:88px;display:-webkit-box;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere}
+.wi-triphead strong,.wi-triphead li,.si-trip p{min-width:0;overflow-wrap:anywhere}
+.wi-triphead li{padding-right:6px}
+/* A trip with many people scrolls inside its box. */
+.wi-pop.is-trip{max-height:calc(100vh - 96px);overflow:auto;overscroll-behavior:contain}
+.wi-flip>span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.si-trip>div{min-width:0}
+.si-trip .btn{flex:none;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+
+/* Only a slow connection sees this line. */
+.late{margin-block:48px;color:var(--mute);animation:late .3s .5s both}
+@keyframes late{from{opacity:0}}
+
+/* The inside of the screens that still have their first look. */
+.old{min-width:0;background:var(--paper);letter-spacing:normal}
+.app.page>main>.old{flex:1}
+.app.page>main{display:flex;flex-direction:column}
+/* Their paper also covers the room the page keeps free at its end. */
+.app.page>main>.old{--end:88px;margin-bottom:calc(-1*var(--end));padding-bottom:var(--end)}
+@media (max-width:760px){.app.page>main>.old{--end:calc(136px + env(safe-area-inset-bottom))}}
+.old.whole{min-height:100vh;min-height:100dvh}
+.old .tools{background:none;border:0}

@@ -1,179 +1,228 @@
-import { useCallback,useEffect,useRef,useState,type FormEvent } from 'react';
+import { useCallback,useEffect,useLayoutEffect,useRef,useState,type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { dismissedExample,rememberDismissal } from './api.js';
-import { ArrowLeft,ArrowRight,Check,FlaskConical,Mail,RefreshCw,ShieldCheck } from 'lucide-react';
-import { request,save,errorText,InputError,RequestError,planURL,takeInvite,forgetInvite,readOrganizer,saveOrganizer,type Session,type WebMode,type Snapshot,type Hotel,type Method,type Trip } from './api.js';
-import { Brand,Button,Context,DialogTitle,ErrorLine,Loading,Toast,sections,useAction,type Section,type Workspace,Message } from './ui.js';
+import { accountAside,dismissedExample,errorText,forgetInvite,planURL,readOrganizer,rememberDismissal,request,RequestError,save,saveOrganizer,setAccountAside,takeInvite,type Hotel,type Method,type Session,type Snapshot,type Trip,type WebMode } from './api.js';
+import { Button,Context,ErrorLine,Toast,type Section,type Workspace } from './ui.js';
 import { Boundary,goTo,useDialogs } from './windows.js';
 import { Organizer } from './components/organizer.js';
-import { CodeField,Participant,useCode } from './components/participant.js';
+import { Participant } from './components/participant.js';
 import { TraceLab } from './components/traces.js';
 import { CreatePlan } from './components/manage.js';
+import { Planner } from './components/assistant.js';
+import { followLinks,isTrip,keepPlaces,parse,placeOf,rememberPlace,sectionPath,turn,type Route } from './route.js';
+import { barTrip,isGoa,load,loadHotel,type Ready } from './trip.js';
+import { Landing } from './screens/landing.js';
+import { Notice,PlainBar,Screen,TripScreen } from './screens/screen.js';
+import { SignIn } from './screens/signin.js';
+import './look/font.css';
+import './look/look.css';
 import './style.css';
-
+import './shell.css';
 // A reload keeps the history entry of a window that is no longer open.
 if(history.state?.window||history.state?.guest)history.replaceState(null,'');
 const invite=takeInvite();
+keepPlaces();
 const mount=document.getElementById('root')!;
-const sectionFromHash=()=>sections.find(n=>'#'+n.toLowerCase()===location.hash)??'Overview';
-
-function Start({config,enter,tryDemo,lab,error,busy}:{config:WebMode;enter:(s:Session)=>void;tryDemo:()=>void;lab:()=>void;error:string;busy:boolean}){
-  const [email,setEmail]=useState('');
-  const [edits,setEdits]=useState(0);
-  const [again,setAgain]=useState(false);
-  const {sent,live,save,code,setCode,ask,check}=useCode();
-  const action=useAction();
-  const address=email.trim();
-  // The last code and its limits belong to one address.
-  const change=(text:string)=>{setEmail(text);save();setCode('')};
-  const send=async(repeat:boolean)=>{
-    setAgain(repeat);
-    try{await ask(()=>request('/api/auth/start',{body:{email:address}}))}
-    catch(e){throw e instanceof RequestError&&e.code==='delivery_unavailable'?new InputError('The code could not be sent. Check the address and try again.'):e}
-    finally{setAgain(false)}
-  };
-  const signIn=(e:FormEvent)=>action.run(()=>live?check(async()=>{
-    const {token}=await request<{token:string}>('/api/auth/confirm',{body:{email:address,code}});
-    enter({token,id:'',demo:false});
-  }):send(false),e);
-  return <main className="welcome"><Brand/><div className="welcome-card">
-    <div className="mini-cover"/>
-    <div className="col"><h1>{config.email?'Welcome back':config.mode==='connected'?'Try the sample trip':'Start a group plan'}</h1>
-      {config.email&&<form className="col" onSubmit={signIn}>
-        <label>Email address<input key={edits} autoFocus={edits>0} type="email" autoComplete="email" required value={email} disabled={!!live} readOnly={action.busy} onChange={e=>change(e.target.value)}/></label>
-        {live&&<><CodeField label="Verification code" autoFocus sent={live} code={code} setCode={setCode}/>
-          <div className="actions left"><Button size="sm" tone="plain" busy={again} onClick={()=>action.run(()=>send(true))}>Send again</Button>
-            <Button size="sm" tone="plain" onClick={()=>{change(email);action.clear();setEdits(n=>n+1)}}>Use a different email</Button></div></>}
-        <ErrorLine message={action.error||sent?.over}/>
-        <Button key={sent?.over} autoFocus={!!sent?.over} tone="primary" busy={action.busy&&!again} type="submit">{live?<Check size={17}/>:<Mail size={17}/>}{live?'Sign in':'Send sign-in code'}</Button>
-      </form>}
-      {!config.email&&config.mode==='connected'&&<Message>Email is not set up on this server, so it cannot open real plans yet. The backend guide explains the settings.</Message>}
-      <p>{config.mode==='public'?'Try an isolated two-hour trip. All messages, people and verification codes are fictional.':'Explore the sample trip, preview changing plans and see who needs to approve each expense.'}</p>
-      <ErrorLine message={error}/>
-      <Button tone={config.email?'outline':'primary'} size="lg" busy={busy} onClick={tryDemo}>Open Goa weekend <ArrowRight size={17}/></Button>
-      <Button tone="plain" onClick={lab}><FlaskConical size={17}/>Explore Trace lab</Button>
-    </div></div></main>;
-}
+const start=parse(location.href)??parse('/')!;
+type Told={title:string;text?:string};
+const names={home:'',signin:'Sign in',tests:'How it was tested',invite:'Your invitation',plan:'Plan',costs:'Costs',decisions:'Decisions',ask:'Ask'} as const;
 
 function App(){
   const [config,setConfig]=useState<WebMode>();
-  const [session,setSession]=useState<Session|undefined>(()=>invite===undefined?readOrganizer():undefined);
+  const [route,setRoute]=useState<Route>(start);
+  const [serial,setSerial]=useState(0);
+  /** A page about a trip waits for that trip. The website and the sign-in page do not. */
+  const [ready,setReady]=useState(!isTrip(start.page)&&start.page!=='tests');
+  const [session,setSession]=useState<Session|undefined>(()=>readOrganizer());
   const [guest,setGuest]=useState<string|null|undefined>(invite);
-  const [lab,setLab]=useState(location.pathname==='/trace');
   const [data,setData]=useState<Snapshot>();
   const [hotel,setHotel]=useState<Hotel>();
   const [dismissed,setDismissed]=useState(dismissedExample);
   const [toast,notify]=useState('');
+  const [told,tell]=useState<Told>();
   const windows=useDialogs(()=>notify(''));
   const {show,close,back}=windows;
-  const [section,setSection]=useState<Section>(sectionFromHash);
-  const [error,setError]=useState('');
   const [loadError,setLoadError]=useState('');
-  const [starting,setStarting]=useState(false);
   const [failedConfig,setFailedConfig]=useState('');
-  const booted=useRef(false);
-  const serial=useRef(0);
-  const shown=useRef(0);
-  const trying=useRef(false);
-  const asGuest=(token:string)=>{
-    trying.current=true;
-    if(history.state?.window)history.replaceState({guest:true},'');else history.pushState({guest:true},'');
-    setGuest(token);
-    window.scrollTo(0,0);
-  };
-  const visit=(tab:Section)=>{
-    close();
-    setSection(tab);
-    const hash=tab==='Overview'?'':'#'+tab.toLowerCase();
-    if(location.hash!==hash)goTo('/'+hash);
-    window.scrollTo(0,0);
-  };
-  const toLab=()=>{
-    close();
-    goTo('/trace');
-    setLab(true);
-    window.scrollTo(0,0);
-  };
-  const exitLab=()=>{
-    history.replaceState(null,'','/');
-    setLab(false);setSection('Overview');
-    window.scrollTo(0,0);
-  };
-  const enter=(next?:Session)=>{
-    ++serial.current;
-    shown.current=0;
+  const now=useRef({route,session,data,hotel,config});
+  now.current={route,session,data,hotel,config};
+  const reads=useRef(0),visits=useRef(0),shown=useRef(0),trying=useRef(false),scroll=useRef(placeOf(start.path)),moved=useRef(false);
+
+  const keep=(next?:Session,ready?:Ready)=>{
+    ++reads.current;
+    shown.current=ready?.data.plan.revision??0;
     saveOrganizer(next);
-    setSession(next);setData(undefined);setError('');setLoadError('');setGuest(undefined);visit('Overview');
+    setSession(next);setData(ready?.data);setHotel(ready?.hotel);setLoadError('');
   };
-  const start=async()=>{
-    if(starting)return;
-    setStarting(true);setError('');
-    try{enter(await request<Session>('/api/demos',{body:{}}))}
-    catch(e){setError(errorText(e))}
-    finally{setStarting(false)}
+  /** Returns the trip that a page needs, "signin" when only its organizer may see it, or nothing for an account without trips. */
+  const prepare=async(sample:boolean):Promise<Ready|'signin'|{session:Session}>=>{
+    const {session,data,hotel,config}=now.current;
+    if(session&&data&&(!sample||isGoa(data.plan)))return {session,data,hotel};
+    if(session&&!(sample&&!session.demo)){
+      try{
+        const found=await load(session,sample);
+        if(found)return found;
+        if(!sample)return {session};
+      }catch(e){
+        if(!(e instanceof RequestError&&e.status===401))throw e;
+        if(!data)keep(undefined);
+        tell({title:'Your last session has ended',text:session.demo?'This is a fresh sample trip.':'Sign in again to open your trips.'});
+      }
+    }
+    if(!sample&&config?.mode==='connected')return 'signin';
+    const fresh=await request<Session>('/api/demos',{body:{}});
+    if(session&&!session.demo)setAccountAside(session);
+    const found=await load(fresh);
+    if(!found)throw Error('The sample trip is missing.');
+    return found;
   };
+  /** Opens a page of this site. What it shows is loaded first, so the old page stays until the new one is complete. */
+  const open=async(url:string,how:{pop?:boolean;replace?:boolean;first?:boolean}={})=>{
+    let to=parse(url);
+    if(!to)return;
+    const visit=++visits.current;
+    let trip:Ready|{session:Session}|undefined;
+    if(to.page==='signin'){
+      // Somebody who is signed in, or was before they looked at the sample, has nothing to do here.
+      const account=now.current.session?.demo===false?now.current.session:accountAside();
+      if(account){
+        const own=account===now.current.session&&now.current.data;
+        const found=own?{session:account,data:own}:await load(account).then(r=>r??{session:account}).catch(()=>undefined);
+        if(visit!==visits.current)return;
+        setAccountAside();
+        if(found){trip=found;to=parse('/plan')!}
+      }
+    }else if(isTrip(to.page)||to.page==='tests'&&now.current.session&&!now.current.data){
+      const slow=setTimeout(()=>tell({title:'Opening the trip…'}),900);
+      try{
+        const found=await prepare(!!to.sample);
+        if(found==='signin')to=to.page==='tests'?to:parse('/signin')!;else trip=found;
+      }catch(e){
+        if(visit!==visits.current)return;
+        if(to.page!=='tests'){
+          if(how.first||how.pop){setLoadError(errorText(e));setRoute(to);setReady(true)}
+          else tell({title:'The trip could not open',text:errorText(e)});
+          return;
+        }
+      }finally{clearTimeout(slow)}
+    }
+    if(visit!==visits.current)return;
+    const here=now.current.route,target=to;
+    const address=location.pathname+location.hash;
+    if(!how.first)rememberPlace(here.path);
+    if(target.path!==address){
+      if(how.first||how.pop||how.replace)history.replaceState(null,'',target.path);
+      else goTo(target.path);
+    }
+    const change=()=>{
+      if(!how.pop)close();
+      tell(old=>old?.title==='Opening the trip…'?undefined:old);
+      if(trip&&(trip.session!==now.current.session||!now.current.data))keep(trip.session,'data' in trip?trip:undefined);
+      moved.current=!how.first&&here.page!==target.page;
+      scroll.current=how.pop||how.first?placeOf(target.path):0;
+      setGuest(undefined);setLoadError('');setRoute(target);setReady(true);setSerial(n=>n+1);
+    };
+    if(how.first||here.page===target.page&&guestNow.current===undefined&&readyNow.current)change();
+    else turn(change);
+  };
+  const guestNow=useRef(guest),readyNow=useRef(ready),opening=useRef(open);
+  guestNow.current=guest;readyNow.current=ready;opening.current=open;
+  useLayoutEffect(()=>{
+    if(!ready)return;
+    window.scrollTo({top:scroll.current,behavior:'instant'});
+    // The keyboard and a screen reader continue at the top of the new page.
+    if(moved.current)document.querySelector<HTMLElement>('.app')?.focus({preventScroll:true});
+  },[serial,ready]);
+
   useEffect(()=>{
-    void request<WebMode>('/client-config.json').then(c=>setConfig(c)).catch(e=>setFailedConfig(errorText(e)));
+    void request<WebMode>('/client-config.json').then(c=>{
+      now.current.config=c;
+      setConfig(c);
+      if(invite===undefined&&start.page!=='home')void opening.current(location.href,{first:true});
+    }).catch(e=>setFailedConfig(errorText(e)));
     const nav=()=>{
-      setSection(sectionFromHash());setLab(location.pathname==='/trace');
+      const to=parse(location.href),from=now.current.route;
       // Back leaves the page of a guest that the organizer tries out.
-      if(trying.current&&!history.state?.guest){trying.current=false;setGuest(undefined)}
+      if(trying.current&&!history.state?.guest){trying.current=false;turn(()=>setGuest(undefined));return}
+      if(!to||history.state?.window||to.page===from.page&&to.section===from.section)return;
+      if(to.page==='invite'){location.reload();return}
+      void opening.current(location.href,{pop:true});
     };
     // A second personal link opened in this tab belongs to another person.
     const link=()=>{const token=takeInvite();if(token!==undefined)setGuest(token)};
+    const unfollow=followLinks(path=>void opening.current(path));
     window.addEventListener('popstate',nav);
     window.addEventListener('hashchange',link);
-    return()=>{window.removeEventListener('popstate',nav);window.removeEventListener('hashchange',link)};
+    return()=>{unfollow();window.removeEventListener('popstate',nav);window.removeEventListener('hashchange',link)};
   },[]);
-  useEffect(()=>{
-    if(!config||guest!==undefined||lab||booted.current)return;
-    booted.current=true;
-    if(config.mode==='local'&&!session)void start();
-  },[config,lab,session,guest]);
 
+  const asGuest=(token:string)=>{
+    trying.current=true;
+    if(history.state?.window)history.replaceState({guest:true},'');else history.pushState({guest:true},'');
+    turn(()=>{close();setGuest(token);window.scrollTo(0,0)});
+  };
+  const visit=(tab:Section)=>{close();void open(sectionPath[tab])};
   const query=useCallback(async <T,>(path:string,body?:unknown,signal?:AbortSignal):Promise<T>=>
     request<T>(path,{body,bearer:session?.token,signal}),[session?.token]);
-  const refresh=useCallback(async()=>{
-    if(!session)return;
-    const ticket=++serial.current;
+  /** Shows another plan of the same session. */
+  const changePlan=async(id:string)=>{
+    const own=now.current.session!;
+    ++reads.current;
+    close();
     try{
-      if(!session.id){
-        const list=await query<Trip[]>('/api/plans');
-        if(ticket!==serial.current)return;
-        if(list[0])enter({...session,id:list[0].id});
-        else setLoadError('new');
-        return;
-      }
+      const found=await load({...own,id});
+      if(!found)return;
+      const address=sectionPath.Overview;
+      if(location.pathname+location.hash!==address)goTo(address);
+      turn(()=>{keep(found.session,found);moved.current=true;scroll.current=0;setRoute(parse(address)!);setReady(true);setSerial(n=>n+1)});
+    }catch(e){notify(errorText(e))}
+  };
+  const ended=(message:string)=>{
+    tell({title:'You are signed out',text:message});
+    const to=parse(now.current.config?.mode==='connected'?'/signin':'/')!;
+    history.replaceState(null,'',to.path);
+    turn(()=>{close();keep(undefined);moved.current=true;scroll.current=0;setRoute(to);setReady(true);setSerial(n=>n+1)});
+  };
+  const refresh=useCallback(async()=>{
+    if(!session?.id)return;
+    const ticket=++reads.current;
+    try{
       const latest=await query<Snapshot>(planURL(session.id));
-      if(ticket!==serial.current)return;
+      if(ticket!==reads.current)return;
       setData(current=>current?.plan.id===latest.plan.id&&current.plan.revision===latest.plan.revision?current:latest);
       // A message about the last step can be out of date, such as "The recipient must confirm receipt."
       if(shown.current&&shown.current!==latest.plan.revision)notify('');
       shown.current=latest.plan.revision;
       setLoadError('');
     }catch(e){
-      if(ticket!==serial.current)return;
-      if(e instanceof RequestError&&e.status===401){enter(undefined);setError(e.message);return}
+      if(ticket!==reads.current)return;
+      if(e instanceof RequestError&&e.status===401){ended(e.message);return}
       // The example was reset in another tab. Its new copy is in the list.
       const other=e instanceof RequestError&&e.code==='plan_unavailable'?(await query<Trip[]>('/api/plans').catch(()=>[]))[0]:undefined;
-      if(ticket!==serial.current)return;
-      if(other&&other.id!==session.id){enter({...session,id:other.id});return}
+      if(ticket!==reads.current)return;
+      if(other&&other.id!==session.id){void changePlan(other.id);return}
       setLoadError(errorText(e));
     }
   },[session,query]);
-  useEffect(()=>{if(session&&!guest&&!lab)void refresh()},[session,guest,lab,refresh]);
+  const watching=!!session&&!!data&&guest===undefined&&ready&&isTrip(route.page);
+  // The plan can have changed while a personal link or another page was open.
+  const seen=useRef(false);
   useEffect(()=>{
-    if(!session||!data||guest||windows.open||lab)return;
+    if(!watching)return;
+    if(seen.current)void refresh();
+    return()=>{seen.current=true};
+  },[watching]);
+  useEffect(()=>{
+    if(!watching||windows.open)return;
     const check=()=>{if(document.visibilityState==='visible')void refresh()};
     const timer=setInterval(check,20000);
     window.addEventListener('focus',check);
     document.addEventListener('visibilitychange',check);
     return()=>{clearInterval(timer);window.removeEventListener('focus',check);document.removeEventListener('visibilitychange',check)};
-  },[session,!!data,guest,windows.open,lab,refresh]);
-  const isSample=!!data?.plan.demo&&data.plan.activities.fri?.title==='Friday hotel'&&!!data.plan.expenses.room;
+  },[watching,windows.open,refresh]);
+  const isSample=!!data&&isGoa(data.plan);
   useEffect(()=>{
-    if(isSample&&!hotel)void request<Hotel>('/api/replay/hotel').then(setHotel).catch(()=>notify('The recorded example could not load. Refresh to try again.'));
-  },[isSample]);
+    if(isSample&&!hotel)void loadHotel().then(h=>h?setHotel(h):notify('The recorded example could not load. Refresh to try again.'));
+  },[isSample,hotel]);
   const write=useCallback(async <T,>(path:string,body?:unknown,method:Method='POST'):Promise<T>=>{
     let result:T;
     try{result=await save<T>(path,{bearer:session?.token,body,method})}
@@ -186,31 +235,33 @@ function App(){
     return result;
   },[session,refresh]);
   const logout=async()=>{
-    try{
-      await query('/api/logout',{});
-      enter(undefined);
-    }catch(e){notify(errorText(e));close()}
+    try{await query('/api/logout',{})}
+    catch(e){notify(errorText(e));close();return}
+    ended('Nothing of the trip stays in this tab.');
   };
-  useEffect(()=>{
-    const subject=lab?'Trace lab':guest!==undefined?'Your invitation':data?.plan.title;
-    document.title=subject?subject+' · Who’s In?':'Who’s In? · Group planning';
-  },[lab,guest,data?.plan.title]);
 
-  if(failedConfig)return <main className="center"><Brand/><ErrorLine message={failedConfig} retry={()=>location.reload()}/></main>;
-  if(!config)return <main className="center"><Brand/><Loading label="Opening your planner…"/></main>;
-  if(guest!==undefined)return <Participant key={guest} token={guest} embedded={!!session} config={config} leave={()=>{
+  const title=data&&isTrip(route.page)&&guest===undefined?data.plan.title:'';
+  const heading=guest!==undefined?names.invite:[names[route.page],title].filter(Boolean).join(' · ');
+  useEffect(()=>{document.title=heading?heading+' · Who’s In?':'Who’s In?'},[heading]);
+  const after=<><p className="sr" role="status">{serial>1||moved.current?heading||'Who’s In?':''}</p>
+    {told&&<Notice {...told} close={()=>tell(undefined)}/>}</>;
+  const plain=(content?:ReactNode)=><Screen className="page"><PlainBar/><main id="content">{content}</main>{after}</Screen>;
+  const failed=(text:string,retry:()=>void)=>plain(<div className="wrap" role="alert"><div className="page-head"><div><h1 className="h1">This page could not open</h1><p>{text}</p></div></div>
+    <div className="hero-acts"><button type="button" className="btn" onClick={retry}>Try again</button><a className="btn plain" href="/">Go to the start</a></div></div>);
+
+  if(failedConfig&&route.page!=='home')return failed(failedConfig,()=>location.reload());
+  if(guest!==undefined)return <Screen><div className="old whole">{config?<Participant key={guest} token={guest} embedded={!!session&&trying.current} config={config} leave={()=>{
     if(session&&history.state?.guest)history.back();
-    else if(session)setGuest(undefined);
+    else if(session&&trying.current)turn(()=>setGuest(undefined));
     else{forgetInvite();location.replace('/')}
-  }}/>;
-  if(lab)return <TraceLab back={exitLab}/>;
-  if(!session)return starting?<main className="center"><Brand/><Loading label="Preparing your trip…"/></main>:<Start config={config} enter={enter} tryDemo={start} lab={toLab} error={error} busy={starting}/>;
-  if(!data){
-    if(loadError==='new')return <main className="welcome"><Brand/><div className="card col"><CreatePlan standaloneSession={session} finish={id=>enter({...session,id})}/><Button tone="plain" onClick={logout}>Sign out</Button></div></main>;
-    return <main className="center"><Brand/>{loadError?<><ErrorLine message={loadError} retry={refresh}/><Button onClick={()=>enter(undefined)}>Return to start</Button></>:<Loading label="Opening your plan…"/>}</main>;
-  }
-  const {plan}=data;
-  const canReviewSample=isSample && !!hotel && plan.expenses.room?.version===1 &&
+  }}/>:null}</div></Screen>;
+  if(route.page==='home')return <Landing key="home" after={after}/>;
+  if(!config||!ready)return plain(route.page!=='signin'&&<p className="wrap late" role="status">Opening the trip…</p>);
+  if(route.page==='signin')return <SignIn key="signin" config={config} enter={keep} after={after}
+    sample={async()=>{const found=await prepare(true);return typeof found==='object'&&'data' in found?found:undefined}}/>;
+
+  const plan=data?.plan;
+  const canReviewSample=!!plan&&isSample&&!!hotel&&plan.expenses.room?.version===1&&
     ['fri','sat'].every(id=>{
       const a=plan.activities[id];
       const r=a?.attendance.aman;
@@ -218,18 +269,26 @@ function App(){
     })&& !plan.proposals.some(p=>p.state!=='stale'&&(
       (p.item.kind==='attendance'&&p.item.person==='aman'&&p.item.activity==='fri')||
       (p.item.kind==='split'&&p.item.expense==='room'&&p.state==='pending')));
-  const sample=canReviewSample&&dismissed!==plan.id;
+  const bar=plan&&barTrip(plan,hotel,canReviewSample,dismissed===plan.id);
+  if(route.page==='tests')return <TripScreen key={'tests'+serial} tab="Tests" {...bar} after={after}><div className="old"><TraceLab/></div></TripScreen>;
+  if(!session||!data||!plan||!bar){
+    if(loadError||!session)return failed(loadError||'The trip could not be loaded.',()=>void open(location.href,{first:true}));
+    return plain(<div className="old"><div className="welcome"><div className="card col"><CreatePlan standaloneSession={session} finish={id=>void changePlan(id)}/><Button tone="plain" onClick={logout}>Sign out</Button></div></div></div>);
+  }
   const workspace:Workspace={
-    config,data,plan,session,section,visit,query,write,refresh,show,close,back,notify,asGuest,
-    changePlan:id=>enter({...session,id}),logout,trace:toLab,hotel:isSample?hotel:undefined,
-    sample,canReviewSample,dismissSample:()=>{rememberDismissal(plan.id);setDismissed(plan.id);notify('Dismissed. You can reopen it from Updates.')},
+    config,data,plan,session,section:route.section,visit,query,write,refresh,show,close,back,notify,asGuest,
+    changePlan:id=>void changePlan(id),logout,trace:()=>{close();void open('/tests')},hotel:isSample?hotel:undefined,
+    sample:canReviewSample&&dismissed!==plan.id,canReviewSample,
+    dismissSample:()=>{rememberDismissal(plan.id);setDismissed(plan.id);notify('Dismissed. You can reopen it from Updates.')},
+    intent:route.intent,settled:()=>setRoute(r=>({...r,intent:undefined})),
   };
   const message=toast&&<Toast message={toast} close={()=>notify('')}/>;
+  const tab=({plan:'Plan',costs:'Costs',decisions:'Decisions',ask:'Ask'} as const)[route.page as 'plan'];
   return <Context.Provider value={workspace}>
-    {loadError&&<ErrorLine message={loadError} retry={refresh}/>}
-    <Organizer key={plan.id}/>
-    {windows.view(message)}
-    {!windows.open&&message}
+    <TripScreen key={route.page+plan.id} tab={tab} {...bar} after={<>{after}<div className="old">{windows.view(message)}{!windows.open&&message}</div></>}>
+      <div className="old">{loadError&&<ErrorLine message={loadError} retry={refresh}/>}
+        {route.page==='ask'?<div className="shell"><Planner/></div>:<Organizer/>}</div>
+    </TripScreen>
   </Context.Provider>;
 }
 createRoot(mount).render(<Boundary page><App/></Boundary>);

@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { Activity,ArrowLeft,ArrowRight,Check,ChevronDown,Clock3,Code2,ExternalLink,FlaskConical,Layers,MessagesSquare,RefreshCw,ShieldCheck,Sparkles } from 'lucide-react';
+import { Activity,ArrowRight,Check,ChevronDown,Clock3,Code2,ExternalLink,FlaskConical,Layers,MessagesSquare,RefreshCw,ShieldCheck,Sparkles } from 'lucide-react';
 import { request,money,type Chat,type Recorded,type Hotel } from '../api.js';
-import { Avatar,Brand,Button,Caption,ErrorLine,Loading,Message,PanelTitle,Tag,useResource } from '../ui.js';
+import { Avatar,Button,Caption,ErrorLine,Loading,Message,PanelTitle,Tag,useResource } from '../ui.js';
 
 type Observation={exact:boolean;counts: Record<string,number>;people:string[];review:string[]};
 type Recording=Recorded&{tokens:{input:number;output:number};screenshot:string;proposal:{updates:{id:string;activityId:string;status:string}[]}};
@@ -120,15 +120,14 @@ function Quotes(){
       <Spans recording={example.data!.recording}/></>:!example.error&&<Loading/>}
   </section>;
 }
-export function TraceLab({back}:{back:()=>void}){
+export function TraceLab(){
   const [topic,setTopic]=useState<'pottery'|'clinic'|'links'|'hotel'>('pottery');
-  return <><header className="topbar"><div className="nav-inner"><Brand onClick={back}/><Button onClick={back}><ArrowLeft size={15}/>Back to planner</Button></div></header>
-    <main className="shell lab stack">
+  return <div className="shell lab stack">
       <div className="lab-intro"><span className="eyebrow"><Activity size={17}/> Sentry agent tracing</span><h1>Trace lab</h1>
         <p>See where a correct-looking plan went wrong. These examples rerun the planning rules on recorded Claude responses to fictional chats. They never call a paid model or change your plan.</p></div>
       <nav className="lab-tabs" aria-label="Replay examples">
         {([['pottery','Pottery switch'],['clinic','Clinic volunteers'],['links','Reply links'],['hotel','Hotel split']] as const).map(([v,label])=><button key={v} aria-current={topic===v?'page':undefined} onClick={()=>setTopic(v)}>{label}</button>)}
       </nav>
       {topic==='pottery'||topic==='clinic'?<CaseReview key={topic} topic={topic}/>:topic==='links'?<Replies/>:<Quotes/>}
-    </main></>;
+    </div>;
 }

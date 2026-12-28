@@ -14,6 +14,8 @@ export type Workspace={
   back:()=>void;
   visit:(section:Section)=>void; changePlan:(id:string)=>void;
   refresh:()=>Promise<void>; notify:(message:string)=>void; logout:()=>void;
+  /** What a link such as "Add a chat" wants to open on the plan. Call `settled` once it is open. */
+  intent?:'change'|'import'; settled:()=>void;
   asGuest:(token:string)=>void; trace:()=>void; dismissSample:()=>void;sample:boolean;canReviewSample:boolean;
   query:<T>(path:string,body?:unknown,signal?:AbortSignal)=>Promise<T>;
   write:<T=Record<string,unknown>>(path:string,body?:unknown,method?:Method)=>Promise<T>;

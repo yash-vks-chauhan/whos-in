@@ -1,7 +1,7 @@
 import { lazy,Suspense,useEffect,useRef,useState } from 'react';
 import { Activity,ArrowRight,ArrowUpFromLine,Bell,CalendarDays,ChevronDown,ChevronRight,CircleCheck,CircleX,ClipboardCheck,Clock3,Coins,History,LayoutGrid,MapPin,MessageCircle,MessagesSquare,ShieldCheck,Sparkles,UserPlus,Users,Wallet,type LucideIcon } from 'lucide-react';
 import { dates,money,pending,people,planURL,schedule,statuses,todo,type Simulation,type Todo } from '../api.js';
-import { Avatar,AvatarGroup,Brand,Button,Caption,DialogTitle,Empty,ErrorLine,IconButton,Loading,Message,PanelTitle,RowLink,Tag,sections,useKeptFocus,usePlan,useResource } from '../ui.js';
+import { Avatar,AvatarGroup,Button,Caption,DialogTitle,Empty,ErrorLine,IconButton,Loading,Message,PanelTitle,RowLink,Tag,sections,useKeptFocus,usePlan,useResource } from '../ui.js';
 import { Account,AddPerson,Invite,Plans } from './manage.js';
 import { DecisionDetails,DecisionList,Review } from './decisions.js';
 import { BillDetails,ExpenseSummary,Ledger } from './expenses.js';
@@ -118,7 +118,7 @@ export function Organizer(){
     if(visited&&document.activeElement===document.body)page.current?.focus({preventScroll:true});
     visited=true;
   },[]);
-  const {plan,section,visit,show,config,sample,trace,hotel}=usePlan();
+  const {plan,section,visit,show,config,sample,canReviewSample,trace,hotel,intent,settled}=usePlan();
   const everyone=people(plan);
   const activities=schedule(plan);
   const place=activities.find(a=>a.destination)?.destination;
@@ -131,10 +131,16 @@ export function Organizer(){
   const openHistory=()=>show(<PlanHistory/>,{drawer:true});
   const openImport=()=>config.mode==='public'?show(<HotelSource/>,{drawer:true}):
     show(<Suspense fallback={<Loading label="Opening the importer…"/>}><ImportFlow/></Suspense>,{wide:true});
+  // A link such as "Add a chat" leads here and opens its window.
+  useEffect(()=>{
+    if(!intent)return;
+    settled();
+    if(intent==='import')openImport();
+    else if(canReviewSample&&hotel)show(reviewHotel(hotel.messages.find(m=>m.id==='r3')!.text),{wide:true});
+    else visit('Decisions');
+  },[intent]);
   return <>
-    <a className="skip" href="#content">Skip to plan</a>
-    <header className="topbar"><div className="nav-inner">
-      <Brand onClick={()=>visit('Overview')}/>
+    <div className="topbar tools"><div className="nav-inner">
       <nav aria-label="Workspace" className="workspace-nav">
         <button aria-current="page" onClick={()=>show(<Plans/>)}><LayoutGrid size={17}/>My plans</button>
         <button onClick={openHistory}><History size={18}/>History</button>
@@ -145,8 +151,8 @@ export function Organizer(){
         <IconButton className={alert?'bell active':'bell'} label={alert?'Updates available':'Updates'} icon={Bell} onClick={()=>show(<Notifications/>,{drawer:true})}/>
         <button className="profile" aria-label="Workspace settings" onClick={()=>show(<Account/>)}><Avatar name="Organizer"/><ChevronDown size={15}/></button>
       </div>
-    </div></header>
-    <main id="content" className="shell" onFocus={keep}>
+    </div></div>
+    <div className="shell" onFocus={keep}>
       <div className={'cover'+(hotel||plan.activities.fri?.destination==='Goa'?'':' custom')}>
         <div className="cover-copy">
           <h1><button onClick={()=>show(<Plans/>,{wide:false})} title="Switch plans">{plan.title}<ChevronDown size={22}/></button></h1>
@@ -189,6 +195,6 @@ export function Organizer(){
           <><DecisionList/><aside className="stack"><Planner/><ExpenseSummary compact/></aside></>}
       </section>
       <footer><button onClick={openHistory}><History size={15}/>Version {plan.revision} · Plan history</button><button onClick={trace}><Activity size={15}/>Explore Sentry traces <ArrowRight size={14}/></button></footer>
-    </main>
+    </div>
   </>;
 }
