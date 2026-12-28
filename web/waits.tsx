@@ -26,8 +26,10 @@ export function WaitButton({busy,ready,done,children,className='btn',...props}:C
     const words=label.current!,box=scene.current!,answer=told.current!;
     let stop:(()=>void)|undefined;
     const begin=()=>{
-      const width=box.offsetWidth,height=box.offsetHeight,size=Math.min(34,height*.54),edge=Math.min(32,width*.12),lane=document.createElement('i'),marble=new Roller(box,size);
+      const width=box.offsetWidth;
+      // The other one of two such buttons is for a wider or a narrower screen.
       if(!width)return;
+      const height=box.offsetHeight,size=Math.min(34,height*.54),edge=Math.min(32,width*.12),lane=document.createElement('i'),marble=new Roller(box,size);
       lane.className='wb-lane';lane.style.left=lane.style.right=edge+'px';box.prepend(lane);
       const left=edge,right=width-edge,length=Math.max(420,Math.min(780,(right-left)*3.3));
       let closed=0,good=true,from=left;

@@ -235,8 +235,10 @@ export function Change({at,about}:{at:string;about:(title:string)=>void}){
     place(draft.story?undefined:{request:proposals[0]!.id});
   });
   const waitingReply=c?.replies.find(p=>p.state==='pending'),own=waitingReply&&overruled(plan,waitingReply.item);
-  const confirm=()=>action.run(async()=>{if(waitingReply)await decide(waitingReply,true,!!own)});
+  const [chose,setChose]=useState<'yes'|'no'>();
+  const confirm=()=>action.run(async()=>{setChose('yes');if(waitingReply)await decide(waitingReply,true,!!own)});
   const refuse=()=>action.run(async()=>{
+    setChose('no');
     if(!waitingReply||!c)return;
     const {item}=waitingReply,came=broughtTo(plan)?.replies.some(r=>r.activity===item.activity&&r.person===item.person&&r.after===item.after);
     const back:Topic=came?{found:true}:{reply:{activity:item.activity,person:item.person,after:item.after}};
@@ -367,7 +369,7 @@ export function Change({at,about}:{at:string;about:(title:string)=>void}){
       {g==='asked'&&<section className="do" aria-labelledby="do"><h2 id="do" className="h2" tabIndex={-1} ref={head}>{pendingText}</h2>
         <p className="sub1">{who(plan,waitingReply!.item.person)} or you can confirm this. {askers.length?'The old shares stay until '+every+' '+says(askers)+' yes.':'Nothing else changes.'}</p>
         {own&&<p className="tiny">{who(plan,waitingReply!.item.person)} answered “{statusLabel[own]}”. Check with {who(plan,waitingReply!.item.person)} before you change that.</p>}{problem}
-        <div className="acts not-slim"><button type="button" className="btn" onClick={confirm}>{yesWord}</button><button type="button" className="btn line" onClick={refuse}>{noWord}</button></div></section>}
+        <div className="acts not-slim"><WaitButton busy={action.busy&&chose==='yes'} onClick={confirm}>{yesWord}</WaitButton><WaitButton className="btn line" busy={action.busy&&chose==='no'} onClick={refuse}>{noWord}</WaitButton></div></section>}
       {g==='waiting'&&<section className="do" aria-labelledby="do"><h2 id="do" className="h2" tabIndex={-1} ref={head} aria-live="polite">{mine.length?'Nobody pays more.':left.length?'Waiting for '+left.length+(left.length===1?' answer':' answers'):ownJobs.length?'Waiting for '+who(plan,ownJobs[0]!.item.after):said}</h2>
         {mine.length>0?<><p className="sub1">You can approve this yourself.</p>{problem}<div className="acts"><button type="button" className="btn" onClick={()=>answerSelf(true)}>Approve it</button><button type="button" className="btn line" onClick={()=>answerSelf(false)}>Keep the old total</button></div></>:
           <ul className="rows">{askers.map(id=>row(id,amountsOf(id)))}{ownJobs.map(p=>row(p.item.after,plan.tasks[p.item.task]?.title??'A job'))}</ul>}</section>}
@@ -400,8 +402,8 @@ export function Change({at,about}:{at:string;about:(title:string)=>void}){
         <p id="reason-note" className="tiny">{story||c?.chat?'They do not see the chat message.':''}</p></div></section>
     {!review&&<div className="acts chg-end" style={{paddingTop:40}}>{goa&&g!=='waiting'&&<StartAgain after={()=>{touched.current=true;quiet.current=true;drop();setFace('then');place(undefined);fromTop()}}/>}
       <button type="button" className="quiet" onClick={()=>show(<DecisionDetails id={(c!.splits[0]??c!.replies[0]??c!.jobs[0])!.id}/>)}>Votes and sources</button></div>}
-    {review&&<div className="dock"><p><b className="num">{main?money(each(main.after)?.low??main.total,main.currency):billed?'Same shares':'No bill'}</b><small>{main&&each(main.after)?'each, if agreed':main?'in all, if agreed':billed?'as now':'yet'}</small></p><button type="button" className="btn" onClick={create} disabled={stuck}>{ask.button}</button></div>}
-    {g==='asked'&&<div className="dock is-two"><button type="button" className="btn plain" onClick={refuse}>{noWord}</button><button type="button" className="btn" onClick={confirm}>{yesWord}</button></div>}
+    {review&&<div className="dock"><p><b className="num">{main?money(each(main.after)?.low??main.total,main.currency):billed?'Same shares':'No bill'}</b><small>{main&&each(main.after)?'each, if agreed':main?'in all, if agreed':billed?'as now':'yet'}</small></p><WaitButton onClick={create} disabled={stuck} busy={action.busy} ready={sent} done={askers.length?'Links are ready':'Approved'}>{ask.button}</WaitButton></div>}
+    {g==='asked'&&<div className="dock is-two"><WaitButton className="btn plain" busy={action.busy&&chose==='no'} onClick={refuse}>{noWord}</WaitButton><WaitButton busy={action.busy&&chose==='yes'} onClick={confirm}>{yesWord}</WaitButton></div>}
   </>;
 }
 function doneText(plan:Plan,c:Case,bills:Bill[],askers:string[]){
